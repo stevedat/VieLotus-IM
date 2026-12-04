@@ -68,12 +68,12 @@ Typing is processed locally by the input engine. The macOS updater contacts GitH
 
 ## License
 
-Starting with **v2.1.0**, project-owned source in this repository is **dual-licensed** under:
+Project-owned source in this repository is **dual-licensed** under:
 
 - **[GNU General Public License v3.0 (`GPL-3.0-only`)](LICENSE)** for personal use, open-source projects, and OSI/DFSG-compliant Linux distributions; **or**
 - **[VieLotus Commercial / Custom Platform License](LICENSE-COMMERCIAL.md)** (`LicenseRef-VieLotus-Commercial`) for proprietary applications, App Store/closed SDK integrations, OEMs, or OS-vendor agreements (including custom attribution/collaboration tracks for OS platforms).
 
-Historical releases (`<= v2.0.11`) remain available under the MIT License as originally published. Third-party materials retain their original notices and licenses listed in [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md) and the Debian copyright file. Official brand names and logos are governed by [`TRADEMARKS.md`](TRADEMARKS.md); external Pull Requests require acceptance of [`CLA.md`](CLA.md) (see [`CONTRIBUTING.md`](CONTRIBUTING.md)). The separately distributed iOS and Android applications are outside this repository and are not covered by `GPL-3.0-only`.
+Third-party materials retain their original notices and licenses listed in [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md) and the Debian copyright file. Official brand names and logos are governed by [`TRADEMARKS.md`](TRADEMARKS.md); external Pull Requests require acceptance of [`CLA.md`](CLA.md) (see [`CONTRIBUTING.md`](CONTRIBUTING.md)). The separately distributed iOS and Android applications are outside this repository and are not covered by `GPL-3.0-only`.
 
 ## Links
 

@@ -1,6 +1,6 @@
 # Third-party notices
 
-Project-owned code in this repository (from v2.1.0 onward) is dual-licensed under [GNU GPL v3.0 (`GPL-3.0-only`)](../LICENSE) OR [`LicenseRef-VieLotus-Commercial`](../LICENSE-COMMERCIAL.md); releases `<= v2.0.11` remain under MIT as originally published. Third-party files keep their own copyright and license terms.
+Project-owned code in this repository is dual-licensed under [GNU GPL v3.0 (`GPL-3.0-only`)](../LICENSE) OR [`LicenseRef-VieLotus-Commercial`](../LICENSE-COMMERCIAL.md). Third-party files keep their own copyright and license terms.
 
 ## SCOWL word list
 

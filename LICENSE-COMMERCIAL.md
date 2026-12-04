@@ -1,9 +1,8 @@
 # VieLotusIM / SenBoard — Commercial & Custom Licensing
 
 **Copyright (c) 2026 Trần Phát Đạt (Steve Dat) `<ttd1232004@gmail.com>`**
-**Effective Version:** `v2.1.0` and all subsequent releases
 
-Beginning with **v2.1.0**, the public desktop source code of **VieLotusIM** (powering **SenBoard** / **Sen Việt** on macOS, Windows, Linux, and WebAssembly) is **dual-licensed** under:
+Project-owned desktop source code of **VieLotusIM** (powering **SenBoard** / **Sen Việt** on macOS, Windows, Linux, and WebAssembly) is **dual-licensed** under:
 
 1. **GNU General Public License v3.0 (`GPL-3.0-only`)** — see [`LICENSE`](LICENSE); **OR**
 2. **VieLotus Commercial / Custom License (`LicenseRef-VieLotus-Commercial`)** — described below.
@@ -24,7 +23,7 @@ Use the software free of charge under the terms of the [GNU General Public Licen
 
 ## 2. Commercial & Custom Platform License (`LicenseRef-VieLotus-Commercial`)
 
-A separate written license from the copyright holder is **required** if you wish to use, modify, link, embed, or redistribute v2.1.0+ source code or compiled binaries in any context that does **not** comply with `GPL-3.0-only`, including:
+A separate written license from the copyright holder is **required** if you wish to use, modify, link, embed, or redistribute the source code or compiled binaries in any context that does **not** comply with `GPL-3.0-only`, including:
 
 - **Closed-source / proprietary applications** (desktop, mobile, web, or embedded) that incorporate the linguistic engine, bilingual collision arbiter, zero-underline direct-commit pipeline, or platform adapters;
 - **App Store / Mobile Store distribution** (Apple App Store, Mac App Store, Google Play, Microsoft Store, or enterprise MDM stores) where platform terms conflict with GPLv3 copyleft obligations;
@@ -38,12 +37,11 @@ Operating system vendors and platform engineering teams (such as **Apple Inc.**,
 
 ---
 
-## 3. Scope, Historical Releases & Mobile Editions
+## 3. Scope & Mobile Editions
 
-- **Non-Retroactivity (`<= v2.0.11`):** Public releases tagged up through **`v2.0.11`** were published under the MIT License and remain available under the terms of the MIT License as originally distributed. All new commits, features, and releases from **`v2.1.0`** onward are dual-licensed under `GPL-3.0-only OR LicenseRef-VieLotus-Commercial`.
 - **Proprietary Mobile Editions:** Official **SenBoard / Sen Việt** applications for **iOS, iPadOS (App Store)** and **Android (Google Play)**, along with proprietary mobile UI, cloud/backup integrations, private dictionaries, and internal diagnostic suites, are developed and distributed separately under proprietary store terms and are **not** licensed under `GPL-3.0-only`.
 - **Third-Party Materials:** Third-party wordlists and assets retain their original licenses as documented in [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md) and [`CrossPlatform/packaging/debian/copyright`](CrossPlatform/packaging/debian/copyright).
-- **Trademarks:** Neither `GPL-3.0-only` nor any historical MIT release grants rights to use project trademarks. See [`TRADEMARKS.md`](TRADEMARKS.md).
+- **Trademarks:** Neither `GPL-3.0-only` nor any open-source license grants rights to use project trademarks. See [`TRADEMARKS.md`](TRADEMARKS.md).
 
 ---
 

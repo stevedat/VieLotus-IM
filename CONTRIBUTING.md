@@ -18,7 +18,7 @@ Please include your OS/distro version, display protocol (Wayland/X11 if on Linux
 
 ## 2. Pull Requests & Contributor License Agreement (CLA Required)
 
-Starting with **v2.1.0**, VieLotusIM is **dual-licensed** under [`GPL-3.0-only`](LICENSE) and [`LicenseRef-VieLotus-Commercial`](LICENSE-COMMERCIAL.md).
+VieLotusIM is **dual-licensed** under [`GPL-3.0-only`](LICENSE) and [`LicenseRef-VieLotus-Commercial`](LICENSE-COMMERCIAL.md).
 
 To keep the Project's intellectual property clean and support both open-source desktop releases and commercial/OS-vendor licensing:
 

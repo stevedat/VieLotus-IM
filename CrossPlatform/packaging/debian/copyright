@@ -7,10 +7,9 @@ Files: *
 Copyright: 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 License: GPL-3
 Comment:
- Starting with v2.1.0, project-owned source is dual-licensed under
- GNU General Public License v3.0 (GPL-3.0-only) OR a separate commercial/custom
- license (see LICENSE-COMMERCIAL.md). Prior releases (<= v2.0.11) remain
- available under the MIT/Expat license as originally distributed.
+ Project-owned source is dual-licensed under GNU General Public License v3.0
+ (GPL-3.0-only) OR a separate commercial/custom license (see
+ LICENSE-COMMERCIAL.md).
 
 Files: Sources/VieLotusCoreWindows/*
 Copyright: 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>

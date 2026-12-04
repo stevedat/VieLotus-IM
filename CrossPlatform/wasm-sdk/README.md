@@ -103,4 +103,4 @@ Measured in Node.js (`v26.5.0`, V8 WebAssembly) via `npm test` (`test/test_suite
 
 ## License
 
-Dual-licensed starting with v2.1.0 under **GNU General Public License v3.0 (`GPL-3.0-only`)** — see [`../../LICENSE`](../../LICENSE) — or a separate **Commercial / Custom License** — see [`../../LICENSE-COMMERCIAL.md`](../../LICENSE-COMMERCIAL.md). Prior releases (`<= v2.0.11`) remain available under MIT.
+Dual-licensed under **GNU General Public License v3.0 (`GPL-3.0-only`)** — see [`../../LICENSE`](../../LICENSE) — or a separate **Commercial / Custom License** — see [`../../LICENSE-COMMERCIAL.md`](../../LICENSE-COMMERCIAL.md).

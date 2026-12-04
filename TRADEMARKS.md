@@ -18,7 +18,7 @@ The following names, logos, and identifiers are owned exclusively by **Trần Ph
 
 ## 2. Separation of Copyright and Trademark Rights
 
-Open-source software licenses — including **GNU GPL v3.0** (`v2.1.0+`) and the historical **MIT License** (`<= v2.0.11`) — grant permissions regarding **source code copyright only**. They do **not** grant any right, title, or license to use the Marks.
+Open-source software licenses — including **GNU GPL v3.0 (`GPL-3.0-only`)** — grant permissions regarding **source code copyright only**. They do **not** grant any right, title, or license to use the Marks.
 
 ---
 
@@ -40,7 +40,7 @@ Unless you have obtained prior written authorization or a valid commercial/partn
 2. Reuse the official lotus app icons, menu-bar icons, screenshots, or brand assets in a third-party app, fork, or commercial product;
 3. Reuse official application identifiers (`org.vielotus.*`) or imply official endorsement, affiliation, or sponsorship by SenBoard / VieLotusIM.
 
-**Fork Requirement:** If you fork and redistribute modified versions of the source code under `GPL-3.0-only` (or a historical MIT snapshot), you must choose a clearly distinct product name, bundle/package identifier, and icon set.
+**Fork Requirement:** If you fork and redistribute modified versions of the source code under `GPL-3.0-only`, you must choose a clearly distinct product name, bundle/package identifier, and icon set.
 
 ---
 

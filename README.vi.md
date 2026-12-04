@@ -68,12 +68,12 @@ Engine xử lý nội dung gõ trên thiết bị. Trình cập nhật macOS k�
 
 ## Giấy phép
 
-Từ phiên bản **v2.1.0**, mã nguồn của dự án trong kho công khai này áp dụng mô hình **giấy phép kép (Dual-License)**:
+Mã nguồn của dự án trong kho này áp dụng **giấy phép kép (Dual-License)**:
 
 - **[GNU General Public License v3.0 (`GPL-3.0-only`)](LICENSE)** cho người dùng cá nhân, dự án mã nguồn mở và các bản phân phối Linux chuẩn OSI/DFSG; **hoặc**
 - **[Giấy phép Thương mại / Nền tảng riêng (`LICENSE-COMMERCIAL.md`)](LICENSE-COMMERCIAL.md)** (`LicenseRef-VieLotus-Commercial`) cho ứng dụng đóng nguồn, tích hợp App Store/SDK đóng, OEM hoặc thỏa thuận với các hãng hệ điều hành.
 
-Các bản phát hành trước đó (`<= v2.0.11`) vẫn giữ nguyên giấy phép MIT như khi công bố. Thành phần bên thứ ba giữ nguyên điều khoản trong [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md) và tệp bản quyền Debian. Tên thương hiệu và logo được bảo hộ theo [`TRADEMARKS.md`](TRADEMARKS.md); mọi Pull Request bên ngoài cần xác nhận [`CLA.md`](CLA.md) (xem [`CONTRIBUTING.md`](CONTRIBUTING.md)). Ứng dụng iOS và Android phân phối riêng, không thuộc kho này và không nằm trong phạm vi `GPL-3.0-only`.
+Thành phần bên thứ ba giữ nguyên điều khoản trong [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md) và tệp bản quyền Debian. Tên thương hiệu và logo được bảo hộ theo [`TRADEMARKS.md`](TRADEMARKS.md); mọi Pull Request bên ngoài cần xác nhận [`CLA.md`](CLA.md) (xem [`CONTRIBUTING.md`](CONTRIBUTING.md)). Ứng dụng iOS và Android phân phối riêng, không thuộc kho này và không nằm trong phạm vi `GPL-3.0-only`.
 
 ## Liên kết
 
