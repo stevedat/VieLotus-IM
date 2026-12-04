@@ -2,7 +2,7 @@ Name:           vielotus
 Version:        2.0.11
 Release:        1%{?dist}
 Summary:        VieLotusIM (Sen Viet) — Next-Gen Vietnamese Input Method for IBus & Fcitx5
-License:        MIT AND FSFAP
+License:        GPL-3.0-only AND FSFAP
 URL:            https://github.com/stevedat/VieLotus-IM
 Source0:        https://github.com/stevedat/VieLotus-IM/archive/refs/tags/v%{version}/vielotus-%{version}.tar.gz
 

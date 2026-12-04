@@ -3,7 +3,7 @@
   "version": "2.0.11",
   "description": "Sen Việt (VieLotusIM) WebAssembly Vietnamese IME SDK — zero-dependency C++20 core compiled to freestanding wasm32 with Telex/VNI, Smart Bilingual, and OS IME auto-yield.",
   "type": "module",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "sideEffects": false,
   "main": "./dist/vielotus.mjs",
   "module": "./dist/vielotus.mjs",

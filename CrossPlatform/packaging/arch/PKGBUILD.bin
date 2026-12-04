@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="Bộ gõ tiếng Việt Sen Việt (VieLotusIM) thế hệ mới cho Linux (IBus & Fcitx5, prebuilt .deb repack)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/stevedat/VieLotus-IM"
-license=('MIT')
+license=('GPL-3.0-only')
 depends=('glibc' 'gcc-libs' 'glib2' 'python' 'python-gobject' 'gtk3' 'noto-fonts')
 optdepends=(
     'fcitx5-im: Fcitx5 input method framework & GTK/Qt modules (recommended for KDE/Hyprland/XFCE)'

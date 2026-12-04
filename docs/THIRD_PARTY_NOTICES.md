@@ -1,6 +1,6 @@
 # Third-party notices
 
-Project-owned code in this repository is licensed under the MIT License in the repository root. Third-party files keep their own copyright and license terms.
+Project-owned code in this repository (from v2.1.0 onward) is dual-licensed under [GNU GPL v3.0 (`GPL-3.0-only`)](../LICENSE) OR [`LicenseRef-VieLotus-Commercial`](../LICENSE-COMMERCIAL.md); releases `<= v2.0.11` remain under MIT as originally published. Third-party files keep their own copyright and license terms.
 
 ## SCOWL word list
 
@@ -12,7 +12,7 @@ Debian package copyright and license declarations are maintained in [`CrossPlatf
 
 ## Apple frameworks
 
-The macOS target links system frameworks supplied by Apple, including AppKit, InputMethodKit, and NaturalLanguage. They are not part of this repository's MIT-licensed source.
+The macOS target links system frameworks supplied by Apple, including AppKit, InputMethodKit, and NaturalLanguage. They are Apple system libraries (under GPLv3's System Libraries exception) and are not part of this repository's source.
 
 ## Related projects and upstream collaboration
 

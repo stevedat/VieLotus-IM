@@ -3,7 +3,7 @@ Version:        2.0.11
 Release:        1%{?dist}
 Summary:        Sen Việt (VieLotusIM) - Bộ gõ tiếng Việt thế hệ mới cho Linux (IBus & Fcitx5)
 
-License:        MIT
+License:        GPL-3.0-only
 URL:            https://github.com/stevedat/VieLotus-IM
 Packager:       Trần Phát Đạt (Steve Dat) <https://github.com/stevedat/VieLotus-IM>
 ExclusiveArch:  x86_64 aarch64

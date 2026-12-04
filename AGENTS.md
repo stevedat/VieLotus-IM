@@ -4,7 +4,7 @@
 
 This public repository contains the Swift engine and macOS InputMethodKit app, plus the C++20 Windows and Linux engines/adapters. The iOS and Android application source is maintained outside this repository.
 
-Project-owned source in this repository is MIT licensed. Keep third-party notices with their corresponding files and packages. Do not add mobile application source, signing credentials, build outputs, or private product integrations to the public export.
+Starting with v2.1.0, project-owned source in this repository is dual-licensed under GNU GPL v3.0 (`GPL-3.0-only`, see `LICENSE`) OR a separate commercial/custom platform license (`LicenseRef-VieLotus-Commercial`, see `LICENSE-COMMERCIAL.md`). Historical releases (`<= v2.0.11`) remain MIT licensed as originally distributed. Keep third-party notices with their corresponding files and packages, enforce `CLA.md` on external pull requests, and respect `TRADEMARKS.md`. Do not add mobile application source, signing credentials, build outputs, or private product integrations to the public export.
 
 ## Build and verify
 
