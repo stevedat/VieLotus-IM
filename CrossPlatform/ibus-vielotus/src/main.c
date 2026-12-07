@@ -19,7 +19,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-#include "vielotus.h"
+#include "vielotus_native.h"
 #include "vielotus_linux_common.h"
 #include "vielotus_direct_commit.h"
 

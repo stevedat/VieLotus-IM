@@ -30,7 +30,7 @@
 #include <fcitx/inputmethodengine.h>
 #include <fcitx/instance.h>
 
-#include "vielotus.h"
+#include "vielotus_native.h"
 #include "vielotus_direct_commit.h"
 
 namespace fcitx {

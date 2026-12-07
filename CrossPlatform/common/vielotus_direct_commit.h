@@ -39,7 +39,7 @@
 #include <sys/ioctl.h>
 #endif
 
-#include "vielotus.h"
+#include "vielotus_native.h"
 #include "vielotus_linux_common.h"
 
 #ifdef __cplusplus

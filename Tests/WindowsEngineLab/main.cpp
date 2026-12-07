@@ -3088,6 +3088,7 @@ int main(int argc, char **argv) {
                 vl_env_config_init_defaults(&cfg);
                 time_t loadedMtime = 0;
                 bool loadedOk = vl_env_config_load(tmpPath.c_str(), &cfg, &loadedMtime);
+                bool loadedLegacyUnderline = cfg.preedit_underline;
                 cfg.smart_bilingual = false;
                 time_t savedMtime = 0;
                 bool savedOk = vl_env_config_save_merged(tmpPath.c_str(), &cfg, &savedMtime);
@@ -3114,14 +3115,16 @@ int main(int argc, char **argv) {
                     rmdir(createdDir);
                 }
 
+                // Zero-Underline policy normalizes legacy PREEDIT_UNDERLINE="true" to "false" on save.
                 bool cfgMergeOk =
-                    loadedOk && savedOk && reloadedOk && resolvedRulesOk &&
+                    loadedOk && loadedLegacyUnderline && savedOk && reloadedOk && resolvedRulesOk &&
                     cfgReload.has_input_method && cfgReload.is_vni &&
                     !cfgReload.smart_bilingual &&
-                    cfgReload.preedit_underline &&
+                    !cfgReload.preedit_underline &&
                     cfgReload.developer_mode &&
                     cfgReload.relaxed_coda &&
                     !cfgReload.macro_enabled &&
+                    mergedText.find("PREEDIT_UNDERLINE=\"false\"") != std::string::npos &&
                     mergedText.find("# User custom header") != std::string::npos &&
                     mergedText.find("CUSTOM_USER_VAR=\"keep_me_intact\"") != std::string::npos;
                 checkP06("linux:config-env-merge", cfgMergeOk, mergedText);

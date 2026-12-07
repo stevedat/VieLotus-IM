@@ -63,6 +63,7 @@ add_library(VieLotusCAPI SHARED
 target_include_directories(VieLotusCAPI
     PUBLIC
         "${REPO_ROOT}/Sources/VieLotusCAPI/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
     PRIVATE
         "${GENERATED_DIR}"
         "${CORE_WIN_DIR}"
@@ -87,7 +88,9 @@ install(TARGETS VieLotusCAPI
 )
 
 if(VIELOTUS_INSTALL_DEV)
-    install(FILES "${REPO_ROOT}/Sources/VieLotusCAPI/include/vielotus.h"
+    install(FILES
+        "${REPO_ROOT}/Sources/VieLotusCAPI/include/vielotus.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/vielotus_native.h"
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
     )
 endif()

@@ -31,15 +31,32 @@ if [ "$1" = "configure" ] && [ -n "${2:-}" ] \
     fi
 fi
 
-# Terminate stale engine workers so ibus-daemon / fcitx5 spawns the newly installed binary
-if command -v pkill >/dev/null 2>&1; then
-    pkill -x ibus-engine-vielotus >/dev/null 2>&1 || true
+# Terminate stale ibus-engine-vielotus workers by exact executable path so
+# ibus-daemon spawns the newly installed binary. Linux /proc/<pid>/comm
+# truncates 20-char "ibus-engine-vielotus" to 15-char "ibus-engine-vie",
+# so `pkill -x ibus-engine-vielotus` never matches.
+if [ "$1" = "configure" ] && [ -d /proc ] && command -v readlink >/dev/null 2>&1; then
+    for exe in /proc/[0-9]*/exe; do
+        [ -L "$exe" ] || continue
+        exe_path="$(readlink "$exe" 2>/dev/null || true)"
+        case "$exe_path" in
+            /usr/lib/ibus/ibus-engine-vielotus|/usr/libexec/ibus-engine-vielotus|/usr/lib64/ibus/ibus-engine-vielotus|\
+            "/usr/lib/ibus/ibus-engine-vielotus (deleted)"|"/usr/libexec/ibus-engine-vielotus (deleted)"|"/usr/lib64/ibus/ibus-engine-vielotus (deleted)")
+                pid="${exe#/proc/}"
+                pid="${pid%/exe}"
+                if [ "$pid" != "$$" ]; then
+                    kill -TERM "$pid" 2>/dev/null || true
+                fi
+                ;;
+        esac
+    done
 fi
 
 echo "----------------------------------------------------------------------"
 echo "VieLotus: Đã cài đặt gói hệ thống thành công."
 echo "  • Kích hoạt nhanh    : Chạy 'vielotus-settings --activate' hoặc mở ứng dụng 'VieLotus'"
 echo "  • Chuyển bộ gõ nhanh : Super + Space / Ctrl + Space"
+echo "  • Sau khi nâng cấp   : Chạy 'ibus restart' (hoặc 'fcitx5 -r' / đăng xuất) nếu phiên cũ chưa nạp bản mới"
 echo "  • /dev/uinput (tuỳ chọn): Xem README.Debian trong /usr/share/doc/ để bật nếu cần"
 echo "----------------------------------------------------------------------"
 exit 0

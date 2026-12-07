@@ -279,6 +279,7 @@ package_single_arch() {
     cp "${arch_bin_dir}/libVieLotusCAPI.so" "${pkg_dir}/usr/lib/"
     ln -sf libVieLotusCAPI.so "${pkg_dir}/usr/lib/libVieLotusCAPI.so.0"
     cp "${ROOT_DIR}/Sources/VieLotusCAPI/include/vielotus.h" "${pkg_dir}/usr/include/vielotus.h"
+    cp "${ROOT_DIR}/CrossPlatform/capi-native/include/vielotus_native.h" "${pkg_dir}/usr/include/vielotus_native.h"
 
     if [ -d "${arch_bin_dir}/swift-runtime" ]; then
         cp -a "${arch_bin_dir}/swift-runtime/"*.so* "${pkg_dir}/usr/lib/vielotus/" 2>/dev/null || true
@@ -440,6 +441,7 @@ EOF
     ln -sf "libVieLotusCAPI.so.0" "${lib_dir}/usr/lib/${multiarch_dir}/libVieLotusCAPI.so"
     ln -sf "${multiarch_dir}/libVieLotusCAPI.so.0" "${lib_dir}/usr/lib/libVieLotusCAPI.so"
     cp "${pkg_dir}/usr/include/vielotus.h" "${lib_dir}/usr/include/vielotus.h"
+    cp "${pkg_dir}/usr/include/vielotus_native.h" "${lib_dir}/usr/include/vielotus_native.h"
     local lib_size
     lib_size=$(du -sk "${lib_dir}" | awk '{print $1}')
     cat <<EOF > "${lib_dir}/DEBIAN/control"
