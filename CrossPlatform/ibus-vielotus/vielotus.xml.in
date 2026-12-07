@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    VieLotusIM (Sen Việt) - IBus Component Specification
-    Pure Native Vietnamese Input Method Engine
+    VieLotus (VieLotusIM) - IBus Component Specification
+    Zero-Underline Native Vietnamese Input Method Engine
 -->
 <component>
     <name>org.freedesktop.IBus.VieLotus</name>
-    <description>VieLotusIM (Sen Việt) Vietnamese Input Method</description>
+    <description>VieLotus Vietnamese Input Method</description>
     <version>@PROJECT_VERSION@</version>
     <author>Trần Phát Đạt (Steve Dat)</author>
     <homepage>https://github.com/stevedat/VieLotus-IM</homepage>
-    <license>MIT</license>
+    <license>GPL-3.0-only</license>
     <exec>@LIBEXECDIR@/ibus-engine-vielotus --ibus</exec>
     <textdomain>ibus-vielotus</textdomain>
     <observed-paths>
@@ -18,28 +18,28 @@
     <engines>
         <engine>
             <name>vielotus</name>
-            <longname>Sen Việt - Telex</longname>
-            <description>Bộ gõ tiếng Việt Sen Việt thế hệ mới (Telex)</description>
+            <longname>VieLotus - Telex</longname>
+            <description>VieLotus Vietnamese Input Method (Telex)</description>
             <language>vi</language>
-            <license>MIT</license>
+            <license>GPL-3.0-only</license>
             <author>Trần Phát Đạt (Steve Dat)</author>
             <icon>vielotus</icon>
             <layout>us</layout>
             <rank>99</rank>
-            <symbol>🇻🇳 tex</symbol>
+            <symbol>tex</symbol>
             <setup>/usr/bin/vielotus-settings</setup>
         </engine>
         <engine>
             <name>vielotus-vni</name>
-            <longname>Sen Việt - VNI</longname>
-            <description>Bộ gõ tiếng Việt Sen Việt thế hệ mới (VNI)</description>
+            <longname>VieLotus - VNI</longname>
+            <description>VieLotus Vietnamese Input Method (VNI)</description>
             <language>vi</language>
-            <license>MIT</license>
+            <license>GPL-3.0-only</license>
             <author>Trần Phát Đạt (Steve Dat)</author>
             <icon>vielotus</icon>
             <layout>us</layout>
             <rank>98</rank>
-            <symbol>🇻🇳 vni</symbol>
+            <symbol>vni</symbol>
             <setup>/usr/bin/vielotus-settings</setup>
         </engine>
     </engines>

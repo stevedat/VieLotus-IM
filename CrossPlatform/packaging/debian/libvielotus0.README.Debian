@@ -1,0 +1,27 @@
+Optional /dev/uinput Tier-2 fallback for libvielotus0
+==================================================
+
+By default, ibus-vielotus and fcitx5-vielotus use Zero-Underline
+Direct-Commit without /dev/uinput (Tier-1 deleteSurroundingText with
+Tier-2 forwardKey fallback).
+
+Because granting uaccess write access on /dev/uinput allows processes in
+the active desktop session to inject synthetic keyboard events across
+display client isolation, the Debian packages do not load the uinput
+kernel module or install the udev rule automatically.
+
+To enable the optional /dev/uinput Tier-2 fallback on this host:
+
+  sudo install -Dm644 /usr/share/doc/libvielotus0/examples/70-vielotus-uinput.rules \
+    /etc/udev/rules.d/70-vielotus-uinput.rules
+  sudo install -Dm644 /usr/share/doc/libvielotus0/examples/vielotus-uinput.conf \
+    /etc/modules-load.d/vielotus-uinput.conf
+  sudo modprobe uinput
+  sudo udevadm control --reload-rules
+  sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput
+
+To disable and revert to default behavior:
+
+  sudo rm -f /etc/udev/rules.d/70-vielotus-uinput.rules \
+    /etc/modules-load.d/vielotus-uinput.conf
+  sudo udevadm control --reload-rules

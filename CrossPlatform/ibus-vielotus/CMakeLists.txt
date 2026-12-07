@@ -61,6 +61,7 @@ target_compile_options(ibus-engine-vielotus PRIVATE
     -Wall
     -Wextra
 )
+
 # Configure component XML (default to /usr/lib/ibus on Debian/Ubuntu or CMAKE_INSTALL_FULL_LIBEXECDIR)
 if(NOT DEFINED LIBEXECDIR)
     if(EXISTS "/usr/lib/ibus")

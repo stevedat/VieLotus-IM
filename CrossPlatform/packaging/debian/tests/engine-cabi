@@ -37,6 +37,8 @@ def load_capi():
     lib.vielotus_set_smart_bilingual.argtypes = [ctypes.c_void_p, ctypes.c_bool]
     lib.vielotus_set_modern_orthography.argtypes = [ctypes.c_void_p, ctypes.c_bool]
     lib.vielotus_set_macro_enabled.argtypes = [ctypes.c_void_p, ctypes.c_bool]
+    lib.vielotus_set_quick_telex.argtypes = [ctypes.c_void_p, ctypes.c_bool]
+    lib.vielotus_set_extended_telex_w.argtypes = [ctypes.c_void_p, ctypes.c_bool]
     lib.vielotus_set_relaxed_coda.argtypes = [ctypes.c_void_p, ctypes.c_bool]
     lib.vielotus_load_macros_json.argtypes = [ctypes.c_char_p]
     lib.vielotus_load_macros_json.restype = ctypes.c_bool
@@ -114,6 +116,8 @@ def main():
 
         lib.vielotus_set_smart_bilingual(session, True)
         lib.vielotus_set_modern_orthography(session, True)
+        lib.vielotus_set_quick_telex(session, False)
+        lib.vielotus_set_extended_telex_w(session, False)
         lib.vielotus_set_macro_enabled(session, False)
         lib.vielotus_set_relaxed_coda(session, False)
 
@@ -125,6 +129,11 @@ def main():
             (VIELOTUS_INPUT_TELEX, "dessert", "dessert"),
             (VIELOTUS_INPUT_TELEX, "saveFile", "saveFile"),
             (VIELOTUS_INPUT_TELEX, "unit test commit print(x) ", "unit test commit print(x) "),
+            (VIELOTUS_INPUT_TELEX, "w ", "w "),
+            (VIELOTUS_INPUT_TELEX, "ww ", "ww "),
+            (VIELOTUS_INPUT_TELEX, "ddwocj ", "đợc "),
+            (VIELOTUS_INPUT_TELEX, "ddwocj;", "đợc;"),
+            (VIELOTUS_INPUT_TELEX, "ddwoij ddwats ddwuocj", "đợi đắt được"),
             (VIELOTUS_INPUT_VNI, "vie65t nam d9a4 hoa2 binh2", "việt nam đã hoà bình"),
             (VIELOTUS_INPUT_VNI, "d9uo75c", "được"),
         ]
@@ -132,6 +141,29 @@ def main():
             got = drive_sequence(lib, session, mode, raw)
             assert got == expected, f"mode={mode} raw={raw!r}: got {got!r}, expected {expected!r}"
             assert unicodedata.normalize("NFC", got) == got, f"Non-NFC output: {got!r}"
+
+        # Extended Telex ON (keep standalone w/ww literal, allow ddw -> đư)
+        lib.vielotus_set_extended_telex_w(session, True)
+        for raw, expected in [
+            ("w ww", "w ww"),
+            ("ddw ddww", "đư đw"),
+            ("ddwocj ddwjoc", "được được"),
+            ("ddwocj;", "được;"),
+        ]:
+            got = drive_sequence(lib, session, VIELOTUS_INPUT_TELEX, raw)
+            assert got == expected, f"extW=True raw={raw!r}: got {got!r}, expected {expected!r}"
+
+        # Smart Bilingual OFF (keep standalone w/ww literal, transform wocs/word/user)
+        lib.vielotus_set_smart_bilingual(session, False)
+        for raw, expected in [
+            ("w ww", "w ww"),
+            ("wocs word user", "ước ưởd ủe"),
+        ]:
+            got = drive_sequence(lib, session, VIELOTUS_INPUT_TELEX, raw)
+            assert got == expected, f"SB=False raw={raw!r}: got {got!r}, expected {expected!r}"
+
+        lib.vielotus_set_smart_bilingual(session, True)
+        lib.vielotus_set_extended_telex_w(session, False)
 
         # Backspace & session reset
         lib.vielotus_set_input_method(session, VIELOTUS_INPUT_TELEX)

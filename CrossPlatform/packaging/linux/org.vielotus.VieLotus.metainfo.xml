@@ -2,12 +2,12 @@
 <component type="desktop-application">
   <id>org.vielotus.VieLotus</id>
   <metadata_license>FSFAP</metadata_license>
-  <project_license>MIT</project_license>
-  <name>Sen Việt (VieLotusIM)</name>
-  <summary>Bộ gõ tiếng Việt thế hệ mới cho Linux (IBus &amp; Fcitx5)</summary>
+  <project_license>GPL-3.0-only</project_license>
+  <name>VieLotus</name>
+  <summary>Bộ gõ tiếng Việt thế hệ mới (Telex/VNI, Song ngữ thông minh &amp; tuỳ chọn Latin) cho Linux (IBus &amp; Fcitx5)</summary>
   <description>
-    <p>Sen Việt (VieLotusIM) là bộ gõ tiếng Việt thuần khiết với lõi xử lý song ngữ thông minh Anh–Việt (Smart Bilingual) và gõ dấu tự do Telex / VNI, hỗ trợ đồng thời cả IBus và Fcitx5 trên Ubuntu, Debian, Linux Mint và Pop!_OS.</p>
-    <p>Sau khi cài đặt, hãy thêm Sen Việt (Telex hoặc VNI) trong Cài đặt Bàn phím của GNOME / Fcitx5 (hoặc chủ động chạy lệnh vielotus-settings --activate). Trên phiên GNOME Wayland, nếu nguồn gõ mới chưa hiện hoặc chỉ hiện chữ thường vielotus, hãy Đăng xuất (Log Out) rồi Đăng nhập lại 1 lần để GNOME Shell làm mới danh mục IBus.</p>
+    <p>VieLotus (VieLotusIM) là bộ gõ tiếng Việt thế hệ mới không gạch chân (Zero-Underline Direct-Commit) với lõi xử lý song ngữ thông minh Anh–Việt (Smart Bilingual), gõ dấu tự do Telex / VNI và tuỳ chọn tự thêm dấu 7 ngôn ngữ Latin bổ sung (en, es, pt, fr, de, id, it), hỗ trợ đồng thời cả IBus và Fcitx5 trên Ubuntu, Debian, Linux Mint và Pop!_OS.</p>
+    <p>Sau khi cài đặt, hãy thêm VieLotus (Telex hoặc VNI) trong Cài đặt Bàn phím của GNOME / Fcitx5 (hoặc chủ động chạy lệnh vielotus-settings --activate). Trên phiên GNOME Wayland, nếu nguồn gõ mới chưa hiện hoặc chỉ hiện chữ thường vielotus, hãy Đăng xuất (Log Out) rồi Đăng nhập lại 1 lần để GNOME Shell làm mới danh mục IBus.</p>
   </description>
   <launchable type="desktop-id">vielotus.desktop</launchable>
   <url type="homepage">https://stevedat.github.io/VieLotus-IM/</url>

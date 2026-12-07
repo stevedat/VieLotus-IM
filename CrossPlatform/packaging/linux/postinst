@@ -20,14 +20,26 @@ if command -v fc-cache >/dev/null 2>&1; then
     fc-cache -f >/dev/null 2>&1 || true
 fi
 
+# Upgrade hygiene: if an older package shipped a udev rule under /usr/lib/udev/rules.d/
+# that was removed on upgrade and the user has not opted in under /etc/udev/rules.d/,
+# reload udev rules without modifying /etc/ or auto-loading the uinput kernel module.
+if [ "$1" = "configure" ] && [ -n "${2:-}" ] \
+   && [ ! -e /usr/lib/udev/rules.d/70-vielotus-uinput.rules ] \
+   && [ ! -e /etc/udev/rules.d/70-vielotus-uinput.rules ]; then
+    if command -v udevadm >/dev/null 2>&1; then
+        udevadm control --reload-rules >/dev/null 2>&1 || true
+    fi
+fi
+
 # Terminate stale engine workers so ibus-daemon / fcitx5 spawns the newly installed binary
 if command -v pkill >/dev/null 2>&1; then
-    pkill -f ibus-engine-vielotus >/dev/null 2>&1 || true
+    pkill -x ibus-engine-vielotus >/dev/null 2>&1 || true
 fi
 
 echo "----------------------------------------------------------------------"
-echo "Sen Việt (VieLotusIM): Đã cài đặt gói hệ thống thành công."
-echo "  • Kích hoạt nhanh    : Chạy 'vielotus-settings --activate' hoặc mở ứng dụng 'Sen Việt'"
+echo "VieLotus: Đã cài đặt gói hệ thống thành công."
+echo "  • Kích hoạt nhanh    : Chạy 'vielotus-settings --activate' hoặc mở ứng dụng 'VieLotus'"
 echo "  • Chuyển bộ gõ nhanh : Super + Space / Ctrl + Space"
+echo "  • /dev/uinput (tuỳ chọn): Xem README.Debian trong /usr/share/doc/ để bật nếu cần"
 echo "----------------------------------------------------------------------"
 exit 0

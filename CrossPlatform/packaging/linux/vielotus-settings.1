@@ -1,18 +1,17 @@
 .TH VIELOTUS-SETTINGS 1 "November 2026" "VieLotusIM 2.0.11" "User Commands"
 .SH NAME
-vielotus-settings \- configuration, macro/app rule manager, and diagnostics utility for Sen Viet (VieLotusIM)
+vielotus-settings \- configuration, macro/app rule manager, clipboard converter, and diagnostics utility for VieLotus (VieLotusIM)
 .SH SYNOPSIS
 .B vielotus-settings
 [\fIOPTION\fR]
 .SH DESCRIPTION
-\fBvielotus-settings\fR opens the native GTK3 Bento Inspector for Sen Viet (VieLotusIM),
-aligned with the macOS and Windows settings layout. The compact 640x420 main window provides
-two tabs (\fBCài đặt\fR and \fBThông tin\fR) for input method selection (Telex or VNI),
-free-tone SEN Flex composition, Quick Telex & Relaxed Coda abbreviations, Developer Mode
-backtick code bypass, and inline live typing verification, plus modal sheets for the
-Personal Macro Editor, Per-App Presentation Rules, Quick Feedback & Bug Reporter, and Linux-specific settings & diagnostics
-(Preedit underline, GNOME per-window source state, Smart Bilingual, Modern Orthography, and
-the IBus/Fcitx5/Wayland Environment Doctor).
+\fBvielotus-settings\fR opens the native GTK3 Bento Inspector for VieLotus (VieLotusIM),
+aligned with the macOS and Windows settings layout. The main window provides
+two tabs (\fBSettings\fR and \fBAbout\fR) for 8-language keyboard selection (VI, EN, ES, PT, FR, DE, ID, IT),
+Telex/VNI/Tone-First or Latin Auto-Accent/Auto-Fix options, Quick Telex & Relaxed Coda abbreviations,
+Developer Mode backtick code bypass, language-filtered clipboard conversion, and inline live typing verification,
+plus modal sheets for Manage Languages, Text Shortcuts, App Compatibility Rules, Quick Feedback & Bug Reporter,
+and Linux Setup & System Diagnostics.
 Opening the window or changing VieLotus preferences only reads/writes VieLotus's own
 configuration files and never alters desktop default input methods or active input sources
 unless explicitly requested via \fB\-\-activate\fR.
@@ -34,8 +33,11 @@ Explicitly refresh IBus component cache and repair duplicate VieLotus entries in
 Inspect Wayland/X11 session variables, running IBus/Fcitx5 daemons, dynamic library linkage (\fBldd \-r\fR),
 and user configuration files. Pass \fB\-\-fix\fR to repair input source registration before reporting.
 .TP
+\fB\-\-convert\-clipboard\fR <\fInfd|tcvn3|vni\fR>
+Convert clipboard text to Unicode NFC according to the active typing language (NFD->NFC, TCVN3, or VNI Windows for Vietnamese; NFD->NFC for ES/PT/FR/DE/IT).
+.TP
 \fB\-\-status\fR
-Print the current 9 canonical configuration values to standard output.
+Print the canonical configuration values to standard output.
 .SH FILES
 .TP
 .I ~/.config/vielotus/config.env
@@ -45,6 +47,6 @@ User configuration file (preserved atomically with mode 0600).
 Optional user macro dictionary overriding the factory defaults.
 .TP
 .I ~/.config/vielotus/typing-modes.yml
-Optional per-application presentation rules (\fBpassthrough\fR, \fBdirectReplacement\fR, \fBmarkedText\fR, \fBautomatic\fR).
+Optional per-application presentation rules (\fBpassthrough\fR, \fBdirectReplacement\fR, \fBautomatic\fR).
 .SH AUTHOR
 Tran Phat Dat (Steve Dat) <ttd1232004@gmail.com>

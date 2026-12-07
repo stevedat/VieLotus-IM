@@ -69,6 +69,7 @@ set_target_properties(vielotus-addon PROPERTIES
     PREFIX ""
     OUTPUT_NAME "vielotus"
 )
+
 # Install addon & inputmethod configuration metadata
 configure_file(vielotus.conf.in vielotus.conf @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/vielotus.conf" DESTINATION "${FCITX_INSTALL_PKGDATADIR}/addon")
