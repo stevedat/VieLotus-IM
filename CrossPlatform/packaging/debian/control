@@ -69,6 +69,6 @@ Package: vielotus
 Section: metapackages
 Architecture: all
 Depends: ibus-vielotus (>= ${source:Version}) | fcitx5-vielotus (>= ${source:Version}), ${misc:Depends}
-Description: VieLotus (VieLotusIM) - Vietnamese Input Method metapackage
+Description: Vietnamese Input Method metapackage (IBus and Fcitx5)
  Convenience metapackage for VieLotus (VieLotusIM) that installs the IBus
  and/or Fcitx5 Vietnamese input method engines alongside the shared C-ABI core.
