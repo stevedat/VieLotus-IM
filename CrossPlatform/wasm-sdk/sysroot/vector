@@ -1,6 +1,6 @@
 /*
  * VieLotusIM (Sen Việt) — Freestanding wasm32 sysroot shim
- * License: MIT
+ * SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
  */
 #pragma once
 
@@ -15,6 +15,13 @@ class vector {
     size_t m_len{0};
 
 public:
+    vector() = default;
+    vector(size_t count, const T &val) {
+        m_len = (count < kCap) ? count : kCap;
+        for (size_t i = 0; i < m_len; ++i) {
+            m_buf[i] = val;
+        }
+    }
     void reserve(size_t) {}
     void clear() { m_len = 0; }
     void push_back(const T &v) {

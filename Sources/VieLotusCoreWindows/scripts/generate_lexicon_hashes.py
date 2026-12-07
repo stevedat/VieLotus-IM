@@ -100,6 +100,63 @@ LEXICON_SPECS: List[Tuple[str, str, bool, str]] = [
     ),
 ]
 
+GLOBAL_LATIN_FILENAME = "12_global_latin_autocorrect.txt"
+LATIN_LANG_IDS = {
+    "en": 1,
+    "es": 2,
+    "pt": 3,
+    "fr": 4,
+    "de": 5,
+    "id": 6,
+    "it": 7,
+}
+
+
+def c_utf8_literal(text: str) -> str:
+    """Encodes UTF-8 text into a C++ ASCII-safe string literal using 3-digit octal escapes for non-ASCII bytes."""
+    out = ['"']
+    for b in text.encode("utf-8"):
+        if b == 0x22:  # '"'
+            out.append('\\"')
+        elif b == 0x5C:  # '\\'
+            out.append("\\\\")
+        elif 0x20 <= b <= 0x7E:
+            out.append(chr(b))
+        else:
+            out.append(f"\\{b:03o}")
+    out.append('"')
+    return "".join(out)
+
+
+def load_global_latin_pairs(path: pathlib.Path) -> List[Tuple[int, int, str, str]]:
+    if not path.is_file():
+        raise FileNotFoundError(f"Missing lexicon file: {path}")
+    pairs: List[Tuple[int, int, str, str]] = []
+    seen: dict[Tuple[int, str], int] = {}
+    for line_no, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        parts = stripped.split("\t")
+        if len(parts) != 3:
+            raise ValueError(f"{path.name}:{line_no}: expected 3 tab-separated columns, got {len(parts)}")
+        lang_code, raw_word, replacement = (unicodedata.normalize("NFC", p) for p in parts)
+        if lang_code not in LATIN_LANG_IDS:
+            raise ValueError(f"{path.name}:{line_no}: unknown language code {lang_code!r}")
+        if not raw_word or not replacement:
+            raise ValueError(f"{path.name}:{line_no}: empty token or replacement")
+        lang_id = LATIN_LANG_IDS[lang_code]
+        key = (lang_id, raw_word)
+        if key in seen:
+            raise ValueError(f"{path.name}:{line_no}: duplicate pair {key!r} (first seen at line {seen[key]})")
+        seen[key] = line_no
+        digest = fnv1a_64_wchar(raw_word)
+        pairs.append((lang_id, digest, raw_word, replacement))
+    if not pairs:
+        raise ValueError(f"{path.name}: produced 0 pairs")
+    pairs.sort(key=lambda item: (item[0], item[1], item[2]))
+    return pairs
+
 
 def fnv1a_64_wchar(entry: str) -> int:
     """
@@ -202,6 +259,25 @@ def render_inc(lexicon_dir: pathlib.Path) -> str:
             lines.append(f"    {formatted}{suffix}")
         lines.append("};")
         lines.append("")
+
+    latin_pairs = load_global_latin_pairs(lexicon_dir / GLOBAL_LATIN_FILENAME)
+    latin_count = len(latin_pairs)
+    lines.append("// Global 8-language Auto-Accent & Auto-Fix pairs (sorted by (langCode, rawHash, rawUtf8))")
+    lines.append(f"// Source: lexicon/{GLOBAL_LATIN_FILENAME} ({latin_count} entries)")
+    lines.append("struct GlobalLatinPairEntry {")
+    lines.append("    uint8_t langCode;")
+    lines.append("    uint64_t rawHash;")
+    lines.append("    const char* rawUtf8;")
+    lines.append("    const char* replacementUtf8;")
+    lines.append("};")
+    lines.append(f"constexpr GlobalLatinPairEntry kGlobalLatinAutocorrectPairs[{latin_count}] = {{")
+    for idx, (lang_id, raw_hash, raw_word, replacement) in enumerate(latin_pairs):
+        suffix = "," if (idx + 1) < latin_count else ""
+        lines.append(
+            f"    {{{lang_id}u, 0x{raw_hash:016x}ULL, {c_utf8_literal(raw_word)}, {c_utf8_literal(replacement)}}}{suffix}"
+        )
+    lines.append("};")
+    lines.append("")
 
     return "\n".join(lines)
 

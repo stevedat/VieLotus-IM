@@ -1,6 +1,6 @@
 /*
  * VieLotusIM (Sen Việt) — Freestanding wasm32 Runtime
- * License: MIT
+ * SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
  *
  * Provides minimal libc memory/string primitives, a fixed-slot free-list pool
  * for concurrent engine sessions (zero fragmentation, zero wraparound), and a
@@ -50,6 +50,43 @@ size_t strlen(const char *s) {
     size_t n = 0;
     while (s && s[n]) ++n;
     return n;
+}
+
+size_t strnlen(const char *s, size_t maxLen) {
+    size_t n = 0;
+    while (s && n < maxLen && s[n]) ++n;
+    return n;
+}
+
+int strcmp(const char *a, const char *b) {
+    const auto *p = reinterpret_cast<const unsigned char *>(a);
+    const auto *q = reinterpret_cast<const unsigned char *>(b);
+    while (*p && *p == *q) {
+        ++p;
+        ++q;
+    }
+    return static_cast<int>(*p) - static_cast<int>(*q);
+}
+
+int strncmp(const char *a, const char *b, size_t n) {
+    const auto *p = reinterpret_cast<const unsigned char *>(a);
+    const auto *q = reinterpret_cast<const unsigned char *>(b);
+    for (size_t i = 0; i < n; ++i) {
+        if (p[i] != q[i]) return static_cast<int>(p[i]) - static_cast<int>(q[i]);
+        if (p[i] == '\0') return 0;
+    }
+    return 0;
+}
+
+char *strncpy(char *dst, const char *src, size_t n) {
+    size_t i = 0;
+    for (; i < n && src[i] != '\0'; ++i) {
+        dst[i] = src[i];
+    }
+    for (; i < n; ++i) {
+        dst[i] = '\0';
+    }
+    return dst;
 }
 
 } // extern "C"

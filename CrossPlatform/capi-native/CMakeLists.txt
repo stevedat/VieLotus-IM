@@ -28,6 +28,7 @@ set(LEXICON_FILES
     "${LEXICON_DIR}/09_turn_phrasal_followers.txt"
     "${LEXICON_DIR}/10_sex_english_followers.txt"
     "${LEXICON_DIR}/11_extended_english_escapes.txt"
+    "${LEXICON_DIR}/12_global_latin_autocorrect.txt"
 )
 
 foreach(REQUIRED_SRC "${CORE_CPP_SRC}" "${CORE_H_SRC}" "${LEXICON_GEN_SCRIPT}" ${LEXICON_FILES})

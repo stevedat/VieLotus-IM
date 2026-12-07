@@ -1,6 +1,6 @@
 /*
  * VieLotusIM (Sen Việt) — Freestanding wasm32 sysroot shim
- * License: MIT
+ * SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
  */
 #pragma once
 
@@ -24,6 +24,12 @@ public:
     const Entry *end() const { return m_entries + m_count; }
 
     Entry *find(const K &k) {
+        for (size_t i = 0; i < m_count; ++i) {
+            if (m_entries[i].first == k) return &m_entries[i];
+        }
+        return end();
+    }
+    const Entry *find(const K &k) const {
         for (size_t i = 0; i < m_count; ++i) {
             if (m_entries[i].first == k) return &m_entries[i];
         }
