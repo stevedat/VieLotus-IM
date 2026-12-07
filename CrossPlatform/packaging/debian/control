@@ -1,6 +1,5 @@
 Source: vielotus
 Section: utils
-Priority: optional
 Maintainer: Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 Build-Depends:
  debhelper-compat (= 13),
@@ -20,7 +19,6 @@ Standards-Version: 4.7.4
 Homepage: https://github.com/stevedat/VieLotus-IM
 Vcs-Git: https://github.com/stevedat/VieLotus-IM.git [CrossPlatform/packaging]
 Vcs-Browser: https://github.com/stevedat/VieLotus-IM
-Rules-Requires-Root: no
 
 Package: libvielotus0
 Section: libs
@@ -30,8 +28,7 @@ Depends: ${shlibs:Depends}, ${misc:Depends}
 Description: VieLotus (VieLotusIM) shared C-ABI input engine core
  Shared C-ABI engine library (libVieLotusCAPI.so) implementing the VieLotus
  (VieLotusIM) Vietnamese syllable state machine, SEN Flex free-tone Telex/VNI
- composition, Smart Bilingual (English-Vietnamese) collision resolution, and
- optional auto-accent support for 7 additional Latin languages.
+ composition, and Smart Bilingual (English-Vietnamese) collision resolution.
  Built natively from C++20 source with zero external runtime dependencies
  beyond the standard C/C++ runtime.
 
@@ -50,8 +47,8 @@ Enhances: ibus, language-selector-common
 Description: VieLotus (VieLotusIM) input method plugin for IBus
  Native zero-underline IBus input method engine (ibus-engine-vielotus) for
  VieLotus (VieLotusIM), supporting Telex and VNI with free-tone SEN Flex
- composition, Smart Bilingual English-Vietnamese restoration, and optional
- Latin auto-accent languages on GNOME and IBus desktops.
+ composition and Smart Bilingual English-Vietnamese restoration on GNOME and
+ IBus desktops.
 
 Package: fcitx5-vielotus
 Architecture: any
@@ -64,14 +61,14 @@ Recommends: fcitx5-config-qt, fcitx5-frontend-gtk4 | fcitx5-frontend-gtk3, fcitx
 Enhances: fcitx5, language-selector-common
 Description: VieLotus (VieLotusIM) input method plugin for Fcitx5
  Native zero-underline Fcitx5 input method addon (vielotus.so) for VieLotus
- (VieLotusIM), supporting Telex and VNI with free-tone SEN Flex composition,
- Smart Bilingual English-Vietnamese restoration, and optional Latin
- auto-accent languages on KDE Plasma and Fcitx5 desktops.
+ (VieLotusIM), supporting Telex and VNI with free-tone SEN Flex composition
+ and Smart Bilingual English-Vietnamese restoration on KDE Plasma and Fcitx5
+ desktops.
 
 Package: vielotus
 Section: metapackages
 Architecture: all
 Depends: ibus-vielotus (>= ${source:Version}) | fcitx5-vielotus (>= ${source:Version}), ${misc:Depends}
-Description: VieLotusIM (Sen Viet) - Next-Gen Vietnamese Input Method metapackage
- Convenience metapackage for VieLotusIM (Sen Viet) that installs the IBus
+Description: VieLotus (VieLotusIM) - Vietnamese Input Method metapackage
+ Convenience metapackage for VieLotus (VieLotusIM) that installs the IBus
  and/or Fcitx5 Vietnamese input method engines alongside the shared C-ABI core.

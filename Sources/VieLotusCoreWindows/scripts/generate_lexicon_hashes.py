@@ -233,7 +233,7 @@ def load_wordlist(path: pathlib.Path, allow_empty: bool) -> List[Tuple[int, str]
     return entries
 
 
-def render_inc(lexicon_dir: pathlib.Path) -> str:
+def render_inc(lexicon_dir: pathlib.Path, include_global_latin: bool = True) -> str:
     lines: List[str] = [
         "// =============================================================================",
         "// AUTO-GENERATED FILE — DO NOT EDIT DIRECTLY",
@@ -260,23 +260,38 @@ def render_inc(lexicon_dir: pathlib.Path) -> str:
         lines.append("};")
         lines.append("")
 
-    latin_pairs = load_global_latin_pairs(lexicon_dir / GLOBAL_LATIN_FILENAME)
+    latin_path = lexicon_dir / GLOBAL_LATIN_FILENAME
+    latin_pairs: List[Tuple[int, int, str, str]] = (
+        load_global_latin_pairs(latin_path)
+        if include_global_latin and latin_path.is_file()
+        else []
+    )
     latin_count = len(latin_pairs)
     lines.append("// Global 8-language Auto-Accent & Auto-Fix pairs (sorted by (langCode, rawHash, rawUtf8))")
-    lines.append(f"// Source: lexicon/{GLOBAL_LATIN_FILENAME} ({latin_count} entries)")
+    if latin_count > 0:
+        lines.append(f"// Source: lexicon/{GLOBAL_LATIN_FILENAME} ({latin_count} entries)")
+    else:
+        lines.append(f"// Optional lexicon/{GLOBAL_LATIN_FILENAME} omitted (Vietnamese + Smart Bilingual build)")
     lines.append("struct GlobalLatinPairEntry {")
     lines.append("    uint8_t langCode;")
     lines.append("    uint64_t rawHash;")
     lines.append("    const char* rawUtf8;")
     lines.append("    const char* replacementUtf8;")
     lines.append("};")
-    lines.append(f"constexpr GlobalLatinPairEntry kGlobalLatinAutocorrectPairs[{latin_count}] = {{")
-    for idx, (lang_id, raw_hash, raw_word, replacement) in enumerate(latin_pairs):
-        suffix = "," if (idx + 1) < latin_count else ""
-        lines.append(
-            f"    {{{lang_id}u, 0x{raw_hash:016x}ULL, {c_utf8_literal(raw_word)}, {c_utf8_literal(replacement)}}}{suffix}"
-        )
-    lines.append("};")
+    lines.append(f"constexpr size_t kGlobalLatinAutocorrectCount = {latin_count}u;")
+    if latin_count > 0:
+        lines.append(f"constexpr GlobalLatinPairEntry kGlobalLatinAutocorrectPairs[{latin_count}] = {{")
+        for idx, (lang_id, raw_hash, raw_word, replacement) in enumerate(latin_pairs):
+            suffix = "," if (idx + 1) < latin_count else ""
+            lines.append(
+                f"    {{{lang_id}u, 0x{raw_hash:016x}ULL, {c_utf8_literal(raw_word)}, {c_utf8_literal(replacement)}}}{suffix}"
+            )
+        lines.append("};")
+    else:
+        # Avoid zero-length C++ array extension while keeping lookupGlobalLatinPair() well-formed
+        lines.append("constexpr GlobalLatinPairEntry kGlobalLatinAutocorrectPairs[1] = {")
+        lines.append('    {0u, 0x0000000000000000ULL, "", ""}')
+        lines.append("};")
     lines.append("")
 
     return "\n".join(lines)
@@ -309,10 +324,15 @@ def main() -> int:
         action="store_true",
         help="Verify that --output matches freshly generated output byte-for-byte without modifying files",
     )
+    parser.add_argument(
+        "--without-global-latin",
+        action="store_true",
+        help="Omit optional 12_global_latin_autocorrect.txt pairs even if present on disk",
+    )
     args = parser.parse_args()
 
     try:
-        rendered = render_inc(args.lexicon_dir)
+        rendered = render_inc(args.lexicon_dir, include_global_latin=not args.without_global_latin)
     except Exception as exc:
         print(f"ERROR: lexicon generation failed: {exc}", file=sys.stderr)
         return 1

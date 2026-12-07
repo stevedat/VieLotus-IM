@@ -18,6 +18,7 @@
 #include <cstring>
 #include <filesystem>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <fcitx-config/iniparser.h>
 #include <fcitx-utils/capabilityflags.h>
@@ -35,13 +36,40 @@ constexpr const char *kSystemTypingModesPath =
     "/usr/share/fcitx5/vielotus/typing-modes.yml";
 
 std::string resolveSettingsBinaryPath() {
-    if (std::filesystem::exists("/usr/bin/vielotus-settings")) {
+    if (::access("/usr/bin/vielotus-settings", X_OK) == 0) {
         return "/usr/bin/vielotus-settings";
     }
-    if (std::filesystem::exists("/usr/local/bin/vielotus-settings")) {
+    if (::access("/usr/local/bin/vielotus-settings", X_OK) == 0) {
         return "/usr/local/bin/vielotus-settings";
     }
     return {};
+}
+
+bool hasFcitx5ConfigTool() {
+    if (::access("/usr/bin/fcitx5-configtool", X_OK) == 0 ||
+        ::access("/usr/local/bin/fcitx5-configtool", X_OK) == 0) {
+        return true;
+    }
+    const char *pathEnv = std::getenv("PATH");
+    if (!pathEnv || !*pathEnv) {
+        return false;
+    }
+    std::string dirs(pathEnv);
+    size_t start = 0;
+    while (start <= dirs.size()) {
+        size_t end = dirs.find(':', start);
+        if (end == std::string::npos) {
+            end = dirs.size();
+        }
+        if (end > start) {
+            std::string cand = dirs.substr(start, end - start) + "/fcitx5-configtool";
+            if (::access(cand.c_str(), X_OK) == 0) {
+                return true;
+            }
+        }
+        start = end + 1;
+    }
+    return false;
 }
 
 bool isVniEntryName(const std::string &name) {
@@ -1140,10 +1168,18 @@ void VieLotusEngine::updateStatusActionLabels(InputContext *ic) {
     const int tid = vl_typing_lang_to_id(envCfg_.typing_language);
 
     if (settingsAction_) {
-        settingsAction_->setShortText(
-            _(vl_ui_tr(uiLang, "Bảng cài đặt VieLotus (Settings)...", "VieLotus Settings...")));
-        settingsAction_->setLongText(
-            _(vl_ui_tr(uiLang, "Mở bảng điều khiển và cài đặt VieLotus", "Open VieLotus control panel and settings")));
+        const bool hasSettingsBin = !resolveSettingsBinaryPath().empty();
+        if (hasSettingsBin) {
+            settingsAction_->setShortText(
+                _(vl_ui_tr(uiLang, "Bảng cài đặt VieLotus (Settings)...", "VieLotus Settings...")));
+            settingsAction_->setLongText(
+                _(vl_ui_tr(uiLang, "Mở bảng điều khiển và cài đặt VieLotus", "Open VieLotus control panel and settings")));
+        } else {
+            settingsAction_->setShortText(
+                _(vl_ui_tr(uiLang, "Cấu hình Fcitx5...", "Fcitx5 Configuration...")));
+            settingsAction_->setLongText(
+                _(vl_ui_tr(uiLang, "Mở công cụ cấu hình Fcitx5", "Open Fcitx5 configuration tool")));
+        }
         if (ic) settingsAction_->update(ic);
     }
     if (switchLangAction_) {
@@ -1180,17 +1216,20 @@ void VieLotusEngine::attachStatusActions(InputContext *ic) {
     if (switchLangAction_ && (enabledMask & (enabledMask - 1u)) != 0u) {
         statusArea.addAction(StatusGroup::InputMethod, switchLangAction_.get());
     }
-    const uint32_t clipMask = vl_supported_clipboard_modes(tid);
-    if ((clipMask & 0x1u) != 0u && clipNfdAction_) {
-        statusArea.addAction(StatusGroup::InputMethod, clipNfdAction_.get());
+    const bool hasSettingsBin = !resolveSettingsBinaryPath().empty();
+    if (hasSettingsBin) {
+        const uint32_t clipMask = vl_supported_clipboard_modes(tid);
+        if ((clipMask & 0x1u) != 0u && clipNfdAction_) {
+            statusArea.addAction(StatusGroup::InputMethod, clipNfdAction_.get());
+        }
+        if ((clipMask & 0x2u) != 0u && clipTcvn3Action_) {
+            statusArea.addAction(StatusGroup::InputMethod, clipTcvn3Action_.get());
+        }
+        if ((clipMask & 0x4u) != 0u && clipVniAction_) {
+            statusArea.addAction(StatusGroup::InputMethod, clipVniAction_.get());
+        }
     }
-    if ((clipMask & 0x2u) != 0u && clipTcvn3Action_) {
-        statusArea.addAction(StatusGroup::InputMethod, clipTcvn3Action_.get());
-    }
-    if ((clipMask & 0x4u) != 0u && clipVniAction_) {
-        statusArea.addAction(StatusGroup::InputMethod, clipVniAction_.get());
-    }
-    if (settingsAction_) {
+    if (settingsAction_ && (hasSettingsBin || hasFcitx5ConfigTool())) {
         statusArea.addAction(StatusGroup::InputMethod, settingsAction_.get());
     }
     if (auto *state = ic->propertyFor(&factory_)) {

@@ -8,27 +8,22 @@ DEB_HOST_MULTIARCH ?= $(shell dpkg-architecture -qDEB_HOST_MULTIARCH)
 	dh $@
 
 override_dh_auto_build:
-	cmake -B build-core -S CrossPlatform/capi-native -G Ninja \
-		-DCMAKE_BUILD_TYPE=Release \
-		-DCMAKE_INSTALL_PREFIX=/usr \
-		-DCMAKE_INSTALL_LIBDIR=lib/$(DEB_HOST_MULTIARCH)
-	cmake --build build-core
-	cmake -B build-fcitx5 -S CrossPlatform/fcitx5-vielotus -G Ninja \
-		-DCMAKE_BUILD_TYPE=Release \
-		-DCMAKE_INSTALL_PREFIX=/usr \
+	dh_auto_configure --buildsystem=cmake+ninja --sourcedirectory=CrossPlatform/capi-native --builddirectory=build-core -- \
+		-DCMAKE_INSTALL_LIBDIR=lib/$(DEB_HOST_MULTIARCH) \
+		-DVIELOTUS_ENABLE_GLOBAL_LATIN=OFF
+	dh_auto_build --buildsystem=cmake+ninja --builddirectory=build-core
+	dh_auto_configure --buildsystem=cmake+ninja --sourcedirectory=CrossPlatform/fcitx5-vielotus --builddirectory=build-fcitx5 -- \
 		-DCMAKE_INSTALL_LIBDIR=lib/$(DEB_HOST_MULTIARCH) \
 		-DCMAKE_SKIP_RPATH=ON \
 		-DVIELOTUS_LIB_PATH=$(CURDIR)/build-core/libVieLotusCAPI.so
-	cmake --build build-fcitx5
-	cmake -B build-ibus -S CrossPlatform/ibus-vielotus -G Ninja \
-		-DCMAKE_BUILD_TYPE=Release \
-		-DCMAKE_INSTALL_PREFIX=/usr \
+	dh_auto_build --buildsystem=cmake+ninja --builddirectory=build-fcitx5
+	dh_auto_configure --buildsystem=cmake+ninja --sourcedirectory=CrossPlatform/ibus-vielotus --builddirectory=build-ibus -- \
 		-DCMAKE_INSTALL_LIBDIR=lib/$(DEB_HOST_MULTIARCH) \
 		-DCMAKE_INSTALL_LIBEXECDIR=libexec \
 		-DLIBEXECDIR=/usr/libexec \
 		-DCMAKE_SKIP_RPATH=ON \
 		-DVIELOTUS_LIB_PATH=$(CURDIR)/build-core/libVieLotusCAPI.so
-	cmake --build build-ibus
+	dh_auto_build --buildsystem=cmake+ninja --builddirectory=build-ibus
 
 override_dh_auto_install:
 	DESTDIR=$(CURDIR)/debian/libvielotus0 cmake --install build-core

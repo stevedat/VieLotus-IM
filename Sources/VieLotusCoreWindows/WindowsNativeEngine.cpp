@@ -629,28 +629,36 @@ std::string utf8UpperFirstGlobal(const std::string &s) {
 }
 
 bool lookupGlobalLatinPair(int langId, const std::string &rawLowerUtf8, const uint64_t rawHash, std::string &outUtf8) {
-    if (langId < 1 || langId > 7 || rawLowerUtf8.empty()) return false;
-    const uint8_t targetLang = static_cast<uint8_t>(langId);
-    constexpr size_t count = sizeof(kGlobalLatinAutocorrectPairs) / sizeof(kGlobalLatinAutocorrectPairs[0]);
-    size_t lo = 0;
-    size_t hi = count;
-    while (lo < hi) {
-        const size_t mid = lo + (hi - lo) / 2;
-        const auto &e = kGlobalLatinAutocorrectPairs[mid];
-        if (e.langCode < targetLang || (e.langCode == targetLang && e.rawHash < rawHash)) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
+    constexpr size_t count = kGlobalLatinAutocorrectCount;
+    if constexpr (count == 0) {
+        (void)langId;
+        (void)rawLowerUtf8;
+        (void)rawHash;
+        (void)outUtf8;
+        return false;
+    } else {
+        if (langId < 1 || langId > 7 || rawLowerUtf8.empty()) return false;
+        const uint8_t targetLang = static_cast<uint8_t>(langId);
+        size_t lo = 0;
+        size_t hi = count;
+        while (lo < hi) {
+            const size_t mid = lo + (hi - lo) / 2;
+            const auto &e = kGlobalLatinAutocorrectPairs[mid];
+            if (e.langCode < targetLang || (e.langCode == targetLang && e.rawHash < rawHash)) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
         }
-    }
-    while (lo < count && kGlobalLatinAutocorrectPairs[lo].langCode == targetLang && kGlobalLatinAutocorrectPairs[lo].rawHash == rawHash) {
-        if (std::strcmp(kGlobalLatinAutocorrectPairs[lo].rawUtf8, rawLowerUtf8.c_str()) == 0) {
-            outUtf8 = kGlobalLatinAutocorrectPairs[lo].replacementUtf8;
-            return true;
+        while (lo < count && kGlobalLatinAutocorrectPairs[lo].langCode == targetLang && kGlobalLatinAutocorrectPairs[lo].rawHash == rawHash) {
+            if (std::strcmp(kGlobalLatinAutocorrectPairs[lo].rawUtf8, rawLowerUtf8.c_str()) == 0) {
+                outUtf8 = kGlobalLatinAutocorrectPairs[lo].replacementUtf8;
+                return true;
+            }
+            ++lo;
         }
-        ++lo;
+        return false;
     }
-    return false;
 }
 
 bool isCombiningMark(uint32_t cp) {
@@ -7217,11 +7225,11 @@ VIELOTUS_CAPI_EXPORT void vielotus_sync_armed_word(void *session, const char *be
 }
 
 VIELOTUS_CAPI_EXPORT const char *vielotus_get_version(void) {
-    return "2.0.11";
+    return "2.0.12";
 }
 
 VIELOTUS_CAPI_EXPORT const char *vielotus_get_build_stamp(void) {
-    return "2.0.11-r22 (PureTSF+DirectMode+DisplayAttrNoUL+WOW64+AppContainerPrefs)";
+    return "2.0.12-r23 (PureTSF+DirectMode+DisplayAttrNoUL+WOW64+AppContainerPrefs)";
 }
 
 VIELOTUS_CAPI_EXPORT void vielotus_set_typing_language(void *session, int32_t language) {

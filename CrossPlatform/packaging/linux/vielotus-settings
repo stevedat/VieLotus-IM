@@ -30,10 +30,10 @@ if [ -z "${HOME_DIR}" ] && command -v getent >/dev/null 2>&1; then
     HOME_DIR="$(getent passwd "${UID_CUR}" 2>/dev/null | cut -d: -f6 || true)"
 fi
 CONFIG_ROOT="${XDG_CONFIG_HOME:-${HOME_DIR}/.config}"
-DATA_ROOT="${XDG_DATA_HOME:-${HOME_DIR}/.local/share}"
 CONFIG_DIR="${CONFIG_ROOT}/vielotus"
 TMP_CONFIG_DIR=""
-mkdir -p -m 0700 "${CONFIG_DIR}" 2>/dev/null || true
+mkdir -p "${CONFIG_DIR}" 2>/dev/null || true
+chmod 0700 "${CONFIG_DIR}" 2>/dev/null || true
 if [ -L "${CONFIG_DIR}" ] || [ ! -d "${CONFIG_DIR}" ] || [ ! -O "${CONFIG_DIR}" ] || [ ! -w "${CONFIG_DIR}" ]; then
     TMP_CONFIG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vielotus-cfg.XXXXXXXX")" || exit 1
     chmod 0700 "${TMP_CONFIG_DIR}" || exit 1
@@ -57,7 +57,7 @@ DEVELOPER_MODE="false"
 PREEDIT_UNDERLINE="false"
 DIRECT_BS_BACKEND="auto"
 DIRECT_BS_DELAY_US="22000"
-AUTOSTART="true"
+AUTOSTART="false"
 UI_LANGUAGE="auto"
 TYPING_LANGUAGE="vi"
 ENABLED_LANGUAGES="vi"
@@ -168,8 +168,8 @@ load_config() {
                 ;;
             AUTOSTART)
                 case "${val}" in
-                    false|False|FALSE|0) AUTOSTART="false" ;;
-                    *) AUTOSTART="true" ;;
+                    true|True|TRUE|1) AUTOSTART="true" ;;
+                    *) AUTOSTART="false" ;;
                 esac
                 ;;
             UI_LANGUAGE)
@@ -231,7 +231,8 @@ load_config() {
 }
 
 merge_save_config_env() {
-    mkdir -p -m 0700 "${CONFIG_DIR}" 2>/dev/null || true
+    mkdir -p "${CONFIG_DIR}" 2>/dev/null || true
+    chmod 0700 "${CONFIG_DIR}" 2>/dev/null || true
     if command -v python3 >/dev/null 2>&1; then
         python3 - "${CONFIG_FILE}" \
             "${INPUT_METHOD}" \
@@ -912,7 +913,7 @@ IBUS_WAS_RELOADED=0
 
 discover_live_ibus_address() {
     [ -d "${CONFIG_ROOT}/ibus/bus" ] || return 0
-    for bfile in $(ls -1t "${CONFIG_ROOT}/ibus/bus"/* 2>/dev/null); do
+    for bfile in "${CONFIG_ROOT}/ibus/bus"/*; do
         [ -f "${bfile}" ] || continue
         b_pid=$(sed -n 's/^IBUS_DAEMON_PID=//p' "${bfile}" 2>/dev/null | tr -d "\"'[:space:]")
         b_addr=$(sed -n 's/^IBUS_ADDRESS=//p' "${bfile}" 2>/dev/null | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
@@ -1131,6 +1132,10 @@ save_and_apply() {
     # 1. Update Fcitx5 addon config file & register Fcitx5 session/Wayland virtual keyboard.
     #    Only pass SET_DEFAULT_ARG to fcitx5-remote -s: Fcitx5's D-Bus SetCurrentIM calls
     #    InputMethodManager::setDefaultInputMethod() and overwrites DefaultIM on auto-save/exit.
+    FCITX5_MANAGED=0
+    if should_manage_fcitx5_profile; then
+        FCITX5_MANAGED=1
+    fi
     configure_fcitx5_profile "${FCITX_IM_ID}" "1" "${SET_DEFAULT_ARG}" || true
     if [ "${SET_DEFAULT_ARG}" = "1" ]; then
         configure_fcitx5_behavior "global" || true
@@ -1687,7 +1692,7 @@ DOC_PYEOF
 run_gtk_settings() {
     SMOKE_MODE="${1:-0}"
     python3 - "${CONFIG_FILE}" "${SMOKE_MODE}" "$0" <<'GTK_PYEOF'
-import ast, hashlib, json, os, platform, re, shutil, subprocess, sys, tempfile, threading, time, unicodedata, urllib.parse, urllib.request, webbrowser
+import ast, json, os, platform, re, shutil, subprocess, sys, tempfile, time, unicodedata, urllib.parse, webbrowser
 
 try:
     import gi
@@ -2056,7 +2061,7 @@ def reload_cfg_from_disk():
         "PREEDIT_UNDERLINE": "false",
         "DIRECT_BS_BACKEND": "auto",
         "DIRECT_BS_DELAY_US": "22000",
-        "AUTOSTART": "true",
+        "AUTOSTART": "false",
         "UI_LANGUAGE": "auto",
         "TYPING_LANGUAGE": "vi",
         "ENABLED_LANGUAGES": "vi",
@@ -2085,7 +2090,7 @@ def reload_cfg_from_disk():
         ("MACRO_ENABLED", "false"),
         ("DEVELOPER_MODE", "false"),
         ("PREEDIT_UNDERLINE", "false"),
-        ("AUTOSTART", "true"),
+        ("AUTOSTART", "false"),
         ("LATIN_AUTO_ACCENT", "true"),
     ):
         raw_b = cfg.get(bool_key, default_val).strip().lower()
@@ -2161,10 +2166,6 @@ UI_TR = {
         "Automatic elevation unavailable on this distro. Run: {cmd}": "Elevación automática no disponible aquí. Ejecuta: {cmd}",
         "Automatic • Zero-Underline": "Automático • Sin subrayado",
         "Cancel": "Cancelar",
-        "Channel: APT / PPA (pkexec apt upgrade)": "Canal: APT / PPA (pkexec apt upgrade)",
-        "Channel: Arch Linux (sudo pacman -Syu)": "Canal: Arch Linux (sudo pacman -Syu)",
-        "Channel: DNF (pkexec dnf upgrade)": "Canal: DNF (pkexec dnf upgrade)",
-        "Channel: Direct .deb + SHA-256 + pkexec apt": "Canal: .deb directo + SHA-256 + pkexec apt",
         "Check Again": "Comprobar de nuevo",
         "Check Updates": "Buscar actualizaciones",
         "Checking GitHub Releases for updates...": "Buscando actualizaciones en GitHub Releases...",
@@ -2394,10 +2395,6 @@ UI_TR = {
         "Automatic elevation unavailable on this distro. Run: {cmd}": "Elevação automática indisponível nesta distro. Execute: {cmd}",
         "Automatic • Zero-Underline": "Automático • Sem sublinhado",
         "Cancel": "Cancelar",
-        "Channel: APT / PPA (pkexec apt upgrade)": "Canal: APT / PPA (pkexec apt upgrade)",
-        "Channel: Arch Linux (sudo pacman -Syu)": "Canal: Arch Linux (sudo pacman -Syu)",
-        "Channel: DNF (pkexec dnf upgrade)": "Canal: DNF (pkexec dnf upgrade)",
-        "Channel: Direct .deb + SHA-256 + pkexec apt": "Canal: .deb direto + SHA-256 + pkexec apt",
         "Check Again": "Verificar novamente",
         "Check Updates": "Verificar atualizações",
         "Checking GitHub Releases for updates...": "Verificando atualizações em GitHub Releases...",
@@ -2627,10 +2624,6 @@ UI_TR = {
         "Automatic elevation unavailable on this distro. Run: {cmd}": "Élévation auto indisponible sur cette distro. Exécutez : {cmd}",
         "Automatic • Zero-Underline": "Automatique • Sans soulignement",
         "Cancel": "Annuler",
-        "Channel: APT / PPA (pkexec apt upgrade)": "Canal : APT / PPA (pkexec apt upgrade)",
-        "Channel: Arch Linux (sudo pacman -Syu)": "Canal : Arch Linux (sudo pacman -Syu)",
-        "Channel: DNF (pkexec dnf upgrade)": "Canal : DNF (pkexec dnf upgrade)",
-        "Channel: Direct .deb + SHA-256 + pkexec apt": "Canal : .deb direct + SHA-256 + pkexec apt",
         "Check Again": "Vérifier à nouveau",
         "Check Updates": "Mises à jour",
         "Checking GitHub Releases for updates...": "Vérification des mises à jour sur GitHub Releases...",
@@ -2860,10 +2853,6 @@ UI_TR = {
         "Automatic elevation unavailable on this distro. Run: {cmd}": "Automatische Rechteerhöhung nicht verfügbar. Ausführen: {cmd}",
         "Automatic • Zero-Underline": "Automatisch • Ohne Unterstreichung",
         "Cancel": "Abbrechen",
-        "Channel: APT / PPA (pkexec apt upgrade)": "Kanal: APT / PPA (pkexec apt upgrade)",
-        "Channel: Arch Linux (sudo pacman -Syu)": "Kanal: Arch Linux (sudo pacman -Syu)",
-        "Channel: DNF (pkexec dnf upgrade)": "Kanal: DNF (pkexec dnf upgrade)",
-        "Channel: Direct .deb + SHA-256 + pkexec apt": "Kanal: Direkt-.deb + SHA-256 + pkexec apt",
         "Check Again": "Erneut prüfen",
         "Check Updates": "Updates prüfen",
         "Checking GitHub Releases for updates...": "Prüfe GitHub Releases auf Updates...",
@@ -3093,10 +3082,6 @@ UI_TR = {
         "Automatic elevation unavailable on this distro. Run: {cmd}": "Elevasi otomatis tidak tersedia di distro ini. Jalankan: {cmd}",
         "Automatic • Zero-Underline": "Otomatis • Zero-Underline",
         "Cancel": "Batal",
-        "Channel: APT / PPA (pkexec apt upgrade)": "Saluran: APT / PPA (pkexec apt upgrade)",
-        "Channel: Arch Linux (sudo pacman -Syu)": "Saluran: Arch Linux (sudo pacman -Syu)",
-        "Channel: DNF (pkexec dnf upgrade)": "Saluran: DNF (pkexec dnf upgrade)",
-        "Channel: Direct .deb + SHA-256 + pkexec apt": "Saluran: .deb Langsung + SHA-256 + pkexec apt",
         "Check Again": "Periksa Lagi",
         "Check Updates": "Cek Pembaruan",
         "Checking GitHub Releases for updates...": "Memeriksa pembaruan di GitHub Releases...",
@@ -3326,10 +3311,6 @@ UI_TR = {
         "Automatic elevation unavailable on this distro. Run: {cmd}": "Elevazione automatica non disponibile su questa distro. Esegui: {cmd}",
         "Automatic • Zero-Underline": "Automatico • Zero-Underline",
         "Cancel": "Annulla",
-        "Channel: APT / PPA (pkexec apt upgrade)": "Canale: APT / PPA (pkexec apt upgrade)",
-        "Channel: Arch Linux (sudo pacman -Syu)": "Canale: Arch Linux (sudo pacman -Syu)",
-        "Channel: DNF (pkexec dnf upgrade)": "Canale: DNF (pkexec dnf upgrade)",
-        "Channel: Direct .deb + SHA-256 + pkexec apt": "Canale: .deb diretto + SHA-256 + pkexec apt",
         "Check Again": "Controlla di nuovo",
         "Check Updates": "Cerca aggiornamenti",
         "Checking GitHub Releases for updates...": "Verifica aggiornamenti su GitHub Releases...",
@@ -3559,10 +3540,6 @@ UI_TR = {
         "Automatic elevation unavailable on this distro. Run: {cmd}": "此发行版不支持自动提权。请运行：{cmd}",
         "Automatic • Zero-Underline": "自动 • 无下划线",
         "Cancel": "取消",
-        "Channel: APT / PPA (pkexec apt upgrade)": "更新通道：APT / PPA (pkexec apt upgrade)",
-        "Channel: Arch Linux (sudo pacman -Syu)": "更新通道：Arch Linux (sudo pacman -Syu)",
-        "Channel: DNF (pkexec dnf upgrade)": "更新通道：DNF (pkexec dnf upgrade)",
-        "Channel: Direct .deb + SHA-256 + pkexec apt": "更新通道：直接下载 .deb + SHA-256 + pkexec apt",
         "Check Again": "重新检查",
         "Check Updates": "检查更新",
         "Checking GitHub Releases for updates...": "正在向 GitHub Releases 检查更新...",
@@ -3792,10 +3769,6 @@ UI_TR = {
         "Automatic elevation unavailable on this distro. Run: {cmd}": "此發行版不支援自動提權。請執行：{cmd}",
         "Automatic • Zero-Underline": "自動 • 無底線",
         "Cancel": "取消",
-        "Channel: APT / PPA (pkexec apt upgrade)": "更新通道：APT / PPA (pkexec apt upgrade)",
-        "Channel: Arch Linux (sudo pacman -Syu)": "更新通道：Arch Linux (sudo pacman -Syu)",
-        "Channel: DNF (pkexec dnf upgrade)": "更新通道：DNF (pkexec dnf upgrade)",
-        "Channel: Direct .deb + SHA-256 + pkexec apt": "更新通道：直接下載 .deb + SHA-256 + pkexec apt",
         "Check Again": "重新檢查",
         "Check Updates": "檢查更新",
         "Checking GitHub Releases for updates...": "正在向 GitHub Releases 檢查更新...",
@@ -4025,10 +3998,6 @@ UI_TR = {
         "Automatic elevation unavailable on this distro. Run: {cmd}": "このディストリビューションでは自動昇格を利用できません。次を実行してください: {cmd}",
         "Automatic • Zero-Underline": "自動 • 下線なし",
         "Cancel": "キャンセル",
-        "Channel: APT / PPA (pkexec apt upgrade)": "チャネル: APT / PPA (pkexec apt upgrade)",
-        "Channel: Arch Linux (sudo pacman -Syu)": "チャネル: Arch Linux (sudo pacman -Syu)",
-        "Channel: DNF (pkexec dnf upgrade)": "チャネル: DNF (pkexec dnf upgrade)",
-        "Channel: Direct .deb + SHA-256 + pkexec apt": "チャネル: 直接 .deb + SHA-256 + pkexec apt",
         "Check Again": "再確認",
         "Check Updates": "アップデート確認",
         "Checking GitHub Releases for updates...": "GitHub Releases でアップデートを確認中...",
@@ -4258,10 +4227,6 @@ UI_TR = {
         "Automatic elevation unavailable on this distro. Run: {cmd}": "이 배포판에서는 자동 권한 상승을 사용할 수 없습니다. 다음 명령을 실행하세요: {cmd}",
         "Automatic • Zero-Underline": "자동 • 밑줄 없음",
         "Cancel": "취소",
-        "Channel: APT / PPA (pkexec apt upgrade)": "채널: APT / PPA (pkexec apt upgrade)",
-        "Channel: Arch Linux (sudo pacman -Syu)": "채널: Arch Linux (sudo pacman -Syu)",
-        "Channel: DNF (pkexec dnf upgrade)": "채널: DNF (pkexec dnf upgrade)",
-        "Channel: Direct .deb + SHA-256 + pkexec apt": "채널: 직접 .deb + SHA-256 + pkexec apt",
         "Check Again": "다시 확인",
         "Check Updates": "업데이트 확인",
         "Checking GitHub Releases for updates...": "GitHub Releases에서 업데이트 확인 중...",
@@ -4491,10 +4456,6 @@ UI_TR = {
         "Automatic elevation unavailable on this distro. Run: {cmd}": "ดิสโทรนี้ไม่รองรับการขอสิทธิ์อัตโนมัติ โปรดรัน: {cmd}",
         "Automatic • Zero-Underline": "อัตโนมัติ • Zero-Underline",
         "Cancel": "ยกเลิก",
-        "Channel: APT / PPA (pkexec apt upgrade)": "ช่องทาง: APT / PPA (pkexec apt upgrade)",
-        "Channel: Arch Linux (sudo pacman -Syu)": "ช่องทาง: Arch Linux (sudo pacman -Syu)",
-        "Channel: DNF (pkexec dnf upgrade)": "ช่องทาง: DNF (pkexec dnf upgrade)",
-        "Channel: Direct .deb + SHA-256 + pkexec apt": "ช่องทาง: .deb โดยตรง + SHA-256 + pkexec apt",
         "Check Again": "ตรวจซ้ำ",
         "Check Updates": "ตรวจอัปเดต",
         "Checking GitHub Releases for updates...": "กำลังตรวจสอบอัปเดตจาก GitHub Releases...",
@@ -4724,10 +4685,6 @@ UI_TR = {
         "Automatic elevation unavailable on this distro. Run: {cmd}": "الرفع التلقائي للصلاحيات غير متاح في هذه التوزيعة. نفّذ: {cmd}",
         "Automatic • Zero-Underline": "تلقائي • Zero-Underline",
         "Cancel": "إلغاء",
-        "Channel: APT / PPA (pkexec apt upgrade)": "القناة: APT / PPA (pkexec apt upgrade)",
-        "Channel: Arch Linux (sudo pacman -Syu)": "القناة: Arch Linux (sudo pacman -Syu)",
-        "Channel: DNF (pkexec dnf upgrade)": "القناة: DNF (pkexec dnf upgrade)",
-        "Channel: Direct .deb + SHA-256 + pkexec apt": "القناة: حزمة .deb مباشرة + SHA-256 + pkexec apt",
         "Check Again": "فحص مجددًا",
         "Check Updates": "فحص التحديثات",
         "Checking GitHub Releases for updates...": "جارٍ فحص التحديثات عبر GitHub Releases...",
@@ -4957,10 +4914,6 @@ UI_TR = {
         "Automatic elevation unavailable on this distro. Run: {cmd}": "Автоповышение прав недоступно в этом дистрибутиве. Выполните: {cmd}",
         "Automatic • Zero-Underline": "Авто • Zero-Underline",
         "Cancel": "Отмена",
-        "Channel: APT / PPA (pkexec apt upgrade)": "Канал: APT / PPA (pkexec apt upgrade)",
-        "Channel: Arch Linux (sudo pacman -Syu)": "Канал: Arch Linux (sudo pacman -Syu)",
-        "Channel: DNF (pkexec dnf upgrade)": "Канал: DNF (pkexec dnf upgrade)",
-        "Channel: Direct .deb + SHA-256 + pkexec apt": "Канал: Прямой .deb + SHA-256 + pkexec apt",
         "Check Again": "Проверить снова",
         "Check Updates": "Обновления",
         "Checking GitHub Releases for updates...": "Поиск обновлений на GitHub Releases...",
@@ -5520,49 +5473,6 @@ button.bento-flat-hit {{
     border-radius: 99px;
     padding: 1px 7px;
 }}
-button.bento-upd-pill {{
-    background-color: {P["pill_bg"]};
-    background-image: none;
-    border: 1px solid {P["btn_border"]};
-    border-radius: 99px;
-    padding: 1px 8px;
-    min-height: 18px;
-    color: {P["fg_secondary"]};
-    box-shadow: none;
-    text-shadow: none;
-    font-weight: 600;
-    font-size: 9.5px;
-}}
-button.bento-upd-pill:hover {{
-    background-color: {P["btn_hover"]};
-    color: {P["fg_primary"]};
-}}
-button.bento-upd-pill-ok {{
-    background-color: {P["green_soft"]};
-    background-image: none;
-    border: 1px solid {P["green_border"]};
-    border-radius: 99px;
-    padding: 1px 8px;
-    min-height: 18px;
-    color: {P["green"]};
-    box-shadow: none;
-    text-shadow: none;
-    font-weight: 700;
-    font-size: 9.5px;
-}}
-button.bento-upd-pill-avail {{
-    background-color: #16a34a;
-    background-image: none;
-    border: 1px solid #15803d;
-    border-radius: 99px;
-    padding: 1px 9px;
-    min-height: 18px;
-    color: #ffffff;
-    box-shadow: none;
-    text-shadow: none;
-    font-weight: 700;
-    font-size: 9.5px;
-}}
 .bento-icon-accent {{ background-color: {P["accent_btn_bg"]}; border-radius: 6px; min-width: 22px; min-height: 22px; }}
 .bento-icon-muted {{ background-color: {P["pill_bg"]}; border-radius: 6px; min-width: 22px; min-height: 22px; }}
 .bento-icon-indigo {{ background-color: {P["indigo_soft"]}; border-radius: 6px; min-width: 22px; min-height: 22px; }}
@@ -5745,58 +5655,6 @@ textview.bento-doctor, textview.bento-doctor text {{
     background-color: transparent;
     color: {P["fg_primary"]};
 }}
-button.bento-upd-pill {{
-    background-color: {P["pill_bg"]};
-    background-image: none;
-    border: 1px solid {P["btn_border"]};
-    border-radius: 99px;
-    padding: 1px 8px;
-    min-height: 18px;
-    color: {P["fg_secondary"]};
-    box-shadow: none;
-    text-shadow: none;
-    font-weight: 700;
-    font-size: 9.5px;
-}}
-button.bento-upd-pill-ok {{
-    background-color: {P["green_soft"]};
-    background-image: none;
-    border: 1px solid {P["green_border"]};
-    border-radius: 99px;
-    padding: 1px 8px;
-    min-height: 18px;
-    color: {P["green"]};
-    box-shadow: none;
-    text-shadow: none;
-    font-weight: 700;
-    font-size: 9.5px;
-}}
-button.bento-upd-pill-avail {{
-    background-color: #16a34a;
-    background-image: none;
-    border: 1px solid #15803d;
-    border-radius: 99px;
-    padding: 1px 9px;
-    min-height: 18px;
-    color: #ffffff;
-    box-shadow: none;
-    text-shadow: none;
-    font-weight: 700;
-    font-size: 9.5px;
-}}
-button.bento-upd-pill-err {{
-    background-color: {P["orange_soft"]};
-    background-image: none;
-    border: 1px solid {P["orange_border"]};
-    border-radius: 99px;
-    padding: 1px 8px;
-    min-height: 18px;
-    color: {P["orange"]};
-    box-shadow: none;
-    text-shadow: none;
-    font-weight: 700;
-    font-size: 9.5px;
-}}
 """.encode("utf-8")
 
 style_provider = Gtk.CssProvider()
@@ -5894,20 +5752,14 @@ ver_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
 ver_box.get_style_context().add_class("bento-ver-pill")
 ver_box.set_valign(Gtk.Align.CENTER)
 ver_lbl = Gtk.Label()
-ver_lbl.set_markup(f"<span size='8500' weight='bold' foreground='{P['accent']}'>v2.0.11</span>")
+ver_lbl.set_markup(f"<span size='8500' weight='bold' foreground='{P['accent']}'>v2.0.12</span>")
 ver_box.pack_start(ver_lbl, False, False, 0)
 brand_top.pack_start(title_lbl, False, False, 0)
 brand_top.pack_start(ver_box, False, False, 0)
 
-btn_update_pill = Gtk.Button(label=tr("Kiểm tra cập nhật", "Check Updates"))
-btn_update_pill.set_can_focus(False)
-btn_update_pill.set_valign(Gtk.Align.CENTER)
-btn_update_pill.get_style_context().add_class("bento-upd-pill")
-brand_top.pack_start(btn_update_pill, False, False, 0)
-
 sub_lbl = Gtk.Label()
 sub_lbl.set_markup(
-    f"<span size='8600' foreground='{P['fg_secondary']}'>{tr('Bàn phím đa ngôn ngữ toàn cầu • IBus &amp; Fcitx5', 'Global Multilingual Keyboard • IBus &amp; Fcitx5')}</span>"
+    f"<span size='8600' foreground='{P['fg_secondary']}'>{tr('Bộ gõ tiếng Việt • IBus &amp; Fcitx5', 'Vietnamese Input Method • IBus &amp; Fcitx5')}</span>"
 )
 sub_lbl.set_xalign(0)
 brand_vbox.pack_start(brand_top, False, False, 0)
@@ -6986,8 +6838,6 @@ def on_toggle_autostart(*_):
 btn_autostart.connect("clicked", on_toggle_autostart)
 refresh_status_card()
 refresh_autostart_card()
-if not smoke_mode and cfg["AUTOSTART"] != "false" and not os.path.exists(user_autostart_desktop_path()):
-    sync_user_autostart(True)
 
 row3_grid.attach(status_card, 0, 0, 1, 1)
 row3_grid.attach(btn_autostart, 1, 0, 1, 1)
@@ -7985,7 +7835,7 @@ def open_feedback_sheet(*_, auto_close=False):
     sess_type = (os.environ.get("XDG_SESSION_TYPE") or ("wayland" if os.environ.get("WAYLAND_DISPLAY") else "x11")).upper()
     os_name = detect_os_pretty_name()
     arch_name = platform.machine() or "linux"
-    sys_badge_str = f"VieLotus v2.0.11 • {os_name} ({arch_name}) • {sess_type} • {im_title}"
+    sys_badge_str = f"VieLotus v2.0.12 • {os_name} ({arch_name}) • {sess_type} • {im_title}"
 
     meta_pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     meta_pill.get_style_context().add_class("bento-pill")
@@ -8182,7 +8032,7 @@ def open_feedback_sheet(*_, auto_close=False):
             hdr_topic = k_title
             issue_sum = k_title
 
-        issue_title = f"{k_prefix} {issue_sum} (Linux v2.0.11)"
+        issue_title = f"{k_prefix} {issue_sum} (Linux v2.0.12)"
         lines = [f"### {k_prefix} {hdr_topic}", ""]
         if t_keys or t_act or t_exp:
             lines.append(f"- **Chuỗi phím đã gõ (Typed Keys):** `{t_keys or '—'}`")
@@ -8256,7 +8106,7 @@ def open_feedback_sheet(*_, auto_close=False):
         rep_md, _iss_title = copy_report()
         params = {
             "platform": "linux",
-            "v": "2.0.11",
+            "v": "2.0.12",
             "os": detect_os_pretty_name(),
             "im": "vni" if cfg.get("INPUT_METHOD", "telex") == "vni" else "telex",
             "bilingual": "1" if cfg.get("SMART_BILINGUAL", "true") == "true" else "0",
@@ -8367,7 +8217,7 @@ def refresh_about_tab():
     m_hdr.set_xalign(0)
     m_badge = Gtk.Label()
     m_badge.set_markup(
-        f"<span size='7800' weight='600' foreground='{P['fg_secondary']}'>{tr('Bàn phím đa ngôn ngữ toàn cầu • IBus &amp; Fcitx5', 'Global Multilingual Keyboard • IBus &amp; Fcitx5')}</span>"
+        f"<span size='7800' weight='600' foreground='{P['fg_secondary']}'>{tr('Bộ gõ tiếng Việt • IBus &amp; Fcitx5', 'Vietnamese Input Method • IBus &amp; Fcitx5')}</span>"
     )
     m_badge.set_xalign(1)
     m_hdr_row.pack_start(m_hdr, False, False, 0)
@@ -8484,7 +8334,7 @@ def refresh_all_ui_strings():
     _apply_gtk_direction()
     win.set_title(tr("VieLotus — Cài đặt", "VieLotus — Settings"))
     sub_lbl.set_markup(
-        f"<span size='8600' foreground='{P['fg_secondary']}'>{tr('Bàn phím đa ngôn ngữ toàn cầu • IBus &amp; Fcitx5', 'Global Multilingual Keyboard • IBus &amp; Fcitx5')}</span>"
+        f"<span size='8600' foreground='{P['fg_secondary']}'>{tr('Bộ gõ tiếng Việt • IBus &amp; Fcitx5', 'Vietnamese Input Method • IBus &amp; Fcitx5')}</span>"
     )
     btn_seg_settings.set_label(tr("Cài đặt", "Settings"))
     btn_seg_about.set_label(tr("Thông tin", "About"))
@@ -8503,635 +8353,6 @@ def refresh_all_ui_strings():
     refresh_footer_status()
     btn_lang.set_label(f"🌐 {ui_lang_short_badge()} ▾")
     btn_f_fb.set_label(tr("Góp ý & Báo lỗi", "Feedback & Bugs"))
-    refresh_update_pill()
-
-# ==============================================================================
-# 3b. ON-DEMAND IN-APP UPDATER (Cloudflare Edge Manifest + SHA-256 + pkexec)
-# ==============================================================================
-UPDATE_CURRENT_VERSION = "2.0.11"
-UPDATE_PRIMARY_URL = "https://api.github.com/repos/stevedat/VieLotus-IM/releases/latest"
-UPDATE_FALLBACK_URL = "https://api.github.com/repos/stevedat/VieLotus-IM/releases/latest"
-UPDATE_SUPPORT_PAGE_URL = "https://github.com/stevedat/VieLotus-IM/releases/latest"
-UPDATE_ALLOWED_HOSTS = {
-    "github.com",
-    "api.github.com",
-    "objects.githubusercontent.com",
-    "release-assets.githubusercontent.com",
-}
-UPDATE_MAX_BYTES = 64 * 1024 * 1024
-
-update_state = {
-    "status": "idle",  # idle | checking | up_to_date | update_available | error
-    "manifest": {},
-    "error": "",
-}
-
-_GITHUB_NOTE_URL_RE = re.compile(
-    r"""(?i)(?:https?://(?:[a-z0-9-]+\.)?github(?:usercontent)?\.(?:com|io)(?:/[^\s<>"'`)\]]*)?|(?<![a-z0-9._/-])(?:stevedat\.github\.io|github\.com/stevedat)(?:/[^\s<>"'`)\]]*)?)"""
-)
-
-def _is_vielotus_web_url(raw_url):
-    try:
-        s = str(raw_url or "").strip()
-        if not s or any(ord(c) <= 0x20 for c in s):
-            return False
-        p = urllib.parse.urlparse(s)
-        if p.scheme.lower() != "https":
-            return False
-        if p.username is not None or p.password is not None or p.port is not None:
-            return False
-        return (p.hostname or "").lower() in ("github.com", "stevedat.github.io")
-    except Exception:
-        return False
-
-def _sanitize_release_notes(raw_notes):
-    text = str(raw_notes or "")
-    if not text:
-        return ""
-    def _repl(m):
-        token = m.group(0)
-        tail = ""
-        while token and token[-1] in ".,;:!?":
-            tail = token[-1] + tail
-            token = token[:-1]
-        return UPDATE_SUPPORT_PAGE_URL + tail
-    return _GITHUB_NOTE_URL_RE.sub(_repl, text)
-
-def _is_allowed_update_url(raw_url):
-    try:
-        p = urllib.parse.urlparse(str(raw_url or "").strip())
-        if p.scheme.lower() != "https":
-            return False
-        if p.username is not None or p.password is not None:
-            return False
-        host = (p.hostname or "").lower()
-        return host in UPDATE_ALLOWED_HOSTS
-    except Exception:
-        return False
-
-def _normalize_semver(raw):
-    s = str(raw or "").strip()
-    if s.startswith(("v", "V")):
-        s = s[1:]
-    if "-" in s:
-        s = s.split("-", 1)[0]
-    return s
-
-def _compare_semver(a, b):
-    def _parts(v):
-        out = []
-        for seg in _normalize_semver(v).split("."):
-            try:
-                out.append(int(seg))
-            except ValueError:
-                out.append(0)
-        return out
-    pa, pb = _parts(a), _parts(b)
-    n = max(len(pa), len(pb))
-    for i in range(n):
-        va = pa[i] if i < len(pa) else 0
-        vb = pb[i] if i < len(pb) else 0
-        if va != vb:
-            return 1 if va > vb else -1
-    return 0
-
-def _extract_hex_sha256(raw):
-    s = str(raw or "").strip().lower()
-    if s.startswith("sha256:"):
-        s = s[7:]
-    if len(s) == 64 and all(ch in "0123456789abcdef" for ch in s):
-        return s
-    return ""
-
-def _parse_sha256_for_asset(checksums_text, asset_name):
-    for raw_line in str(checksums_text or "").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split()
-        if len(parts) < 2:
-            continue
-        h = _extract_hex_sha256(parts[0])
-        if not h:
-            continue
-        fname = os.path.basename(parts[-1].lstrip("*./"))
-        if fname == asset_name:
-            return h
-    return ""
-
-class _AllowedHostRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not _is_allowed_update_url(newurl):
-            raise ValueError("Blocked redirect to untrusted update host")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-def _open_verified_https(url, accept="application/json", timeout=12):
-    if not _is_allowed_update_url(url):
-        raise ValueError("Untrusted update URL")
-    opener = urllib.request.build_opener(_AllowedHostRedirectHandler())
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": f"VieLotus/{UPDATE_CURRENT_VERSION} (Linux; AutoUpdater)",
-            "Accept": accept,
-        },
-    )
-    resp = opener.open(req, timeout=timeout)
-    final_url = resp.geturl()
-    if not _is_allowed_update_url(final_url):
-        resp.close()
-        raise ValueError("Final update URL not allowed")
-    return resp
-
-def _linux_arch_key():
-    mach = (platform.machine() or "").lower()
-    return "linux_arm64" if mach in ("aarch64", "arm64") else "linux_amd64"
-
-def _detect_linux_update_channel():
-    if shutil.which("apt-get") and shutil.which("apt-cache"):
-        try:
-            cp = subprocess.run(
-                ["apt-cache", "policy", "vielotus"],
-                capture_output=True, text=True, timeout=4,
-            )
-            if cp.returncode == 0:
-                for ln in cp.stdout.splitlines():
-                    s = ln.strip()
-                    if "http://" in s or "https://" in s:
-                        return "apt-repo"
-        except Exception:
-            pass
-        return "deb-direct"
-    if shutil.which("dnf"):
-        return "dnf"
-    if shutil.which("pacman"):
-        return "pacman"
-    return "manual"
-
-def _fetch_linux_update_manifest():
-    arch_key = _linux_arch_key()
-    deb_suffix = "_arm64.deb" if arch_key == "linux_arm64" else "_amd64.deb"
-
-    # 1. Primary: Cloudflare Edge Manifest
-    try:
-        with _open_verified_https(UPDATE_PRIMARY_URL, accept="application/json", timeout=10) as resp:
-            raw = resp.read(262144).decode("utf-8", errors="replace")
-        data = json.loads(raw)
-        ver = _normalize_semver(data.get("version", ""))
-        assets = data.get("assets") or {}
-        asset = assets.get(arch_key) or {}
-        dl_url = str(asset.get("url") or "").strip()
-        if ver and dl_url and _is_allowed_update_url(dl_url):
-            raw_page_url = str(data.get("releasePageUrl") or "").strip()
-            page_url = raw_page_url if _is_vielotus_web_url(raw_page_url) else UPDATE_SUPPORT_PAGE_URL
-            manifest = {
-                "version": ver,
-                "assetName": str(asset.get("name") or os.path.basename(urllib.parse.urlparse(dl_url).path)),
-                "downloadUrl": dl_url,
-                "sha256": _extract_hex_sha256(asset.get("sha256", "")),
-                "checksumsUrl": str(data.get("checksumsUrl") or ""),
-                "releaseNotes": _sanitize_release_notes(data.get("releaseNotes") or ""),
-                "releasePageUrl": page_url,
-            }
-            return True, (_compare_semver(ver, UPDATE_CURRENT_VERSION) > 0), manifest, ""
-    except Exception:
-        pass
-
-    # 2. Fallback: GitHub Releases API
-    try:
-        with _open_verified_https(UPDATE_FALLBACK_URL, accept="application/vnd.github+json", timeout=12) as resp:
-            raw = resp.read(524288).decode("utf-8", errors="replace")
-        rel = json.loads(raw)
-        ver = _normalize_semver(rel.get("tag_name", ""))
-        assets = rel.get("assets") or []
-        picked = None
-        checksums_url = ""
-        for a in assets:
-            nm = str(a.get("name") or "")
-            if nm == "checksums.sha256":
-                checksums_url = str(a.get("browser_download_url") or "")
-            if nm.startswith("vielotus_") and nm.endswith(deb_suffix):
-                picked = a
-        if not ver or not picked:
-            return False, False, {}, tr("Không tìm thấy gói .deb phù hợp cho kiến trúc máy.", "No matching .deb package found for this CPU architecture.")
-        dl_url = str(picked.get("browser_download_url") or "")
-        if not _is_allowed_update_url(dl_url):
-            return False, False, {}, tr("Đường dẫn bản cập nhật không hợp lệ.", "Invalid update package URL.")
-        manifest = {
-            "version": ver,
-            "assetName": str(picked.get("name") or ""),
-            "downloadUrl": dl_url,
-            "sha256": _extract_hex_sha256(picked.get("digest", "")),
-            "checksumsUrl": checksums_url,
-            "releaseNotes": _sanitize_release_notes(rel.get("body") or ""),
-            "releasePageUrl": UPDATE_SUPPORT_PAGE_URL,
-        }
-        return True, (_compare_semver(ver, UPDATE_CURRENT_VERSION) > 0), manifest, ""
-    except Exception:
-        return False, False, {}, tr("Không thể kết nối máy chủ cập nhật VieLotus.", "Unable to reach the VieLotus update server.")
-
-def refresh_update_pill():
-    ctx = btn_update_pill.get_style_context()
-    for cls in ("bento-upd-pill", "bento-upd-pill-ok", "bento-upd-pill-avail", "bento-upd-pill-err"):
-        ctx.remove_class(cls)
-    st = update_state["status"]
-    if st == "checking":
-        ctx.add_class("bento-upd-pill")
-        btn_update_pill.set_label(tr("Đang kiểm tra...", "Checking..."))
-    elif st == "up_to_date":
-        ctx.add_class("bento-upd-pill-ok")
-        btn_update_pill.set_label(tr("✓ Bản mới nhất", "✓ Up to date"))
-    elif st == "update_available":
-        ctx.add_class("bento-upd-pill-avail")
-        ver = update_state["manifest"].get("version", "")
-        btn_update_pill.set_label(
-            tr("↓ Cập nhật v{ver}", "↓ Update v{ver}").format(ver=ver) if ver else tr("↓ Cập nhật mới", "↓ Update")
-        )
-    elif st == "error":
-        ctx.add_class("bento-upd-pill-err")
-        btn_update_pill.set_label(tr("Thử lại cập nhật", "Retry Update"))
-    else:
-        ctx.add_class("bento-upd-pill")
-        btn_update_pill.set_label(tr("Kiểm tra cập nhật", "Check Updates"))
-
-def start_background_update_check(on_done=None):
-    if smoke_mode:
-        if on_done:
-            GLib.idle_add(on_done)
-        return
-    if update_state["status"] == "checking":
-        return
-    update_state["status"] = "checking"
-    update_state["error"] = ""
-    refresh_update_pill()
-
-    def _worker():
-        ok, avail, manifest, err = _fetch_linux_update_manifest()
-        def _apply():
-            if ok:
-                update_state["manifest"] = manifest
-                update_state["error"] = ""
-                update_state["status"] = "update_available" if avail else "up_to_date"
-            else:
-                update_state["error"] = err
-                update_state["status"] = "error"
-            refresh_update_pill()
-            if on_done:
-                on_done()
-            return False
-        GLib.idle_add(_apply)
-
-    threading.Thread(target=_worker, daemon=True).start()
-
-def open_update_sheet(*_args, auto_close=False):
-    dlg = Gtk.Dialog(
-        title=tr("Cập nhật VieLotus", "VieLotus Update"),
-        transient_for=win,
-        flags=Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
-    )
-    dlg.set_default_size(520, 408)
-    dlg.set_resizable(False)
-    dlg.get_style_context().add_class("bento-win")
-
-    area = dlg.get_content_area()
-    area.set_spacing(10)
-    area.set_margin_top(14)
-    area.set_margin_bottom(12)
-    area.set_margin_start(16)
-    area.set_margin_end(16)
-
-    channel = _detect_linux_update_channel()
-    cancel_ev = threading.Event()
-    busy_flag = {"busy": False}
-
-    # Header
-    hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-    hdr.pack_start(make_app_logo_widget(36), False, False, 0)
-    hdr_txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-    hdr_top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-    h_title = Gtk.Label()
-    h_title.set_markup(f"<span size='11500' weight='bold' foreground='{P['fg_primary']}'>{tr('Cập nhật VieLotus', 'VieLotus Update')}</span>")
-    h_title.set_xalign(0)
-    h_badge = Gtk.Label()
-    h_badge.set_markup(f"<span size='8000' weight='bold' foreground='{P['green']}'>✓ SHA-256 Verified</span>")
-    hdr_top.pack_start(h_title, False, False, 0)
-    hdr_top.pack_end(h_badge, False, False, 0)
-    h_sub = Gtk.Label()
-    h_sub.set_xalign(0)
-    hdr_txt.pack_start(hdr_top, False, False, 0)
-    hdr_txt.pack_start(h_sub, False, False, 0)
-    hdr.pack_start(hdr_txt, True, True, 0)
-    area.pack_start(hdr, False, False, 0)
-
-    # Release Notes
-    rn_hdr = Gtk.Label()
-    rn_hdr.set_markup(f"<span size='8200' weight='bold' foreground='{P['fg_secondary']}'>{tr('GHI CHÚ PHÁT HÀNH (RELEASE NOTES)', 'RELEASE NOTES')}</span>")
-    rn_hdr.set_xalign(0)
-    area.pack_start(rn_hdr, False, False, 0)
-
-    rn_scroll = Gtk.ScrolledWindow()
-    rn_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-    rn_scroll.set_shadow_type(Gtk.ShadowType.IN)
-    rn_scroll.set_size_request(-1, 180)
-    rn_view = Gtk.TextView()
-    rn_view.set_editable(False)
-    rn_view.set_cursor_visible(False)
-    rn_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
-    rn_view.set_left_margin(10)
-    rn_view.set_right_margin(10)
-    rn_view.set_top_margin(8)
-    rn_view.set_bottom_margin(8)
-    rn_buf = rn_view.get_buffer()
-    rn_scroll.add(rn_view)
-    area.pack_start(rn_scroll, True, True, 0)
-
-    # Progress + Status
-    pbar = Gtk.ProgressBar()
-    pbar.set_fraction(0.0)
-    area.pack_start(pbar, False, False, 0)
-
-    status_lbl = Gtk.Label()
-    status_lbl.set_xalign(0)
-    status_lbl.set_line_wrap(True)
-    area.pack_start(status_lbl, False, False, 0)
-
-    # Footer
-    foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-    btn_rel = Gtk.Button(label=tr("Trang phát hành ↗", "Release Page ↗"))
-    btn_rel.get_style_context().add_class("bento-link")
-    btn_sec = Gtk.Button(label=tr("Để sau", "Later"))
-    btn_sec.get_style_context().add_class("bento-btn")
-    btn_pri = Gtk.Button(label=tr("Cập nhật ngay", "Update Now"))
-    btn_pri.get_style_context().add_class("bento-btn-indigo-rect")
-    foot.pack_start(btn_rel, False, False, 0)
-    foot.pack_end(btn_pri, False, False, 0)
-    foot.pack_end(btn_sec, False, False, 0)
-    area.pack_start(foot, False, False, 0)
-
-    def _channel_hint():
-        if channel == "apt-repo":
-            return tr("Kênh cài đặt: APT / PPA (pkexec apt upgrade)", "Channel: APT / PPA (pkexec apt upgrade)")
-        if channel == "deb-direct":
-            return tr("Kênh cài đặt: Tải .deb + xác thực SHA-256 + pkexec apt", "Channel: Direct .deb + SHA-256 + pkexec apt")
-        if channel == "dnf":
-            return tr("Kênh cài đặt: DNF (pkexec dnf upgrade)", "Channel: DNF (pkexec dnf upgrade)")
-        if channel == "pacman":
-            return tr("Kênh cài đặt: Arch Linux (sudo pacman -Syu)", "Channel: Arch Linux (sudo pacman -Syu)")
-        return tr("Cài đặt thủ công từ Trang phát hành", "Manual install from Release Page")
-
-    def _sync_dlg():
-        st = update_state["status"]
-        m = update_state["manifest"]
-        ver = m.get("version", "")
-        if st == "update_available":
-            h_sub.set_markup(
-                f"<span size='9000' weight='bold' foreground='{P['green']}'>v{UPDATE_CURRENT_VERSION} → v{GLib.markup_escape_text(ver)}</span>"
-                f"<span size='8500' foreground='{P['fg_secondary']}'>  •  {GLib.markup_escape_text(_channel_hint())}</span>"
-            )
-            notes = (m.get("releaseNotes") or "").strip() or tr(
-                "Cải thiện hiệu năng và độ ổn định của VieLotus trên Linux.",
-                "Performance and stability improvements for VieLotus on Linux.",
-            )
-            rn_buf.set_text(notes)
-            if not busy_flag["busy"]:
-                status_lbl.set_markup(
-                    f"<span size='8500' foreground='{P['fg_secondary']}'>{tr('Gói cập nhật được tải qua HTTPS và đối chiếu SHA-256 trước khi cài.', 'Package is downloaded over HTTPS and SHA-256 verified before install.')}</span>"
-                )
-                btn_pri.set_label(tr("Cập nhật ngay", "Update Now"))
-                btn_pri.set_sensitive(True)
-                btn_sec.set_label(tr("Để sau", "Later"))
-        elif st == "up_to_date":
-            up_to_date_lbl = tr("Bạn đang dùng bản mới nhất (v{ver})", "You are up to date (v{ver})").format(ver=UPDATE_CURRENT_VERSION)
-            h_sub.set_markup(
-                f"<span size='9000' weight='bold' foreground='{P['green']}'>{up_to_date_lbl}</span>"
-            )
-            notes = (m.get("releaseNotes") or "").strip() or tr(
-                "VieLotus hiện đang ở phiên bản mới nhất (v{ver}).",
-                "VieLotus is already running the latest version (v{ver}).",
-            ).format(ver=UPDATE_CURRENT_VERSION)
-            rn_buf.set_text(notes)
-            status_lbl.set_markup(f"<span size='8500' foreground='{P['fg_secondary']}'>{GLib.markup_escape_text(_channel_hint())}</span>")
-            btn_pri.set_label(tr("Kiểm tra lại", "Check Again"))
-            btn_pri.set_sensitive(True)
-            btn_sec.set_label(tr("Đóng", "Close"))
-        elif st == "checking":
-            h_sub.set_markup(f"<span size='9000' foreground='{P['fg_secondary']}'>{tr('Đang kiểm tra phiên bản mới từ GitHub Releases...', 'Checking GitHub Releases for updates...')}</span>")
-            rn_buf.set_text(tr("Đang tải thông tin bản phát hành mới nhất...", "Fetching latest release details..."))
-            btn_pri.set_label(tr("Đang kiểm tra...", "Checking..."))
-            btn_pri.set_sensitive(False)
-            btn_sec.set_label(tr("Đóng", "Close"))
-        elif st == "error":
-            err = update_state["error"] or tr("Không thể kiểm tra cập nhật.", "Failed to check for updates.")
-            h_sub.set_markup(f"<span size='9000' weight='bold' foreground='{P['orange']}'>{GLib.markup_escape_text(err)}</span>")
-            rn_buf.set_text(err)
-            status_lbl.set_markup(f"<span size='8500' foreground='{P['fg_secondary']}'>{GLib.markup_escape_text(_channel_hint())}</span>")
-            btn_pri.set_label(tr("Kiểm tra lại", "Check Again"))
-            btn_pri.set_sensitive(True)
-            btn_sec.set_label(tr("Đóng", "Close"))
-        else:
-            h_sub.set_markup(f"<span size='9000' foreground='{P['fg_secondary']}'>VieLotus v{UPDATE_CURRENT_VERSION}</span>")
-            rn_buf.set_text(tr("Bấm Kiểm tra lại để tìm phiên bản mới.", "Click Check Again to look for updates."))
-            btn_pri.set_label(tr("Kiểm tra lại", "Check Again"))
-            btn_pri.set_sensitive(True)
-            btn_sec.set_label(tr("Đóng", "Close"))
-        return False
-
-    def _set_status(msg_txt, frac=None, color_key="fg_secondary"):
-        def _u():
-            if frac is not None:
-                pbar.set_fraction(max(0.0, min(1.0, float(frac))))
-            status_lbl.set_markup(
-                f"<span size='8500' foreground='{P[color_key]}'>{GLib.markup_escape_text(msg_txt)}</span>"
-            )
-            return False
-        GLib.idle_add(_u)
-
-    def _run_install_worker():
-        m = dict(update_state["manifest"])
-        tmp_dir = None
-        try:
-            has_pkexec = bool(shutil.which("pkexec"))
-            if channel == "apt-repo" and has_pkexec:
-                _set_status(tr("Đang cập nhật qua APT (yêu cầu mật khẩu quản trị)...", "Upgrading via APT (administrator prompt)..."), 0.35, "fg_primary")
-                cp = subprocess.run(
-                    ["pkexec", "sh", "-c", "apt-get update && apt-get install -y --only-upgrade vielotus"],
-                    capture_output=True, text=True,
-                )
-                if cp.returncode == 0:
-                    def _ok_apt():
-                        busy_flag["busy"] = False
-                        update_state["status"] = "up_to_date"
-                        pbar.set_fraction(1.0)
-                        refresh_update_pill()
-                        _sync_dlg()
-                        _set_status(tr("✓ Đã cập nhật thành công qua APT! Khởi động lại VieLotus để áp dụng.", "✓ Updated via APT! Restart VieLotus to apply."), 1.0, "green")
-                        return False
-                    GLib.idle_add(_ok_apt)
-                    return
-                raise RuntimeError(tr("Đã hủy hoặc cập nhật APT thất bại.", "APT upgrade cancelled or failed."))
-
-            if channel == "dnf" and has_pkexec:
-                _set_status(tr("Đang cập nhật qua DNF...", "Upgrading via DNF..."), 0.4, "fg_primary")
-                cp = subprocess.run(["pkexec", "dnf", "upgrade", "-y", "vielotus"], capture_output=True, text=True)
-                if cp.returncode == 0:
-                    def _ok_dnf():
-                        busy_flag["busy"] = False
-                        update_state["status"] = "up_to_date"
-                        pbar.set_fraction(1.0)
-                        refresh_update_pill()
-                        _sync_dlg()
-                        _set_status(tr("✓ Đã cập nhật thành công qua DNF!", "✓ Updated via DNF!"), 1.0, "green")
-                        return False
-                    GLib.idle_add(_ok_dnf)
-                    return
-                raise RuntimeError(tr("Đã hủy hoặc cập nhật DNF thất bại.", "DNF upgrade cancelled or failed."))
-
-            if channel == "deb-direct" and has_pkexec:
-                expected_sha = _extract_hex_sha256(m.get("sha256", ""))
-                if not expected_sha and _is_allowed_update_url(m.get("checksumsUrl", "")):
-                    _set_status(tr("Đang tải mã kiểm tra SHA-256...", "Fetching SHA-256 checksums..."), 0.05, "fg_primary")
-                    with _open_verified_https(m["checksumsUrl"], accept="text/plain", timeout=12) as cresp:
-                        cs_txt = cresp.read(65536).decode("utf-8", errors="replace")
-                    expected_sha = _parse_sha256_for_asset(cs_txt, m.get("assetName", ""))
-                if not expected_sha:
-                    raise RuntimeError(tr("Không tìm thấy mã kiểm tra SHA-256 chính thức.", "Official SHA-256 checksum not found."))
-
-                dl_url = m.get("downloadUrl", "")
-                if not _is_allowed_update_url(dl_url):
-                    raise RuntimeError(tr("Đường dẫn tải gói .deb không hợp lệ.", "Invalid .deb download URL."))
-
-                tmp_dir = tempfile.mkdtemp(prefix="vielotus-update-")
-                deb_name = os.path.basename(m.get("assetName") or "vielotus-update.deb")
-                deb_path = os.path.join(tmp_dir, deb_name)
-                hasher = hashlib.sha256()
-                downloaded = 0
-                with _open_verified_https(dl_url, accept="application/octet-stream", timeout=30) as dresp:
-                    total = int(dresp.headers.get("Content-Length") or 0)
-                    if total > UPDATE_MAX_BYTES:
-                        raise RuntimeError(tr("Kích thước tệp vượt giới hạn an toàn.", "Package exceeds safety size limit."))
-                    with open(deb_path, "wb") as out_f:
-                        while True:
-                            if cancel_ev.is_set():
-                                raise InterruptedError("cancelled")
-                            chunk = dresp.read(32768)
-                            if not chunk:
-                                break
-                            downloaded += len(chunk)
-                            if downloaded > UPDATE_MAX_BYTES:
-                                raise RuntimeError(tr("Kích thước tệp vượt giới hạn an toàn.", "Package exceeds safety size limit."))
-                            out_f.write(chunk)
-                            hasher.update(chunk)
-                            if total > 0:
-                                frac = min(0.95, downloaded / float(total))
-                                pct = int(frac * 100)
-                                _set_status(
-                                    tr(
-                                        "Đang tải {name}... {pct}% ({dl:.1f} / {tot:.1f} MB)",
-                                        "Downloading {name}... {pct}% ({dl:.1f} / {tot:.1f} MB)",
-                                    ).format(
-                                        name=deb_name,
-                                        pct=pct,
-                                        dl=downloaded / 1048576.0,
-                                        tot=total / 1048576.0,
-                                    ),
-                                    frac, "fg_primary",
-                                )
-                            else:
-                                _set_status(
-                                    tr("Đang tải {name}... {dl:.1f} MB", "Downloading {name}... {dl:.1f} MB").format(
-                                        name=deb_name,
-                                        dl=downloaded / 1048576.0,
-                                    ),
-                                    0.5, "fg_primary",
-                                )
-
-                actual_sha = hasher.hexdigest().lower()
-                if actual_sha != expected_sha.lower():
-                    raise RuntimeError(tr("Mã băm SHA-256 không khớp! Đã hủy cài đặt để bảo vệ hệ thống.", "SHA-256 mismatch! Installation aborted for safety."))
-
-                _set_status(tr("✓ Khớp SHA-256. Đang cài gói .deb (xác nhận mật khẩu quản trị)...", "✓ SHA-256 verified. Installing .deb (administrator prompt)..."), 0.98, "green")
-                cp = subprocess.run(["pkexec", "apt-get", "install", "-y", deb_path], capture_output=True, text=True)
-                if cp.returncode == 0:
-                    def _ok_deb():
-                        busy_flag["busy"] = False
-                        update_state["status"] = "up_to_date"
-                        pbar.set_fraction(1.0)
-                        refresh_update_pill()
-                        _sync_dlg()
-                        _set_status(tr("✓ Đã cài đặt bản cập nhật thành công! Hãy mở lại VieLotus.", "✓ Update installed successfully! Reopen VieLotus to apply."), 1.0, "green")
-                        return False
-                    GLib.idle_add(_ok_deb)
-                    return
-                raise RuntimeError(tr("Đã hủy cấp quyền hoặc cài đặt .deb thất bại.", "Authorization declined or .deb installation failed."))
-
-            cmd_hint = "sudo pacman -Syu" if channel == "pacman" else "sudo apt update && sudo apt upgrade"
-            raise RuntimeError(tr(
-                "Hệ thống không có pkexec hoặc dùng trình quản lý gói riêng. Hãy chạy: {cmd}",
-                "Automatic elevation unavailable on this distro. Run: {cmd}",
-            ).format(cmd=cmd_hint))
-        except InterruptedError:
-            def _cancelled():
-                busy_flag["busy"] = False
-                pbar.set_fraction(0.0)
-                _sync_dlg()
-                return False
-            GLib.idle_add(_cancelled)
-        except Exception as exc:
-            err_msg = str(exc)
-            def _failed():
-                busy_flag["busy"] = False
-                pbar.set_fraction(0.0)
-                _sync_dlg()
-                _set_status(err_msg, 0.0, "orange")
-                return False
-            GLib.idle_add(_failed)
-        finally:
-            if tmp_dir:
-                shutil.rmtree(tmp_dir, ignore_errors=True)
-
-    def _on_rel_clicked(*_):
-        rel_url = update_state["manifest"].get("releasePageUrl") or UPDATE_SUPPORT_PAGE_URL
-        if not _is_vielotus_web_url(rel_url):
-            rel_url = UPDATE_SUPPORT_PAGE_URL
-        webbrowser.open(rel_url)
-
-    def _on_sec_clicked(*_):
-        if busy_flag["busy"]:
-            cancel_ev.set()
-            return
-        dlg.destroy()
-
-    def _on_pri_clicked(*_):
-        if busy_flag["busy"]:
-            return
-        if update_state["status"] == "update_available":
-            busy_flag["busy"] = True
-            cancel_ev.clear()
-            btn_pri.set_sensitive(False)
-            btn_pri.set_label(tr("Đang tải...", "Downloading..."))
-            btn_sec.set_label(tr("Hủy", "Cancel"))
-            threading.Thread(target=_run_install_worker, daemon=True).start()
-        else:
-            start_background_update_check(on_done=_sync_dlg)
-            _sync_dlg()
-
-    btn_rel.connect("clicked", _on_rel_clicked)
-    btn_sec.connect("clicked", _on_sec_clicked)
-    btn_pri.connect("clicked", _on_pri_clicked)
-    dlg.connect("destroy", lambda *_: cancel_ev.set())
-
-    if not smoke_mode and update_state["status"] in ("idle", "error"):
-        start_background_update_check(on_done=_sync_dlg)
-    _sync_dlg()
-    dlg.show_all()
-    if auto_close:
-        while Gtk.events_pending():
-            Gtk.main_iteration_do(False)
-        dlg.destroy()
-        return None
-    return dlg
-
-btn_update_pill.connect("clicked", lambda *_: open_update_sheet())
 
 def on_select_ui_lang(code):
     if cfg["UI_LANGUAGE"] != code:
@@ -9204,9 +8425,6 @@ win.connect("destroy", Gtk.main_quit)
 win.show_all()
 select_main_tab("settings")
 refresh_hero_cards()
-refresh_update_pill()
-if not smoke_mode:
-    GLib.timeout_add(350, lambda: (start_background_update_check(), False)[1])
 _present_window_safely(win)
 
 def _capture_gtk_window_png(gtk_win, out_path):
@@ -9302,7 +8520,7 @@ case "${1:-}" in
         save_and_apply "${INPUT_METHOD}" "1" "1" "${SET_DEF}" "1"
         if vl_cli_is_en; then
             echo "✅ Enabled VieLotus IME (${INPUT_METHOD})."
-            if [ "${SET_DEF}" = "1" ]; then
+            if [ "${SET_DEF}" = "1" ] && [ "${FCITX5_MANAGED:-0}" = "1" ]; then
                 echo "ℹ Fcitx5/KDE: Set DefaultIM=vielotus-${INPUT_METHOD} with global input state (ActiveByDefault=True, ShareInputState=All)."
             elif is_non_gnome_fcitx_desktop || [ -f "${CONFIG_ROOT}/fcitx5/profile" ]; then
                 echo "ℹ Fcitx5/KDE tip: run 'vielotus-settings --activate --set-default' to keep Vietnamese active globally across all apps."
@@ -9310,7 +8528,7 @@ case "${1:-}" in
             echo "ℹ Ubuntu/GNOME (Wayland) note: if '🇻🇳 tex' is missing in the top bar or Settings shows 'vielotus', Log Out & Log Back In once."
         else
             echo "✅ Đã kích hoạt bộ gõ VieLotus (${INPUT_METHOD}) theo yêu cầu."
-            if [ "${SET_DEF}" = "1" ]; then
+            if [ "${SET_DEF}" = "1" ] && [ "${FCITX5_MANAGED:-0}" = "1" ]; then
                 echo "ℹ Fcitx5/KDE: Đã đặt mặc định và dùng chung toàn hệ thống (ActiveByDefault=True, ShareInputState=All)."
             elif is_non_gnome_fcitx_desktop || [ -f "${CONFIG_ROOT}/fcitx5/profile" ]; then
                 echo "ℹ Mẹo Fcitx5/KDE: Chạy 'vielotus-settings --activate --set-default' để bật sẵn tiếng Việt và dùng chung cho mọi ứng dụng."
@@ -9440,22 +8658,39 @@ case "${1:-}" in
             echo "Error: No clipboard tool found (install wl-clipboard, xclip, or xsel)." >&2
             exit 1
         fi
-        CLIP_RAW=""
+        CLIP_TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/vielotus-clip.XXXXXXXX")" || exit 1
+        chmod 0700 "${CLIP_TMPDIR}" 2>/dev/null || true
+        CLIP_IN_FILE="${CLIP_TMPDIR}/in.bin"
+        CLIP_OUT_FILE="${CLIP_TMPDIR}/out.txt"
+        _clip_cleanup() {
+            rm -rf "${CLIP_TMPDIR}"
+        }
         if [ "${CLIP_TOOL_READ}" = "wl-paste" ]; then
-            CLIP_RAW="$(wl-paste --no-newline 2>/dev/null || true)"
+            wl-paste --no-newline > "${CLIP_IN_FILE}" 2>/dev/null || true
         elif [ "${CLIP_TOOL_READ}" = "xclip" ]; then
-            CLIP_RAW="$(xclip -o -selection clipboard 2>/dev/null || true)"
+            xclip -o -selection clipboard > "${CLIP_IN_FILE}" 2>/dev/null || true
         else
-            CLIP_RAW="$(xsel --clipboard --output 2>/dev/null || true)"
+            xsel --clipboard --output > "${CLIP_IN_FILE}" 2>/dev/null || true
         fi
-        if [ -z "${CLIP_RAW}" ]; then
+        if [ ! -s "${CLIP_IN_FILE}" ]; then
+            _clip_cleanup
             exit 0
         fi
-        CLIP_OUT="$(printf '%s' "${CLIP_RAW}" | python3 - "${CLIP_MODE}" <<'CLIP_PYEOF'
+        if ! python3 - "${CLIP_MODE}" "${CLIP_IN_FILE}" "${CLIP_OUT_FILE}" <<'CLIP_PYEOF'
 import sys, unicodedata
 
 mode = sys.argv[1] if len(sys.argv) > 1 else "nfd"
-text = sys.stdin.read()
+in_path = sys.argv[2]
+out_path = sys.argv[3]
+if mode not in ("nfd", "tcvn3", "vni"):
+    sys.stderr.write(f"Error: Unknown clipboard mode {mode!r}.\n")
+    sys.exit(1)
+try:
+    with open(in_path, "r", encoding="utf-8", errors="strict", newline="") as f:
+        text = f.read()
+except (UnicodeDecodeError, OSError) as exc:
+    sys.stderr.write(f"Error: Clipboard contents are not valid UTF-8: {exc}\n")
+    sys.exit(1)
 
 def norm_nfc(s):
     return unicodedata.normalize("NFC", s.replace("d\u0335", "\u0111").replace("D\u0335", "\u0110"))
@@ -9569,21 +8804,33 @@ def vni_conv(s):
     return norm_nfc("".join(out))
 
 if mode == "tcvn3":
-    sys.stdout.write(tcvn3_conv(text))
+    converted = tcvn3_conv(text)
 elif mode == "vni":
-    sys.stdout.write(vni_conv(text))
+    converted = vni_conv(text)
 else:
-    sys.stdout.write(norm_nfc(text))
+    converted = norm_nfc(text)
+
+with open(out_path, "w", encoding="utf-8", errors="strict", newline="") as f:
+    f.write(converted)
 CLIP_PYEOF
-)"
-        if [ "${CLIP_TOOL_WRITE}" = "wl-copy" ]; then
-            printf '%s' "${CLIP_OUT}" | wl-copy
-        elif [ "${CLIP_TOOL_WRITE}" = "xclip" ]; then
-            printf '%s' "${CLIP_OUT}" | xclip -i -selection clipboard
-        else
-            printf '%s' "${CLIP_OUT}" | xsel --clipboard --input
+        then
+            _clip_cleanup
+            exit 1
         fi
-        exit 0
+        if [ ! -s "${CLIP_OUT_FILE}" ]; then
+            _clip_cleanup
+            exit 1
+        fi
+        CLIP_WRITE_RC=0
+        if [ "${CLIP_TOOL_WRITE}" = "wl-copy" ]; then
+            wl-copy < "${CLIP_OUT_FILE}" || CLIP_WRITE_RC=$?
+        elif [ "${CLIP_TOOL_WRITE}" = "xclip" ]; then
+            xclip -i -selection clipboard < "${CLIP_OUT_FILE}" || CLIP_WRITE_RC=$?
+        else
+            xsel --clipboard --input < "${CLIP_OUT_FILE}" || CLIP_WRITE_RC=$?
+        fi
+        _clip_cleanup
+        exit "${CLIP_WRITE_RC}"
         ;;
     --import-senviet)
         load_config
@@ -9768,9 +9015,9 @@ SYNC_EXP_PYEOF
     --check-update|--update)
         load_config
         if vl_cli_is_en; then
-            echo "ℹ VieLotus v2.0.11: Updates are managed by your system package manager."
+            echo "ℹ VieLotus v2.0.12: Updates are managed by your system package manager."
         else
-            echo "ℹ VieLotus v2.0.11: Bản cập nhật được quản lý qua trình quản lý gói hệ thống."
+            echo "ℹ VieLotus v2.0.12: Bản cập nhật được quản lý qua trình quản lý gói hệ thống."
         fi
         if command -v apt-get >/dev/null 2>&1; then
             echo "  • Debian / Ubuntu : sudo apt update && sudo apt upgrade"
@@ -9831,7 +9078,7 @@ cfg = {
     "PREEDIT_UNDERLINE": "false",
     "DIRECT_BS_BACKEND": "auto",
     "DIRECT_BS_DELAY_US": "22000",
-    "AUTOSTART": "true",
+    "AUTOSTART": "false",
     "UI_LANGUAGE": "auto",
     "TYPING_LANGUAGE": "vi",
     "ENABLED_LANGUAGES": "vi",
@@ -9872,7 +9119,7 @@ def tr(vi_text, en_text):
     return en_text if _tk_is_english() else vi_text
 
 root = tk.Tk()
-root.title(tr("VieLotus v2.0.11 — Cài đặt", "VieLotus v2.0.11 — Settings"))
+root.title(tr("VieLotus v2.0.12 — Cài đặt", "VieLotus v2.0.12 — Settings"))
 root.geometry("460x440")
 root.resizable(False, False)
 
@@ -9884,7 +9131,7 @@ etw_var = tk.BooleanVar(value=cfg.get("EXTENDED_TELEX_W", "false").lower() == "t
 rc_var = tk.BooleanVar(value=cfg.get("RELAXED_CODA", "false").lower() == "true")
 mc_var = tk.BooleanVar(value=cfg.get("MACRO_ENABLED", "false").lower() == "true")
 dv_var = tk.BooleanVar(value=cfg.get("DEVELOPER_MODE", "false").lower() == "true")
-as_var = tk.BooleanVar(value=cfg.get("AUTOSTART", "true").lower() != "false")
+as_var = tk.BooleanVar(value=cfg.get("AUTOSTART", "false").strip().lower() in ("true", "1", "yes", "on"))
 
 def sync_tk_autostart(enabled, settings_bin):
     xdg_cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
@@ -9947,13 +9194,19 @@ def apply_changes(*_):
     settings_bin = "/usr/bin/vielotus-settings"
     if not os.path.exists(settings_bin):
         settings_bin = os.path.abspath(sys.argv[0])
-    sync_tk_autostart(as_var.get(), settings_bin)
     im_flag = "--vni" if cfg["INPUT_METHOD"] == "vni" else "--telex"
     subprocess.Popen([settings_bin, im_flag], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+def on_toggle_tk_autostart(*_):
+    settings_bin = "/usr/bin/vielotus-settings"
+    if not os.path.exists(settings_bin):
+        settings_bin = os.path.abspath(sys.argv[0])
+    sync_tk_autostart(as_var.get(), settings_bin)
+    apply_changes()
+
 frm = ttk.Frame(root, padding=16)
 frm.pack(fill="both", expand=True)
-ttk.Label(frm, text="VieLotus v2.0.11", font=("Sans", 13, "bold")).pack(anchor="w")
+ttk.Label(frm, text="VieLotus v2.0.12", font=("Sans", 13, "bold")).pack(anchor="w")
 ttk.Label(frm, text=tr("Kiểu gõ Tiếng Việt (tự động lưu & áp dụng):", "Vietnamese Input Method (auto-saved):")).pack(anchor="w", pady=(10, 4))
 ttk.Radiobutton(frm, text=tr("Telex Tự Do (s f r x j w — vieetj → việt)", "Telex (s f r x j w — vieetj → việt)"), variable=im_var, value="telex", command=apply_changes).pack(anchor="w")
 ttk.Radiobutton(frm, text=tr("VNI Chuẩn (phím số 1–9 — vie65t → việt)", "VNI (keys 1–9 — vie65t → việt)"), variable=im_var, value="vni", command=apply_changes).pack(anchor="w")
@@ -9967,7 +9220,7 @@ ttk.Checkbutton(frm, text=tr("Gõ tắt phụ âm đầu (Quick Telex: cc=ch, gg
 ttk.Checkbutton(frm, text=tr("Gõ tắt phụ âm cuối (Relaxed Coda: -g=-ng, -h=-nh, -k=-ch)", "Relaxed coda (-g=-ng, -h=-nh, -k=-ch)"), variable=rc_var, command=apply_changes).pack(anchor="w")
 ttk.Checkbutton(frm, text=tr("Bảng gõ tắt thông minh (dc → được, tphcm → TP. Hồ Chí Minh)", "Text shortcuts (dc → được, tphcm → TP. Hồ Chí Minh)"), variable=mc_var, command=apply_changes).pack(anchor="w")
 ttk.Checkbutton(frm, text=tr("Chế độ Code (tự ngắt dấu trong `code`)", "Code mode (auto-pause tones in `code`)"), variable=dv_var, command=apply_changes).pack(anchor="w")
-ttk.Checkbutton(frm, text=tr("Khởi động cùng hệ thống (Auto)", "Launch at login (Auto)"), variable=as_var, command=apply_changes).pack(anchor="w")
+ttk.Checkbutton(frm, text=tr("Khởi động cùng hệ thống (Auto)", "Launch at login (Auto)"), variable=as_var, command=on_toggle_tk_autostart).pack(anchor="w")
 root.mainloop()
 TK_PYEOF
         exit 0

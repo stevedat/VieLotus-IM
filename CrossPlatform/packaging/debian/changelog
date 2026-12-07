@@ -1,3 +1,49 @@
+vielotus (2.0.12-1) unstable; urgency=medium
+
+  * New upstream release 2.0.12 (Linux / Debian alignment release):
+    - Unify IBus (ibus-vielotus) and Fcitx5 (fcitx5-vielotus) on
+      Zero-Underline Direct-Commit (Tier-1 deleteSurroundingText with Tier-2
+      forwardKey fallback), normalizing legacy PREEDIT_UNDERLINE=true to false
+      on save, defaulting EXTENDED_TELEX_W=false with a quick panel toggle,
+      and preserving standalone w/ww literally.
+    - Make /dev/uinput fallback strictly opt-in: move udev rules and
+      modules-load config to /usr/share/doc/libvielotus0/examples/ with
+      setup/removal instructions in libvielotus0.README.Debian.
+    - Fcitx5 multi-window & KDE improvements: hide vielotus-switch-lang when
+      only Vietnamese is enabled, track per-context configGeneration_ /
+      appliedStatusGen_ across active windows and focus switches, add
+      --activate --set-default global input state support (ActiveByDefault=True,
+      ShareInputState=All in ~/.config/fcitx5/config), and hide clipboard tray
+      actions when vielotus-settings is absent (fcitx5-vielotus.README.Debian).
+    - Omit unverified 12_global_latin_autocorrect.txt and its generated entries
+      from the 2.0.12 tarball (--without-global-latin in
+      generate_lexicon_hashes.py and -DVIELOTUS_ENABLE_GLOBAL_LATIN=OFF in
+      debian/rules) while keeping the shared C++20 core and generator intact for
+      Vietnamese + Smart Bilingual English-Vietnamese composition.
+    - Fix --convert-clipboard stdin/heredoc redirection bug (SC2259) by passing
+      captured clipboard files cleanly via argv and preserving the original
+      clipboard untouched if UTF-8 decoding or conversion fails.
+    - Remove the in-app network update checker and pkexec installer from
+      vielotus-settings (updates remain managed by APT) and make user login
+      autostart strictly opt-in (default false, never auto-created on GUI open).
+    - Split native C++20 C-ABI extensions into vielotus_native.h while keeping
+      additive symbol parity on libVieLotusCAPI.so.0 (+8 symbols, shlibs
+      >= 2.0.12), fix postinst stale ibus-engine-vielotus process matching via
+      /proc/[0-9]*/exe, and normalize Branding/UI strings across Linux helpers.
+    - Debian packaging fixes: add Expat stanza in debian/copyright for
+      lexicon/*, generate_lexicon_hashes.py, audit_telex_lexicon.py, and the
+      reference .inc snapshot; switch debian/rules to dh_auto_configure
+      --buildsystem=cmake+ninja so dpkg-buildflags (including _FORTIFY_SOURCE
+      and DEB_BUILD_OPTIONS=noopt) propagate cleanly; add binutils to the
+      plugin-symbols autopkgtest Depends; fix AppStream metainfo validation and
+      desktop categories; drop redundant Priority and Rules-Requires-Root fields
+      for Standards-Version 4.7.4.
+  * Native C++20 regression suite (2026-12-07): 100.00% (9,091/9,091) primary,
+    100.00% (369/369) ambiguous_both_sides, 100.00% (179/179)
+    whitelist_safe=never.
+
+ -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Mon, 07 Dec 2026 19:00:00 +0700
+
 vielotus (2.0.11-1) unstable; urgency=medium
 
   * New upstream release 2.0.11:

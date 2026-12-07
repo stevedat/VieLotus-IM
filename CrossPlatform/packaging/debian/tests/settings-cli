@@ -47,10 +47,12 @@ def main():
         "LC_ALL": "C.UTF-8",
     }
 
-    # 1. Saving preferences must not create fcitx5/profile
+    # 1. Saving preferences must not create fcitx5/profile, and AUTOSTART defaults to false
     run_settings(script, ["--vni"], env)
     status = run_settings(script, ["--status"], env)
-    assert "INPUT_METHOD=vni" in status.splitlines(), f"Expected INPUT_METHOD=vni:\n{status}"
+    status_lines = status.splitlines()
+    assert "INPUT_METHOD=vni" in status_lines, f"Expected INPUT_METHOD=vni:\n{status}"
+    assert "AUTOSTART=false" in status_lines, f"Expected opt-in AUTOSTART=false:\n{status}"
     fcitx_profile = os.path.join(cfg_dir, "fcitx5", "profile")
     fcitx_config = os.path.join(cfg_dir, "fcitx5", "config")
     assert not os.path.exists(fcitx_profile), "--vni must not create fcitx5/profile"
@@ -141,6 +143,71 @@ def main():
     lines = set(after_fresh.splitlines())
     assert "DefaultIM=keyboard-us" in lines, f"Fresh profile changed DefaultIM:\n{after_fresh}"
     assert "Name=vielotus-telex" in lines, f"Fresh profile missing vielotus-telex:\n{after_fresh}"
+
+    # 7. Headless --activate --set-default without Fcitx5 must not falsely claim DefaultIM was updated
+    no_fcitx_home = os.path.join(tmp_root, "no-fcitx-home")
+    no_fcitx_cfg = os.path.join(no_fcitx_home, ".config")
+    os.makedirs(no_fcitx_cfg, exist_ok=True)
+    no_fcitx_env = {
+        "PATH": env["PATH"],
+        "HOME": no_fcitx_home,
+        "XDG_CONFIG_HOME": no_fcitx_cfg,
+        "LC_ALL": "C.UTF-8",
+    }
+    out_no_fc = run_settings(script, ["--activate", "--set-default"], no_fcitx_env)
+    assert "Set DefaultIM=" not in out_no_fc, f"False Fcitx5 success message when unmanaged:\n{out_no_fc}"
+
+    # 8. Clipboard conversion (--convert-clipboard): NFD -> NFC, d+bar -> d-stroke,
+    #    and preserve original clipboard untouched when converter fails or mode is invalid.
+    mock_bin = os.path.join(tmp_root, "mock-bin")
+    clip_backing = os.path.join(tmp_root, "clipboard.bin")
+    os.makedirs(mock_bin, exist_ok=True)
+    wl_paste_path = os.path.join(mock_bin, "wl-paste")
+    wl_copy_path = os.path.join(mock_bin, "wl-copy")
+    with open(wl_paste_path, "w", encoding="utf-8") as f:
+        f.write(f'#!/usr/bin/python3\nimport sys\nwith open({clip_backing!r}, "rb") as fp:\n    sys.stdout.buffer.write(fp.read())\n')
+    with open(wl_copy_path, "w", encoding="utf-8") as f:
+        f.write(f'#!/usr/bin/python3\nimport sys\ndata = sys.stdin.buffer.read()\nwith open({clip_backing!r}, "wb") as fp:\n    fp.write(data)\n')
+    os.chmod(wl_paste_path, 0o755)
+    os.chmod(wl_copy_path, 0o755)
+
+    clip_env = dict(env)
+    clip_env["PATH"] = mock_bin + ":" + env["PATH"]
+    clip_env["WAYLAND_DISPLAY"] = "wayland-0"
+
+    # Case A: NFD -> NFC preserves trailing newline
+    with open(clip_backing, "wb") as f:
+        f.write("Vie\u0302\u0323t Nam hoa\u0300 bi\u0300nh\n".encode("utf-8"))
+    run_settings(script, ["--convert-clipboard", "nfd"], clip_env)
+    with open(clip_backing, "rb") as f:
+        got_nfc = f.read()
+    assert got_nfc == "Việt Nam hoà bình\n".encode("utf-8"), f"NFD->NFC failed: {got_nfc!r}"
+
+    # Case B: decomposed d + combining short stroke overlay (d\u0335)
+    with open(clip_backing, "wb") as f:
+        f.write("d\u0335a\u0303".encode("utf-8"))
+    run_settings(script, ["--convert-clipboard", "nfd"], clip_env)
+    with open(clip_backing, "rb") as f:
+        got_dstroke = f.read()
+    assert got_dstroke == "đã".encode("utf-8"), f"d+stroke failed: {got_dstroke!r}"
+
+    # Case C: non-UTF-8 input causes converter failure without overwriting original clipboard
+    orig_bad = b"\xff\xfeoriginal-untouched-clipboard"
+    with open(clip_backing, "wb") as f:
+        f.write(orig_bad)
+    res_bad = subprocess.run([script, "--convert-clipboard", "nfd"], env=clip_env, capture_output=True)
+    assert res_bad.returncode != 0, "Expected non-zero exit for invalid UTF-8 clipboard input"
+    with open(clip_backing, "rb") as f:
+        assert f.read() == orig_bad, "Converter failure overwrote original clipboard!"
+
+    # Case D: invalid mode fails without clobbering original clipboard
+    orig_keep = b"keep-me-unchanged"
+    with open(clip_backing, "wb") as f:
+        f.write(orig_keep)
+    res_mode = subprocess.run([script, "--convert-clipboard", "invalid-mode"], env=clip_env, capture_output=True)
+    assert res_mode.returncode != 0, "Expected non-zero exit for invalid clipboard mode"
+    with open(clip_backing, "rb") as f:
+        assert f.read() == orig_keep, "Invalid mode altered clipboard!"
 
     print("settings-cli: PASS")
 

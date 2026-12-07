@@ -1895,12 +1895,30 @@ static int run_self_test(void) {
     ok &= test_type_sequence(&st, "```\nddooij\n```\nddooij ", "```\nddooij\n```\nđội ", "Developer fenced backtick");
     cfg.developer_mode = false;
 
-    /* 9. Global 8-Language Keyboard (EN Auto-Fix + 1-BS Undo, ES/PT/FR/DE/IT Auto-Accent, ID Clean Mode) */
-    cfg.latin_auto_accent = true;
-    strcpy(cfg.typing_language, "en");
-    apply_test_env_cfg(&st, &cfg);
-    ok &= test_type_sequence(&st, "dont ", "don't ", "EN Auto-Fix dont");
+    /* 9. Global 8-Language Keyboard (when optional lexicon/12_global_latin_autocorrect.txt is built in) */
+    bool has_global_latin = false;
     {
+        TestScreen sc = { .buf = g_string_new(NULL) };
+        const vl_direct_sink_t sink = { test_sink_commit, test_sink_delete_and_commit };
+        cfg.latin_auto_accent = true;
+        strcpy(cfg.typing_language, "en");
+        apply_test_env_cfg(&st, &cfg);
+        vl_direct_core_reset(&st);
+        for (const char *p = "dont "; *p; p++) {
+            if (!vl_direct_core_process_key(&st, (uint32_t)(unsigned char)*p, (uint32_t)(unsigned char)*p, false, &sink, &sc, false)) {
+                g_string_append_c(sc.buf, *p);
+            }
+        }
+        if (strcmp(sc.buf->str, "don't ") == 0) {
+            has_global_latin = true;
+        } else if (strcmp(sc.buf->str, "dont ") != 0) {
+            fprintf(stderr, "[FAIL] Unexpected EN Latin probe output: got \"%s\"\n", sc.buf->str);
+            ok = false;
+        }
+        g_string_free(sc.buf, TRUE);
+    }
+
+    if (has_global_latin) {
         TestScreen sc = { .buf = g_string_new(NULL) };
         const vl_direct_sink_t sink = { test_sink_commit, test_sink_delete_and_commit };
         vl_direct_core_reset(&st);
@@ -1915,39 +1933,53 @@ static int run_self_test(void) {
             ok = false;
         }
         g_string_free(sc.buf, TRUE);
+
+        strcpy(cfg.typing_language, "es");
+        apply_test_env_cfg(&st, &cfg);
+        ok &= test_type_sequence(&st, "espanol ", "español ", "ES Auto-Accent");
+
+        strcpy(cfg.typing_language, "pt");
+        apply_test_env_cfg(&st, &cfg);
+        ok &= test_type_sequence(&st, "voce ", "você ", "PT Auto-Accent");
+
+        strcpy(cfg.typing_language, "fr");
+        apply_test_env_cfg(&st, &cfg);
+        ok &= test_type_sequence(&st, "l'etat ", "l'état ", "FR Auto-Accent");
+
+        strcpy(cfg.typing_language, "de");
+        apply_test_env_cfg(&st, &cfg);
+        ok &= test_type_sequence(&st, "uber ", "über ", "DE Auto-Accent");
+
+        strcpy(cfg.typing_language, "it");
+        apply_test_env_cfg(&st, &cfg);
+        ok &= test_type_sequence(&st, "perche ", "perché ", "IT Auto-Accent");
+
+        strcpy(cfg.typing_language, "id");
+        apply_test_env_cfg(&st, &cfg);
+        ok &= test_type_sequence(&st, "tidak apa ", "tidak apa ", "ID Clean Mode");
+    } else {
+        strcpy(cfg.typing_language, "es");
+        apply_test_env_cfg(&st, &cfg);
+        ok &= test_type_sequence(&st, "espanol ", "espanol ", "Latin omitted passthrough (es)");
+
+        strcpy(cfg.typing_language, "id");
+        apply_test_env_cfg(&st, &cfg);
+        ok &= test_type_sequence(&st, "tidak apa ", "tidak apa ", "Latin omitted passthrough (id)");
+
+        if (vielotus_has_latin_pending_undo(st.session)) {
+            fprintf(stderr, "[FAIL] Unexpected pending Latin undo when table 12 omitted\n");
+            ok = false;
+        }
     }
-
-    strcpy(cfg.typing_language, "es");
-    apply_test_env_cfg(&st, &cfg);
-    ok &= test_type_sequence(&st, "espanol ", "español ", "ES Auto-Accent");
-
-    strcpy(cfg.typing_language, "pt");
-    apply_test_env_cfg(&st, &cfg);
-    ok &= test_type_sequence(&st, "voce ", "você ", "PT Auto-Accent");
-
-    strcpy(cfg.typing_language, "fr");
-    apply_test_env_cfg(&st, &cfg);
-    ok &= test_type_sequence(&st, "l'etat ", "l'état ", "FR Auto-Accent");
-
-    strcpy(cfg.typing_language, "de");
-    apply_test_env_cfg(&st, &cfg);
-    ok &= test_type_sequence(&st, "uber ", "über ", "DE Auto-Accent");
-
-    strcpy(cfg.typing_language, "it");
-    apply_test_env_cfg(&st, &cfg);
-    ok &= test_type_sequence(&st, "perche ", "perché ", "IT Auto-Accent");
-
-    strcpy(cfg.typing_language, "id");
-    apply_test_env_cfg(&st, &cfg);
-    ok &= test_type_sequence(&st, "tidak apa ", "tidak apa ", "ID Clean Mode");
 
     vielotus_destroy_session(st.session);
     if (!ok) {
         return 1;
     }
 
-    printf("ibus-engine-vielotus zero-underline self-test PASSED (libVieLotusCAPI=%s, 8-lang + zero-preedit).\n",
-           ver ? ver : "unknown");
+    printf("ibus-engine-vielotus zero-underline self-test PASSED (libVieLotusCAPI=%s, %s).\n",
+           ver ? ver : "unknown",
+           has_global_latin ? "8-lang + zero-preedit" : "vi + smart-bilingual + zero-preedit");
     return 0;
 }
 

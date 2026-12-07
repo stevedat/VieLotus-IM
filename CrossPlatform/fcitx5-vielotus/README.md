@@ -58,7 +58,7 @@ sudo make install
 ```bash
 fcitx5 -r -d
 ```
-Mở `fcitx5-configtool`, thêm **VieLotus (Telex)** hoặc **VieLotus (VNI)** vào danh sách bộ gõ.
+Mở `fcitx5-configtool`, thêm **VieLotus (Telex)** hoặc **VieLotus (VNI)** vào danh sách bộ gõ. Nếu cài lẻ `fcitx5-vielotus` trên Debian mà không cài `ibus-vielotus` (nơi chứa `vielotus-settings`), các nút chuyển mã clipboard trên khay Fcitx5 sẽ tự ẩn và nút cài đặt sẽ mở `fcitx5-configtool` nếu có. Để giữ tiếng Việt đồng bộ giữa mọi ứng dụng, đặt `ActiveByDefault=True` và `ShareInputState=All` trong `[Behavior]` của `~/.config/fcitx5/config`.
 
 ---
 
