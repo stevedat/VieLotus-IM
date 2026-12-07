@@ -38,11 +38,18 @@ vielotus (2.0.12-1) unstable; urgency=medium
       plugin-symbols autopkgtest Depends; fix AppStream metainfo validation and
       desktop categories; drop redundant Priority and Rules-Requires-Root fields
       for Standards-Version 4.7.4.
+    - Licensing & trademark policy: update project-owned code since 2.0.8-1 from
+      Expat to dual-licensed GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+      (Debian distributes under GPL-3.0-only; listed lexicons and scripts retain
+      Expat), and clarify TRADEMARKS.md with trademark-only scope (consistent
+      with GPL-3.0 Section 7(e)) plus an optional distribution packaging
+      exception covering routine packaging, compatibility, and security patches
+      with upstream origin attribution.
   * Native C++20 regression suite (2026-12-07): 100.00% (9,091/9,091) primary,
     100.00% (369/369) ambiguous_both_sides, 100.00% (179/179)
     whitelist_safe=never.
 
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Mon, 07 Dec 2026 19:00:00 +0700
+ -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Mon, 07 Dec 2026 23:33:00 +0700
 
 vielotus (2.0.11-1) unstable; urgency=medium
 
