@@ -106,6 +106,9 @@ public:
     void onSurroundingTextUpdated();
 
     const vl_direct_core_t &core() const { return core_; }
+    uint64_t appliedConfigGen() const { return appliedConfigGen_; }
+    uint64_t appliedStatusGen() const { return appliedStatusGen_; }
+    void markStatusSynced(uint64_t gen) { appliedStatusGen_ = gen; }
 
     /* Public static sink bridges for vl_direct_core_process_key */
     static void sinkCommitBridge(void *ctx, const char *utf8);
@@ -141,6 +144,7 @@ private:
     );
     void syncSurroundingSnapshot(bool seedArmedWord);
     void clearTransientState(bool flushPendingCommit);
+    void syncConfigAndStatusIfStale(bool isVni, bool updatePresentationMode);
 
     VieLotusEngine *engine_;
     InputContext *ic_;
@@ -166,6 +170,8 @@ private:
     int64_t lastCommitTextUs_ = 0;
     int64_t lastCfgPollUs_ = 0;
     bool initialized_ = false;
+    uint64_t appliedConfigGen_ = 0;
+    uint64_t appliedStatusGen_ = 0;
 
     std::unique_ptr<EventSourceTime> pendingTimer_;
     PendingTimerMode timerMode_ = PendingTimerMode::None;
@@ -179,6 +185,7 @@ public:
     Instance *instance() const { return instance_; }
     const VieLotusConfig &config() const { return config_; }
     const vl_env_config_t &envConfig() const { return envCfg_; }
+    uint64_t configGeneration() const { return configGeneration_; }
     const vl_presentation_rules_t &presentationRules() const { return presentationRules_; }
     vl_uinput_t *uinput() { return &uinput_; }
     const vl_uinput_t *uinput() const { return &uinput_; }
@@ -204,6 +211,7 @@ private:
     void initStatusActions();
     void updateStatusActionLabels(InputContext *ic = nullptr);
     void attachStatusActions(InputContext *ic);
+    void broadcastConfigToInputContexts(bool forceResetIfModeChanged);
     void loadAllConfigs(bool preferEnvFileIfNewer);
     void syncFcitxConfigFromEnv();
     void syncEnvFromFcitxConfig();
@@ -226,6 +234,7 @@ private:
     time_t fcitxConfMtime_ = 0;
     time_t macrosMtime_ = 0;
     bool macrosHadFile_ = false;
+    uint64_t configGeneration_ = 0;
 
     std::unique_ptr<SimpleAction> settingsAction_;
     std::unique_ptr<SimpleAction> switchLangAction_;

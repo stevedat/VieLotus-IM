@@ -291,6 +291,23 @@ void VieLotusState::applyConfig(bool isVni, bool forceResetIfModeChanged) {
         clearTransientState(true);
     }
     initialized_ = true;
+    appliedConfigGen_ = engine_->configGeneration();
+}
+
+void VieLotusState::syncConfigAndStatusIfStale(bool isVni, bool updatePresentationMode) {
+    const uint64_t gen = engine_->configGeneration();
+    if (appliedConfigGen_ != gen) {
+        applyConfig(isVni, core_.is_vni != isVni);
+        if (updatePresentationMode) {
+            core_.active_presentation_mode = resolvePresentationMode();
+        }
+    } else if (core_.is_vni != isVni) {
+        applyConfig(isVni, true);
+    }
+    if (appliedStatusGen_ != gen && ic_) {
+        engine_->attachStatusActions(ic_);
+        ic_->updateUserInterface(UserInterfaceComponent::StatusArea);
+    }
 }
 
 void VieLotusState::emitCommitText(const char *utf8) {
@@ -770,17 +787,16 @@ void VieLotusState::onKeyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent
 
         /* Low-overhead idle hot-reload when settings change on disk */
         if (core_.shadow[0] == '\0' &&
-            (!core_.session || !vielotus_is_composing(core_.session)) &&
-            (nowUs - lastCfgPollUs_) >= VL_CONFIG_POLL_INTERVAL_US) {
-            lastCfgPollUs_ = nowUs;
-            if (engine_->reloadIfChanged()) {
-                applyConfig(isVni, false);
-                core_.active_presentation_mode = resolvePresentationMode();
-                if (ic_) {
-                    engine_->attachStatusActions(ic_);
-                    ic_->updateUserInterface(UserInterfaceComponent::StatusArea);
-                }
+            (!core_.session || !vielotus_is_composing(core_.session))) {
+            bool reloaded = false;
+            if ((nowUs - lastCfgPollUs_) >= VL_CONFIG_POLL_INTERVAL_US) {
+                lastCfgPollUs_ = nowUs;
+                reloaded = engine_->reloadIfChanged();
             }
+            if (reloaded) {
+                core_.active_presentation_mode = resolvePresentationMode();
+            }
+            syncConfigAndStatusIfStale(isVni, true);
         } else if (core_.is_vni != isVni) {
             applyConfig(isVni, true);
         }
@@ -932,6 +948,7 @@ void VieLotusState::onActivate(const InputMethodEntry &entry, InputContextEvent 
 
 void VieLotusState::onDeactivate(const InputMethodEntry &entry, InputContextEvent &event) {
     onReset(entry, event);
+    appliedStatusGen_ = 0;
     core_.is_sensitive_field = false;
     core_.active_presentation_mode = VL_PRESENTATION_AUTOMATIC;
 }
@@ -963,13 +980,8 @@ void VieLotusState::onFocusIn(InputContextEvent &) {
     vl_sur_guard_clear(&surGuard_);
     vl_tier1_probe_clear(&tier1Probe_);
 
-    if (engine_->reloadIfChanged()) {
-        applyConfig(core_.is_vni, false);
-        if (ic_) {
-            engine_->attachStatusActions(ic_);
-            ic_->updateUserInterface(UserInterfaceComponent::StatusArea);
-        }
-    }
+    engine_->reloadIfChanged();
+    syncConfigAndStatusIfStale(core_.is_vni, false);
     engine_->ensureUinputReadyIfConfigured();
 
     core_.is_sensitive_field = isClientSensitive();
@@ -1090,15 +1102,14 @@ void VieLotusEngine::initStatusActions() {
                 vl_env_config_save_merged(envConfigPath_.c_str(), &envCfg_, &envConfigMtime_);
             }
             updateStatusActionLabels(ic);
-            instance_->inputContextManager().foreach([this](InputContext *ctx) {
-                if (auto *state = ctx->propertyFor(&factory_)) {
-                    state->applyConfig(state->core().is_vni, true);
-                }
-                return true;
-            });
+            ++configGeneration_;
+            broadcastConfigToInputContexts(true);
             if (ic) {
-                attachStatusActions(ic);
-                ic->updateUserInterface(UserInterfaceComponent::StatusArea);
+                auto *state = ic->propertyFor(&factory_);
+                if (!state || state->appliedStatusGen() != configGeneration_) {
+                    attachStatusActions(ic);
+                    ic->updateUserInterface(UserInterfaceComponent::StatusArea);
+                }
             }
         }));
     uiManager.registerAction("vielotus-switch-lang", switchLangAction_.get());
@@ -1182,6 +1193,9 @@ void VieLotusEngine::attachStatusActions(InputContext *ic) {
     if (settingsAction_) {
         statusArea.addAction(StatusGroup::InputMethod, settingsAction_.get());
     }
+    if (auto *state = ic->propertyFor(&factory_)) {
+        state->markStatusSynced(configGeneration_);
+    }
 }
 
 time_t VieLotusEngine::fileMtimeOrZero(const char *path) {
@@ -1263,14 +1277,13 @@ void VieLotusEngine::loadAllConfigs(bool preferEnvFileIfNewer) {
         vl_resolve_system_typing_modes_path(kSystemTypingModesPath)
     );
     updateStatusActionLabels();
+    ++configGeneration_;
 }
 
-void VieLotusEngine::reloadConfig() {
-    loadAllConfigs(true);
-    ensureUinputReadyIfConfigured();
-    instance_->inputContextManager().foreach([this](InputContext *ic) {
+void VieLotusEngine::broadcastConfigToInputContexts(bool forceResetIfModeChanged) {
+    instance_->inputContextManager().foreach([this, forceResetIfModeChanged](InputContext *ic) {
         if (auto *state = ic->propertyFor(&factory_)) {
-            state->applyConfig(state->core().is_vni, false);
+            state->applyConfig(state->core().is_vni, forceResetIfModeChanged);
         }
         if (instance_->inputMethodEngine(ic) == this) {
             attachStatusActions(ic);
@@ -1278,6 +1291,12 @@ void VieLotusEngine::reloadConfig() {
         }
         return true;
     });
+}
+
+void VieLotusEngine::reloadConfig() {
+    loadAllConfigs(true);
+    ensureUinputReadyIfConfigured();
+    broadcastConfigToInputContexts(false);
 }
 
 bool VieLotusEngine::reloadIfChanged() {
@@ -1288,6 +1307,7 @@ bool VieLotusEngine::reloadIfChanged() {
         (newFcitxMtime != 0 && newFcitxMtime != fcitxConfMtime_)) {
         loadAllConfigs(newEnvMtime > envConfigMtime_);
         ensureUinputReadyIfConfigured();
+        broadcastConfigToInputContexts(false);
         changed = true;
     }
     if (!macrosPath_.empty()) {
@@ -1309,13 +1329,9 @@ void VieLotusEngine::setConfig(const RawConfig &config) {
     if (!envConfigPath_.empty()) {
         vl_env_config_save_merged(envConfigPath_.c_str(), &envCfg_, &envConfigMtime_);
     }
+    ++configGeneration_;
     ensureUinputReadyIfConfigured();
-    instance_->inputContextManager().foreach([this](InputContext *ic) {
-        if (auto *state = ic->propertyFor(&factory_)) {
-            state->applyConfig(state->core().is_vni, false);
-        }
-        return true;
-    });
+    broadcastConfigToInputContexts(false);
 }
 
 void VieLotusEngine::applyGlobalSettingsToSession(vielotus_session_t session, bool isVni) const {
