@@ -24,7 +24,7 @@ post_install() {
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
         gtk-update-icon-cache -q -t -f usr/share/icons/hicolor >/dev/null 2>&1 || true
     fi
-    echo "==> Run 'vielotus-settings --activate' as your desktop user to enable VieLotus in Fcitx5 / IBus."
+    echo "==> Run 'vielotus-settings --activate --set-default' (recommended on KDE/Fcitx5 for global Vietnamese across all apps), or 'vielotus-settings --activate' to register only."
     echo "==> Optional /dev/uinput fallback: see /usr/share/doc/vielotus/README.Debian (opt-in only)."
 }
 

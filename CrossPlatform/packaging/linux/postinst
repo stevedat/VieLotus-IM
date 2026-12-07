@@ -54,7 +54,7 @@ fi
 
 echo "----------------------------------------------------------------------"
 echo "VieLotus: Đã cài đặt gói hệ thống thành công."
-echo "  • Kích hoạt nhanh    : Chạy 'vielotus-settings --activate' hoặc mở ứng dụng 'VieLotus'"
+echo "  • Kích hoạt nhanh    : Chạy 'vielotus-settings --activate --set-default' (KDE/Fcitx5 dùng chung mọi app) hoặc 'vielotus-settings --activate'"
 echo "  • Chuyển bộ gõ nhanh : Super + Space / Ctrl + Space"
 echo "  • Sau khi nâng cấp   : Chạy 'ibus restart' (hoặc 'fcitx5 -r' / đăng xuất) nếu phiên cũ chưa nạp bản mới"
 echo "  • /dev/uinput (tuỳ chọn): Xem README.Debian trong /usr/share/doc/ để bật nếu cần"

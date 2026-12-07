@@ -52,7 +52,9 @@ def main():
     status = run_settings(script, ["--status"], env)
     assert "INPUT_METHOD=vni" in status.splitlines(), f"Expected INPUT_METHOD=vni:\n{status}"
     fcitx_profile = os.path.join(cfg_dir, "fcitx5", "profile")
+    fcitx_config = os.path.join(cfg_dir, "fcitx5", "config")
     assert not os.path.exists(fcitx_profile), "--vni must not create fcitx5/profile"
+    assert not os.path.exists(fcitx_config), "--vni must not create fcitx5/config"
 
     # 2. Seed existing VNI-default Fcitx5 profile (without Telex)
     os.makedirs(os.path.dirname(fcitx_profile), exist_ok=True)
@@ -76,14 +78,16 @@ def main():
     with open(fcitx_profile, "w", encoding="utf-8") as f:
         f.write(seed_profile)
 
-    # 3. --telex saves VieLotus preference only; Fcitx5 profile must remain byte-identical
+    # 3. --telex saves VieLotus preference only; Fcitx5 profile & config must remain untouched
     run_settings(script, ["--telex"], env)
     status = run_settings(script, ["--status"], env)
     assert "INPUT_METHOD=telex" in status.splitlines(), f"Expected INPUT_METHOD=telex:\n{status}"
     with open(fcitx_profile, "r", encoding="utf-8") as f:
         assert f.read() == seed_profile, "--telex unexpectedly mutated fcitx5/profile"
+    assert not os.path.exists(fcitx_config), "--telex must not create fcitx5/config"
 
-    # 4. --activate without --set-default keeps vielotus-vni, appends vielotus-telex, preserves DefaultIM
+    # 4. --activate without --set-default keeps vielotus-vni, appends vielotus-telex, preserves DefaultIM,
+    #    and seeds ShareInputState=All without forcing ActiveByDefault when fcitx5/config has no ShareInputState
     run_settings(script, ["--activate"], env)
     with open(fcitx_profile, "r", encoding="utf-8") as f:
         after_activate = f.read()
@@ -91,8 +95,28 @@ def main():
     assert "Name=vielotus-vni" in lines, f"vielotus-vni lost:\n{after_activate}"
     assert "Name=vielotus-telex" in lines, f"vielotus-telex not added:\n{after_activate}"
     assert "DefaultIM=vielotus-vni" in lines, f"DefaultIM changed without --set-default:\n{after_activate}"
+    with open(fcitx_config, "r", encoding="utf-8") as f:
+        cfg_after_activate = f.read()
+    assert "ShareInputState=All" in cfg_after_activate.splitlines(), f"ShareInputState not seeded:\n{cfg_after_activate}"
+    assert "ActiveByDefault=True" not in cfg_after_activate.splitlines(), f"ActiveByDefault forced without --set-default:\n{cfg_after_activate}"
 
-    # 5. --activate --set-default updates DefaultIM while keeping both entries
+    # 4b. --activate without --set-default preserves an explicit user ShareInputState & unrelated sections
+    custom_cfg = (
+        "[Hotkey/TriggerKeys]\n"
+        "0=Control+space\n"
+        "\n"
+        "[Behavior]\n"
+        "ActiveByDefault=False\n"
+        "ShareInputState=Program\n"
+        "ShowInputMethodInformation=True\n"
+    )
+    with open(fcitx_config, "w", encoding="utf-8") as f:
+        f.write(custom_cfg)
+    run_settings(script, ["--activate"], env)
+    with open(fcitx_config, "r", encoding="utf-8") as f:
+        assert f.read() == custom_cfg, "--activate overwrote explicit user ShareInputState"
+
+    # 5. --activate --set-default updates DefaultIM AND enables global Fcitx5 state while preserving custom keys
     run_settings(script, ["--activate", "--set-default"], env)
     with open(fcitx_profile, "r", encoding="utf-8") as f:
         after_default = f.read()
@@ -100,6 +124,13 @@ def main():
     assert "Name=vielotus-vni" in lines, f"vielotus-vni lost on --set-default:\n{after_default}"
     assert "Name=vielotus-telex" in lines, f"vielotus-telex lost on --set-default:\n{after_default}"
     assert "DefaultIM=vielotus-telex" in lines, f"DefaultIM not updated:\n{after_default}"
+    with open(fcitx_config, "r", encoding="utf-8") as f:
+        cfg_after_default = f.read()
+    cfg_lines = set(cfg_after_default.splitlines())
+    assert "0=Control+space" in cfg_lines, f"Hotkey lost:\n{cfg_after_default}"
+    assert "ShowInputMethodInformation=True" in cfg_lines, f"Behavior key lost:\n{cfg_after_default}"
+    assert "ActiveByDefault=True" in cfg_lines, f"ActiveByDefault=True missing:\n{cfg_after_default}"
+    assert "ShareInputState=All" in cfg_lines, f"ShareInputState=All missing:\n{cfg_after_default}"
 
     # 6. Empty profile without --set-default initializes DefaultIM=keyboard-us + vielotus-telex
     with open(fcitx_profile, "w", encoding="utf-8") as f:

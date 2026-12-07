@@ -588,6 +588,102 @@ PYEOF
     fi
 }
 
+configure_fcitx5_behavior() {
+    BEHAVIOR_MODE="${1:-activate}"
+    if ! should_manage_fcitx5_profile || ! command -v python3 >/dev/null 2>&1; then
+        return 0
+    fi
+    FCITX_CONFIG_DIR="${CONFIG_ROOT}/fcitx5"
+    FCITX_CONFIG="${FCITX_CONFIG_DIR}/config"
+    mkdir -p "${FCITX_CONFIG_DIR}"
+    python3 - "${FCITX_CONFIG}" "${BEHAVIOR_MODE}" <<'FCITX_CFG_PYEOF' 2>/dev/null || true
+import os, re, shutil, sys, tempfile
+
+cfg_path, mode = sys.argv[1], sys.argv[2]
+text = ""
+if os.path.isfile(cfg_path):
+    with open(cfg_path, "r", encoding="utf-8", errors="ignore") as f:
+        text = f.read()
+
+if mode == "global":
+    updates = [("ActiveByDefault", "True"), ("ShareInputState", "All")]
+    overwrite = True
+elif mode == "per-app":
+    updates = [("ActiveByDefault", "False"), ("ShareInputState", "No")]
+    overwrite = True
+else:
+    # Plain --activate: share input state globally across apps only when the user
+    # has not already explicitly configured ShareInputState in [Behavior].
+    updates = [("ShareInputState", "All")]
+    overwrite = False
+
+def merge_behavior_ini(src, kv_list, allow_overwrite):
+    changed = False
+    m_start = re.search(r"^\[Behavior\]\s*$", src, flags=re.M)
+    if not m_start:
+        block_lines = ["[Behavior]"]
+        for k, v in kv_list:
+            block_lines.append(f"{k}={v}")
+        block = "\n".join(block_lines) + "\n"
+        if not src.strip():
+            return block, True
+        sep = "\n\n" if not src.endswith("\n\n") else ""
+        if src.endswith("\n") and not src.endswith("\n\n"):
+            sep = "\n"
+        return src + sep + block, True
+
+    start_pos = m_start.start()
+    m_next = re.search(r"^\[.+\]\s*$", src[m_start.end():], flags=re.M)
+    end_pos = (m_start.end() + m_next.start()) if m_next else len(src)
+    prefix = src[:start_pos]
+    section = src[start_pos:end_pos]
+    suffix = src[end_pos:]
+
+    for k, v in kv_list:
+        pat = re.compile(rf"^[ \t]*{re.escape(k)}[ \t]*=.*$", flags=re.M)
+        m_key = pat.search(section)
+        if m_key:
+            cur_val = m_key.group(0).split("=", 1)[1].strip()
+            if allow_overwrite and cur_val != v:
+                section = pat.sub(f"{k}={v}", section, count=1)
+                changed = True
+        else:
+            section = section.rstrip("\n") + f"\n{k}={v}\n"
+            if suffix:
+                section += "\n"
+            changed = True
+
+    return prefix + section + suffix, changed
+
+new_text, changed = merge_behavior_ini(text, updates, overwrite)
+if not changed:
+    sys.exit(0)
+
+parent = os.path.dirname(os.path.abspath(cfg_path))
+os.makedirs(parent, mode=0o700, exist_ok=True)
+bak_path = cfg_path + ".vielotus.bak"
+if os.path.isfile(cfg_path) and not os.path.exists(bak_path):
+    try:
+        shutil.copy2(cfg_path, bak_path)
+    except OSError:
+        pass
+fd, tmp_path = tempfile.mkstemp(prefix=".config.", dir=parent)
+try:
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as tf:
+        tf.write(new_text)
+        tf.flush()
+        os.fsync(tf.fileno())
+    os.replace(tmp_path, cfg_path)
+except Exception:
+    try:
+        os.unlink(tmp_path)
+    except OSError:
+        pass
+    raise
+FCITX_CFG_PYEOF
+}
+
 reload_running_fcitx5_config() {
     if pgrep -x fcitx5 >/dev/null 2>&1 && command -v fcitx5-remote >/dev/null 2>&1; then
         fcitx5-remote -r >/dev/null 2>&1 || true
@@ -1036,6 +1132,11 @@ save_and_apply() {
     #    Only pass SET_DEFAULT_ARG to fcitx5-remote -s: Fcitx5's D-Bus SetCurrentIM calls
     #    InputMethodManager::setDefaultInputMethod() and overwrites DefaultIM on auto-save/exit.
     configure_fcitx5_profile "${FCITX_IM_ID}" "1" "${SET_DEFAULT_ARG}" || true
+    if [ "${SET_DEFAULT_ARG}" = "1" ]; then
+        configure_fcitx5_behavior "global" || true
+    else
+        configure_fcitx5_behavior "activate" || true
+    fi
     ensure_fcitx5_session_ready "${FCITX_IM_ID}" "1" "${SET_DEFAULT_ARG}" || true
 
     # 2. Ensure live ibus-daemon has loaded vielotus.xml before binding GNOME Input Sources
@@ -1415,6 +1516,53 @@ if is_kde and session_type == "wayland":
     else:
         warnings += 1
         print("• Bàn phím ảo KWin Wayland : ⚠ Chưa liên kết Fcitx5 trong KWin Wayland (bấm 'Tự sửa & Kích hoạt' hoặc mở Virtual Keyboard)")
+
+# Fcitx5 profile DefaultIM + global input state check ([Behavior]: ActiveByDefault / ShareInputState)
+_xdg_cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+_fcitx_prof = os.path.join(_xdg_cfg, "fcitx5", "profile")
+_fcitx_cfg = os.path.join(_xdg_cfg, "fcitx5", "config")
+if fcitx_up or is_kde or os.path.isfile(_fcitx_prof):
+    _def_im = "(chưa đặt)"
+    if os.path.isfile(_fcitx_prof):
+        try:
+            _in_g0 = False
+            with open(_fcitx_prof, "r", encoding="utf-8", errors="ignore") as _pf:
+                for _ln in _pf:
+                    _s = _ln.strip()
+                    if _s.startswith("[") and _s.endswith("]"):
+                        _in_g0 = (_s == "[Groups/0]")
+                    elif _in_g0 and _s.startswith("DefaultIM="):
+                        _def_im = _s.split("=", 1)[1].strip() or "(trống)"
+                        break
+        except Exception:
+            pass
+    _act_def = "False"
+    _share_st = "No"
+    if os.path.isfile(_fcitx_cfg):
+        try:
+            _in_beh = False
+            with open(_fcitx_cfg, "r", encoding="utf-8", errors="ignore") as _cf:
+                for _ln in _cf:
+                    _s = _ln.strip()
+                    if _s.startswith("[") and _s.endswith("]"):
+                        _in_beh = (_s == "[Behavior]")
+                    elif _in_beh and "=" in _s and not _s.startswith("#"):
+                        _k, _v = [x.strip() for x in _s.split("=", 1)]
+                        if _k == "ActiveByDefault" and _v:
+                            _act_def = _v
+                        elif _k == "ShareInputState" and _v:
+                            _share_st = _v
+        except Exception:
+            pass
+    if _def_im.startswith("vielotus-") and _act_def.lower() == "true" and _share_st.lower() == "all":
+        print(f"• Trạng thái Fcitx5        : ✓ Toàn hệ thống (DefaultIM={_def_im}, ActiveByDefault=True, ShareInputState=All)")
+    elif _share_st.lower() == "all":
+        print(f"• Trạng thái Fcitx5        : ℹ Dùng chung giữa các app (DefaultIM={_def_im}, ActiveByDefault={_act_def}, ShareInputState={_share_st})")
+        print("  ↳ Mẹo: Chạy 'vielotus-settings --activate --set-default' để bật sẵn tiếng Việt ngay khi mở app mới.")
+    else:
+        warnings += 1
+        print(f"• Trạng thái Fcitx5        : ⚠ Tách riêng từng app (DefaultIM={_def_im}, ActiveByDefault={_act_def}, ShareInputState={_share_st})")
+        print("  ↳ Giải pháp: Chạy 'vielotus-settings --activate --set-default' để giữ tiếng Việt toàn hệ thống khi đổi app.")
 
 # Zero-Underline Direct-Commit & /dev/uinput capability check
 udev_rule_ok = os.path.isfile("/usr/lib/udev/rules.d/70-vielotus-uinput.rules") or os.path.isfile("/etc/udev/rules.d/70-vielotus-uinput.rules")
@@ -7398,6 +7546,92 @@ def get_gnome_per_window():
     except Exception:
         return False
 
+def get_fcitx5_global_state():
+    xdg_cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    cfg_p = os.path.join(xdg_cfg, "fcitx5", "config")
+    if not os.path.isfile(cfg_p):
+        return False
+    act_def = False
+    share_all = False
+    try:
+        in_beh = False
+        with open(cfg_p, "r", encoding="utf-8", errors="ignore") as f:
+            for raw_ln in f:
+                s = raw_ln.strip()
+                if s.startswith("[") and s.endswith("]"):
+                    in_beh = (s == "[Behavior]")
+                elif in_beh and "=" in s and not s.startswith("#"):
+                    k, v = [x.strip() for x in s.split("=", 1)]
+                    if k == "ActiveByDefault":
+                        act_def = (v.lower() == "true")
+                    elif k == "ShareInputState":
+                        share_all = (v.lower() == "all")
+    except Exception:
+        return False
+    return act_def and share_all
+
+def set_fcitx5_global_state(enabled):
+    xdg_cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    cfg_dir = os.path.join(xdg_cfg, "fcitx5")
+    cfg_p = os.path.join(cfg_dir, "config")
+    os.makedirs(cfg_dir, mode=0o700, exist_ok=True)
+    src = ""
+    if os.path.isfile(cfg_p):
+        try:
+            with open(cfg_p, "r", encoding="utf-8", errors="ignore") as f:
+                src = f.read()
+        except Exception:
+            src = ""
+    kv_list = [
+        ("ActiveByDefault", "True" if enabled else "False"),
+        ("ShareInputState", "All" if enabled else "No"),
+    ]
+    m_start = re.search(r"^\[Behavior\]\s*$", src, flags=re.M)
+    if not m_start:
+        block = "[Behavior]\n" + "\n".join(f"{k}={v}" for k, v in kv_list) + "\n"
+        if not src.strip():
+            new_text = block
+        else:
+            sep = "\n" if src.endswith("\n") and not src.endswith("\n\n") else ("" if src.endswith("\n\n") else "\n\n")
+            new_text = src + sep + block
+    else:
+        start_pos = m_start.start()
+        m_next = re.search(r"^\[.+\]\s*$", src[m_start.end():], flags=re.M)
+        end_pos = (m_start.end() + m_next.start()) if m_next else len(src)
+        prefix, section, suffix = src[:start_pos], src[start_pos:end_pos], src[end_pos:]
+        for k, v in kv_list:
+            pat = re.compile(rf"^[ \t]*{re.escape(k)}[ \t]*=.*$", flags=re.M)
+            if pat.search(section):
+                section = pat.sub(f"{k}={v}", section, count=1)
+            else:
+                section = section.rstrip("\n") + f"\n{k}={v}\n" + ("\n" if suffix else "")
+        new_text = prefix + section + suffix
+    bak_p = cfg_p + ".vielotus.bak"
+    if os.path.isfile(cfg_p) and not os.path.exists(bak_p):
+        try:
+            shutil.copy2(cfg_p, bak_p)
+        except OSError:
+            pass
+    fd, tmp_p = tempfile.mkstemp(prefix=".config.", dir=cfg_dir)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as tf:
+            tf.write(new_text)
+            tf.flush()
+            os.fsync(tf.fileno())
+        os.replace(tmp_p, cfg_p)
+    except Exception:
+        try:
+            os.unlink(tmp_p)
+        except OSError:
+            pass
+        return
+    try:
+        if subprocess.call(["pgrep", "-x", "fcitx5"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+            subprocess.Popen(["fcitx5-remote", "-r"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
 def open_linux_sheet(*_, auto_close=False):
     dlg = Gtk.Window(title=tr("Cài đặt Riêng cho Linux — VieLotus", "Linux Setup & Diagnostics — VieLotus"))
     dlg.set_transient_for(win)
@@ -7479,7 +7713,13 @@ def open_linux_sheet(*_, auto_close=False):
     def sync_chip_label(btn, base_text):
         btn.set_label(f"{'✓ ' if btn.get_active() else '○ '}{base_text}")
 
-    lbl_pw = tr("Nhớ bộ gõ riêng từng cửa sổ (GNOME)", "Per-window input source (GNOME)")
+    xdg_cfg_ui = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    fcitx_running_ui = False
+    try:
+        fcitx_running_ui = subprocess.call(["pgrep", "-x", "fcitx5"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+    except Exception:
+        fcitx_running_ui = False
+    use_fcitx_ui = is_kde or (not is_gnome and (fcitx_running_ui or os.path.isfile(os.path.join(xdg_cfg_ui, "fcitx5", "profile"))))
 
     zu_badge = Gtk.Label()
     zu_badge.set_xalign(0)
@@ -7489,20 +7729,30 @@ def open_linux_sheet(*_, auto_close=False):
 
     cb_pw = Gtk.ToggleButton()
     cb_pw.get_style_context().add_class("bento-chip")
-    cb_pw.set_active(get_gnome_per_window())
-    sync_chip_label(cb_pw, lbl_pw)
+    if use_fcitx_ui:
+        lbl_pw = tr("Dùng chung bộ gõ mọi app (Fcitx5)", "Global input state across apps (Fcitx5)")
+        cb_pw.set_active(get_fcitx5_global_state())
+        sync_chip_label(cb_pw, lbl_pw)
 
-    def on_pw(b):
-        sync_chip_label(b, lbl_pw)
-        val = "true" if b.get_active() else "false"
-        try:
-            subprocess.Popen(
-                ["gsettings", "set", "org.gnome.desktop.input-sources", "per-window", val],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        except Exception:
-            pass
+        def on_pw(b):
+            sync_chip_label(b, lbl_pw)
+            set_fcitx5_global_state(b.get_active())
+    else:
+        lbl_pw = tr("Nhớ bộ gõ riêng từng cửa sổ (GNOME)", "Per-window input source (GNOME)")
+        cb_pw.set_active(get_gnome_per_window())
+        sync_chip_label(cb_pw, lbl_pw)
+
+        def on_pw(b):
+            sync_chip_label(b, lbl_pw)
+            val = "true" if b.get_active() else "false"
+            try:
+                subprocess.Popen(
+                    ["gsettings", "set", "org.gnome.desktop.input-sources", "per-window", val],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            except Exception:
+                pass
 
     cb_pw.connect("toggled", on_pw)
 
@@ -7583,14 +7833,22 @@ def open_linux_sheet(*_, auto_close=False):
     body.pack_start(d_sc, True, True, 0)
     vbox.pack_start(body, True, True, 0)
 
-    def run_doc(fix=False):
+    def run_doc(fix=False, set_default=False):
         sbin = resolve_settings_bin()
-        args = [sbin, "--doctor", "--fix"] if fix else [sbin, "--doctor"]
+        if fix:
+            args = [sbin, "--doctor", "--fix", "--set-default"] if set_default else [sbin, "--doctor", "--fix"]
+        else:
+            args = [sbin, "--doctor"]
         try:
             out = subprocess.check_output(args, stderr=subprocess.STDOUT, timeout=6).decode("utf-8", errors="replace")
         except Exception as exc:
             out = tr("Không thể chạy trình chẩn đoán: {exc}", "Failed to run diagnostics: {exc}").format(exc=exc)
         d_buf.set_text(out)
+        if use_fcitx_ui:
+            cb_pw.handler_block_by_func(on_pw)
+            cb_pw.set_active(get_fcitx5_global_state())
+            sync_chip_label(cb_pw, lbl_pw)
+            cb_pw.handler_unblock_by_func(on_pw)
         refresh_status_card()
 
     def copy_doc(*_):
@@ -7620,10 +7878,22 @@ def open_linux_sheet(*_, auto_close=False):
             "This updates the input source list for your desktop environment "
             "(IBus / GNOME Input Sources or Fcitx5 / KWin) to add and enable VieLotus."
         ))
+        chk_def = Gtk.CheckButton.new_with_label(tr(
+            "Đặt VieLotus làm mặc định & dùng chung mọi ứng dụng (Fcitx5)",
+            "Set VieLotus as default & share input state across all apps (Fcitx5)"
+        ))
+        chk_def.set_active(bool(use_fcitx_ui))
+        chk_def.set_margin_start(16)
+        chk_def.set_margin_end(16)
+        chk_def.set_margin_bottom(6)
+        if use_fcitx_ui:
+            ask.get_content_area().pack_start(chk_def, False, False, 0)
+            chk_def.show()
         resp = ask.run()
+        want_default = bool(use_fcitx_ui and chk_def.get_active())
         ask.destroy()
         if resp == Gtk.ResponseType.YES:
-            run_doc(True)
+            run_doc(True, set_default=want_default)
 
     b_fix = Gtk.Button(label=tr("Tự sửa & Kích hoạt", "Auto-Fix & Enable"))
     b_fix.get_style_context().add_class("bento-btn")
@@ -9032,9 +9302,19 @@ case "${1:-}" in
         save_and_apply "${INPUT_METHOD}" "1" "1" "${SET_DEF}" "1"
         if vl_cli_is_en; then
             echo "✅ Enabled VieLotus IME (${INPUT_METHOD})."
+            if [ "${SET_DEF}" = "1" ]; then
+                echo "ℹ Fcitx5/KDE: Set DefaultIM=vielotus-${INPUT_METHOD} with global input state (ActiveByDefault=True, ShareInputState=All)."
+            elif is_non_gnome_fcitx_desktop || [ -f "${CONFIG_ROOT}/fcitx5/profile" ]; then
+                echo "ℹ Fcitx5/KDE tip: run 'vielotus-settings --activate --set-default' to keep Vietnamese active globally across all apps."
+            fi
             echo "ℹ Ubuntu/GNOME (Wayland) note: if '🇻🇳 tex' is missing in the top bar or Settings shows 'vielotus', Log Out & Log Back In once."
         else
             echo "✅ Đã kích hoạt bộ gõ VieLotus (${INPUT_METHOD}) theo yêu cầu."
+            if [ "${SET_DEF}" = "1" ]; then
+                echo "ℹ Fcitx5/KDE: Đã đặt mặc định và dùng chung toàn hệ thống (ActiveByDefault=True, ShareInputState=All)."
+            elif is_non_gnome_fcitx_desktop || [ -f "${CONFIG_ROOT}/fcitx5/profile" ]; then
+                echo "ℹ Mẹo Fcitx5/KDE: Chạy 'vielotus-settings --activate --set-default' để bật sẵn tiếng Việt và dùng chung cho mọi ứng dụng."
+            fi
             echo "ℹ Lưu ý Ubuntu/GNOME (Wayland): Nếu thanh trên cùng chưa hiện '🇻🇳 tex' hoặc Settings chỉ hiện chữ 'vielotus', hãy Đăng xuất (Log Out) & Đăng nhập lại 1 lần."
         fi
         exit 0
@@ -9068,7 +9348,9 @@ case "${1:-}" in
     --doctor)
         load_config
         if [ "${2:-}" = "--fix" ]; then
-            save_and_apply "${INPUT_METHOD}" "1" "1" "0" "1"
+            DOC_SET_DEF="0"
+            [ "${3:-}" = "--set-default" ] && DOC_SET_DEF="1"
+            save_and_apply "${INPUT_METHOD}" "1" "1" "${DOC_SET_DEF}" "1"
             repair_and_sync_gnome_sources "vielotus" "1" "1"
         fi
         run_doctor
