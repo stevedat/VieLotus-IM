@@ -2,7 +2,7 @@
 pkgname=vielotus
 pkgver=2.0.11
 pkgrel=1
-pkgdesc="Sen Việt (VieLotusIM) — Next-Gen Vietnamese Input Method for IBus & Fcitx5 (Native C++20 Engine)"
+pkgdesc="VieLotus (VieLotusIM) — Zero-Underline Vietnamese & Latin Input Method for IBus & Fcitx5 (Native C++20 Engine)"
 arch=('x86_64' 'aarch64' 'riscv64' 'armv7h' 'i686' 'powerpc64le')
 url="https://github.com/stevedat/VieLotus-IM"
 license=('GPL-3.0-only')
@@ -62,6 +62,15 @@ build() {
         -DVIELOTUS_LIB_PATH="${srcdir}/build-core/libVieLotusCAPI.so" \
         -DVIELOTUS_INCLUDE_DIR="${_srcroot}/Sources/VieLotusCAPI/include"
     cmake --build "${srcdir}/build-ibus"
+
+    if nm -D -u "${srcdir}/build-fcitx5/vielotus.so" | grep -iqE 'preedit|InputPanel'; then
+        echo "ERROR: Forbidden preedit/InputPanel symbol in fcitx5/vielotus.so" >&2
+        return 1
+    fi
+    if nm -D -u "${srcdir}/build-ibus/ibus-engine-vielotus" | grep -iqE 'preedit|InputPanel'; then
+        echo "ERROR: Forbidden preedit/InputPanel symbol in ibus-engine-vielotus" >&2
+        return 1
+    fi
 }
 
 package() {
@@ -85,6 +94,22 @@ package() {
             "${pkgdir}/usr/share/vielotus/typing-modes.yml"
         install -Dm644 "${_srcroot}/Sources/VieLotusCore/Resources/typing-modes.yml" \
             "${pkgdir}/usr/share/vielotus/VietLotusIM_VieLotusCore.resources/typing-modes.yml"
+    fi
+
+    if [ -f "${_srcroot}/CrossPlatform/packaging/linux/70-vielotus-uinput.rules" ]; then
+        install -Dm644 "${_srcroot}/CrossPlatform/packaging/linux/70-vielotus-uinput.rules" \
+            "${pkgdir}/usr/share/doc/${pkgname}/examples/70-vielotus-uinput.rules"
+    fi
+    if [ -f "${_srcroot}/CrossPlatform/packaging/linux/vielotus-uinput.conf" ]; then
+        install -Dm644 "${_srcroot}/CrossPlatform/packaging/linux/vielotus-uinput.conf" \
+            "${pkgdir}/usr/share/doc/${pkgname}/examples/vielotus-uinput.conf"
+    fi
+    if [ -f "${_srcroot}/CrossPlatform/packaging/debian/libvielotus0.README.Debian" ]; then
+        install -dm755 "${pkgdir}/usr/share/doc/${pkgname}"
+        sed "s|/usr/share/doc/libvielotus0/|/usr/share/doc/${pkgname}/|g" \
+            "${_srcroot}/CrossPlatform/packaging/debian/libvielotus0.README.Debian" \
+            > "${pkgdir}/usr/share/doc/${pkgname}/README.Debian"
+        chmod 0644 "${pkgdir}/usr/share/doc/${pkgname}/README.Debian"
     fi
 
     install -Dm755 "${_srcroot}/CrossPlatform/packaging/linux/vielotus-settings" \

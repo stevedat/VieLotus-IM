@@ -1,3 +1,22 @@
+_stop_stale_ibus_vielotus() {
+    if [ -d /proc ] && command -v readlink >/dev/null 2>&1; then
+        for exe in /proc/[0-9]*/exe; do
+            [ -L "$exe" ] || continue
+            exe_path="$(readlink "$exe" 2>/dev/null || true)"
+            case "$exe_path" in
+                /usr/lib/ibus/ibus-engine-vielotus|/usr/libexec/ibus-engine-vielotus|/usr/lib64/ibus/ibus-engine-vielotus|\
+                "/usr/lib/ibus/ibus-engine-vielotus (deleted)"|"/usr/libexec/ibus-engine-vielotus (deleted)"|"/usr/lib64/ibus/ibus-engine-vielotus (deleted)")
+                    pid="${exe#/proc/}"
+                    pid="${pid%/exe}"
+                    if [ "$pid" != "$$" ]; then
+                        kill -TERM "$pid" 2>/dev/null || true
+                    fi
+                    ;;
+            esac
+        done
+    fi
+}
+
 post_install() {
     if command -v ibus >/dev/null 2>&1; then
         ibus write-cache --system >/dev/null 2>&1 || true
@@ -5,11 +24,20 @@ post_install() {
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
         gtk-update-icon-cache -q -t -f usr/share/icons/hicolor >/dev/null 2>&1 || true
     fi
-    echo "==> Run 'vielotus-settings --activate' as your desktop user to enable Sen Việt (VieLotusIM) in Fcitx5 / IBus."
+    echo "==> Run 'vielotus-settings --activate' as your desktop user to enable VieLotus in Fcitx5 / IBus."
+    echo "==> Optional /dev/uinput fallback: see /usr/share/doc/vielotus/README.Debian (opt-in only)."
 }
 
 post_upgrade() {
+    if [ ! -e /usr/lib/udev/rules.d/70-vielotus-uinput.rules ] \
+       && [ ! -e /etc/udev/rules.d/70-vielotus-uinput.rules ]; then
+        if command -v udevadm >/dev/null 2>&1; then
+            udevadm control --reload-rules >/dev/null 2>&1 || true
+        fi
+    fi
+    _stop_stale_ibus_vielotus
     post_install
+    echo "==> After upgrade, run 'ibus restart' (or 'fcitx5 -r' / re-login) if your active session keeps the old engine."
 }
 
 post_remove() {
