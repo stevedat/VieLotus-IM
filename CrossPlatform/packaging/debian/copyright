@@ -16,12 +16,22 @@ Copyright: 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 License: GPL-3
 Comment:
  Directly maintained unobfuscated C++20 desktop/Linux engine
- (WindowsNativeEngine.{h,cpp}), canonical UTF-8 (Unicode NFC) Vietnamese
- phonotactic and English collision-escape wordlists (lexicon/*.txt,
- consolidated and bit-for-bit verified from upstream's pre-2.0.1 lookup tables
- and now maintained directly as canonical upstream source — see
- Sources/VieLotusCoreWindows/lexicon/README.md), and deterministic offline
- 64-bit FNV-1a build-time table generator (scripts/generate_lexicon_hashes.py).
+ (WindowsNativeEngine.{h,cpp}). Project-owned source is dual-licensed under
+ GPL-3.0-only OR LicenseRef-VieLotus-Commercial (see LICENSE-COMMERCIAL.md).
+
+Files: Sources/VieLotusCoreWindows/lexicon/*
+       Sources/VieLotusCoreWindows/prebuilt/VieLotusLexicon/WindowsNativeLexiconGenerated.inc
+       Sources/VieLotusCoreWindows/scripts/generate_lexicon_hashes.py
+       scripts/audit_telex_lexicon.py
+Copyright: 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
+License: Expat
+Comment:
+ Canonical UTF-8 (Unicode NFC) plaintext lexicon wordlists
+ (00_initial_onsets.txt through 11_extended_english_escapes.txt documented in
+ Sources/VieLotusCoreWindows/lexicon/README.md), deterministic offline 64-bit
+ FNV-1a build-time table generator (scripts/generate_lexicon_hashes.py),
+ reference generated header (prebuilt/.../WindowsNativeLexiconGenerated.inc),
+ and lexicon audit script retain their declared Expat (MIT) headers.
 
 Files: Sources/VieLotusCore/Resources/English/*
 Copyright: 2000-2018 Kevin Atkinson
@@ -50,6 +60,25 @@ License: GPL-3
  .
  On Debian systems, the complete text of the GNU General Public License
  version 3 can be found in `/usr/share/common-licenses/GPL-3'.
+
+License: Expat
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included in all
+ copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ SOFTWARE.
 
 License: FSFAP
  Copying and distribution of this file, with or without modification,

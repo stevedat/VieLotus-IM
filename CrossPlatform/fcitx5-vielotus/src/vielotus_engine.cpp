@@ -776,6 +776,10 @@ void VieLotusState::onKeyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent
             if (engine_->reloadIfChanged()) {
                 applyConfig(isVni, false);
                 core_.active_presentation_mode = resolvePresentationMode();
+                if (ic_) {
+                    engine_->attachStatusActions(ic_);
+                    ic_->updateUserInterface(UserInterfaceComponent::StatusArea);
+                }
             }
         } else if (core_.is_vni != isVni) {
             applyConfig(isVni, true);
@@ -961,6 +965,10 @@ void VieLotusState::onFocusIn(InputContextEvent &) {
 
     if (engine_->reloadIfChanged()) {
         applyConfig(core_.is_vni, false);
+        if (ic_) {
+            engine_->attachStatusActions(ic_);
+            ic_->updateUserInterface(UserInterfaceComponent::StatusArea);
+        }
     }
     engine_->ensureUinputReadyIfConfigured();
 
@@ -1155,10 +1163,12 @@ void VieLotusEngine::attachStatusActions(InputContext *ic) {
     updateStatusActionLabels(ic);
     auto &statusArea = ic->statusArea();
     statusArea.clearGroup(StatusGroup::InputMethod);
-    if (switchLangAction_) {
+    const int tid = vl_typing_lang_to_id(envCfg_.typing_language);
+    const uint32_t enabledMask = vl_parse_enabled_languages_mask(envCfg_.enabled_languages) |
+                                 (1u << static_cast<uint32_t>(tid));
+    if (switchLangAction_ && (enabledMask & (enabledMask - 1u)) != 0u) {
         statusArea.addAction(StatusGroup::InputMethod, switchLangAction_.get());
     }
-    const int tid = vl_typing_lang_to_id(envCfg_.typing_language);
     const uint32_t clipMask = vl_supported_clipboard_modes(tid);
     if ((clipMask & 0x1u) != 0u && clipNfdAction_) {
         statusArea.addAction(StatusGroup::InputMethod, clipNfdAction_.get());
@@ -1261,6 +1271,10 @@ void VieLotusEngine::reloadConfig() {
     instance_->inputContextManager().foreach([this](InputContext *ic) {
         if (auto *state = ic->propertyFor(&factory_)) {
             state->applyConfig(state->core().is_vni, false);
+        }
+        if (instance_->inputMethodEngine(ic) == this) {
+            attachStatusActions(ic);
+            ic->updateUserInterface(UserInterfaceComponent::StatusArea);
         }
         return true;
     });
