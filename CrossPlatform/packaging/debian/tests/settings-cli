@@ -242,14 +242,36 @@ def main():
             "    st = json.load(sf)\n"
             "cmd = sys.argv[1] if len(sys.argv) > 1 else ''\n"
             "if cmd == 'get' and len(sys.argv) >= 4:\n"
-            "    print(st.get(sys.argv[3], ''))\n"
+            "    k = sys.argv[3]\n"
+            "    fg = st.get('fail_get', {})\n"
+            "    if isinstance(fg, dict) and k in fg:\n"
+            "        sys.stderr.write(fg[k] + '\\n')\n"
+            "        sys.exit(1)\n"
+            "    if isinstance(fg, list) and k in fg:\n"
+            "        sys.stderr.write(f'mock get error for {k}\\n')\n"
+            "        sys.exit(1)\n"
+            "    if k in st:\n"
+            "        print(st[k])\n"
+            "    else:\n"
+            "        sys.stderr.write(f'No such key \"{k}\"\\n')\n"
+            "        sys.exit(1)\n"
             "elif cmd == 'set' and len(sys.argv) >= 5:\n"
             "    k, v = sys.argv[3], sys.argv[4]\n"
-            "    st[k] = v\n"
+            "    counts = st.setdefault('_set_counts', {})\n"
+            "    counts[k] = counts.get(k, 0) + 1\n"
             "    with open(st_path, 'w', encoding='utf-8') as sf:\n"
             "        json.dump(st, sf)\n"
             "    with open(log_path, 'a', encoding='utf-8') as lf:\n"
             "        lf.write(json.dumps(['gsettings', 'set', k, v]) + '\\n')\n"
+            "    if k in st.get('fail_set', []):\n"
+            "        sys.stderr.write(f'mock set error for {k}\\n')\n"
+            "        sys.exit(1)\n"
+            "    if st.get('fail_set_nth', {}).get(k) == counts[k]:\n"
+            "        sys.stderr.write(f'mock nth set error for {k} #{counts[k]}\\n')\n"
+            "        sys.exit(1)\n"
+            "    st[k] = v\n"
+            "    with open(st_path, 'w', encoding='utf-8') as sf:\n"
+            "        json.dump(st, sf)\n"
         )
     with open(ibus_mock_path, "w", encoding="utf-8") as f:
         f.write(
@@ -327,16 +349,19 @@ def main():
     assert st_9c["mru-sources"] == "[('ibus', 'Unikey'), ('xkb', 'us')]", f"9c mru changed: {st_9c}"
     assert st_9c["current"] == "uint32 2", f"9c current changed: {st_9c}"
 
-    # 9d. IBus cache refresh rebinds sources in exact order AND restores mru-sources / current
-    ibus_cache_dir = os.path.join(gnome_home, ".cache", "ibus", "bus")
-    os.makedirs(ibus_cache_dir, exist_ok=True)
-    with open(os.path.join(ibus_cache_dir, "registry.cache"), "wb") as rf:
-        rf.write(b"stale-vielotus-registry-without-flag")
+    # 9d. Forced rebind (--doctor --fix without --set-default) actually toggles without_vl -> new_sources
+    #     in exact order AND restores mru-sources / current
     clear_gs_log()
-    run_settings(script, ["--activate"], gnome_env)
+    run_settings(script, ["--doctor", "--fix"], gnome_env)
     st_9d = read_gs()
     log_9d = read_gs_log()
-    assert st_9d == st_9c, f"9d rebind changed final GNOME state: {st_9d} vs {st_9c}"
+    src_sets_9d = [c[3] for c in log_9d if c[:3] == ["gsettings", "set", "sources"]]
+    assert len(src_sets_9d) >= 2 and any("vielotus" not in s for s in src_sets_9d), (
+        f"9d did not actually perform without_vl rebind toggle: {log_9d}"
+    )
+    assert st_9d["sources"] == st_9c["sources"] and st_9d["mru-sources"] == st_9c["mru-sources"] and st_9d["current"] == st_9c["current"], (
+        f"9d rebind changed final GNOME state: {st_9d} vs {st_9c}"
+    )
     assert not any(c[:2] == ["ibus", "engine"] for c in log_9d), f"9d switched ibus engine: {log_9d}"
 
     # 9e. --activate --set-default promotes ('ibus', 'vielotus') to top MRU & current index
@@ -345,6 +370,114 @@ def main():
     st_9e = read_gs()
     assert st_9e["mru-sources"].startswith("[('ibus', 'vielotus')"), f"9e mru not promoted: {st_9e}"
     assert st_9e["current"] == "uint32 3", f"9e current index mismatch: {st_9e}"
+
+    # 9f. Read error on GNOME aborts without calling gsettings set or claiming success
+    orig_sources_9f = "[('xkb', 'us'), ('ibus', 'Unikey'), ('xkb', 'jp')]"
+    write_gs({
+        "sources": orig_sources_9f,
+        "mru-sources": "[('ibus', 'Unikey'), ('xkb', 'us')]",
+        "current": "uint32 1",
+        "fail_get": {"sources": "GDBus.Error: mock bus failure"},
+    })
+    clear_gs_log()
+    res_9f = subprocess.run([script, "--activate"], env=gnome_env, capture_output=True, text=True)
+    assert res_9f.returncode != 0, f"9f expected non-zero exit on read error:\n{res_9f.stdout}"
+    assert res_9f.stderr.strip(), "9f expected diagnostic error on stderr"
+    assert "Enabled VieLotus IME" not in res_9f.stdout, f"9f falsely reported success:\n{res_9f.stdout}"
+    assert read_gs_log() == [], f"9f must not call gsettings set on read error: {read_gs_log()}"
+    assert read_gs()["sources"] == orig_sources_9f, "9f overwrote stored sources on read error"
+
+    clear_gs_log()
+    res_9f_rep = subprocess.run([script, "--repair-sources"], env=gnome_env, capture_output=True, text=True)
+    assert res_9f_rep.returncode != 0, "9f --repair-sources expected non-zero exit on read error"
+    assert res_9f_rep.stderr.strip(), "9f --repair-sources expected error on stderr"
+    assert read_gs_log() == [], f"9f --repair-sources called gsettings set: {read_gs_log()}"
+
+    # 9g. Unparseable sources (syntax error, empty stdout, wrong element shape) abort with 0 writes
+    for label, bad_raw in (
+        ("syntax", "corrupt[gvariant"),
+        ("empty", ""),
+        ("arity", "[('xkb',)]"),
+        ("non-list", "('xkb', 'us')"),
+    ):
+        write_gs({
+            "sources": bad_raw,
+            "mru-sources": "@a(ss) []",
+            "current": "uint32 0",
+        })
+        clear_gs_log()
+        res_9g = subprocess.run([script, "--activate"], env=gnome_env, capture_output=True, text=True)
+        assert res_9g.returncode != 0, f"9g ({label}) expected non-zero exit"
+        assert res_9g.stderr.strip(), f"9g ({label}) expected error on stderr"
+        assert read_gs_log() == [], f"9g ({label}) wrote gsettings on unparseable sources: {read_gs_log()}"
+        assert read_gs()["sources"] == bad_raw, f"9g ({label}) altered stored sources"
+
+    # 9h. Write error on GNOME returns non-zero with diagnostic stderr and no success line
+    write_gs({
+        "sources": "[('xkb', 'us'), ('ibus', 'Unikey')]",
+        "mru-sources": "[('ibus', 'Unikey'), ('xkb', 'us')]",
+        "current": "uint32 1",
+        "fail_set": ["sources"],
+    })
+    clear_gs_log()
+    res_9h = subprocess.run([script, "--activate"], env=gnome_env, capture_output=True, text=True)
+    assert res_9h.returncode != 0, f"9h expected non-zero exit on write error:\n{res_9h.stdout}"
+    assert res_9h.stderr.strip(), "9h expected error on stderr"
+    assert "Enabled VieLotus IME" not in res_9h.stdout, f"9h falsely reported success:\n{res_9h.stdout}"
+
+    # 9i. Rebind 2nd write failure triggers rollback to original sources list
+    orig_sources_9i = "[('xkb', 'us'), ('ibus', 'vielotus'), ('ibus', 'Unikey')]"
+    write_gs({
+        "sources": orig_sources_9i,
+        "mru-sources": "[('ibus', 'Unikey'), ('xkb', 'us')]",
+        "current": "uint32 2",
+        "fail_set_nth": {"sources": 2},
+    })
+    clear_gs_log()
+    res_9i = subprocess.run([script, "--doctor", "--fix"], env=gnome_env, capture_output=True, text=True)
+    log_9i = read_gs_log()
+    src_sets_9i = [c[3] for c in log_9i if c[:3] == ["gsettings", "set", "sources"]]
+    assert res_9i.returncode != 0, f"9i expected non-zero exit on failed rebind write:\n{res_9i.stdout}"
+    assert res_9i.stderr.strip(), "9i expected error on stderr"
+    assert len(src_sets_9i) == 3 and src_sets_9i[0] == "[('xkb', 'us'), ('ibus', 'Unikey')]" and src_sets_9i[2] == orig_sources_9i, (
+        f"9i expected toggle + failed restore + rollback sequence, got: {src_sets_9i}"
+    )
+    assert read_gs()["sources"] == orig_sources_9i, f"9i rollback failed: {read_gs()}"
+
+    # 9j. Legitimate empty list ('@a(ss) []' with rc=0) on GNOME initializes keyboard-us + vielotus
+    write_gs({
+        "sources": "@a(ss) []",
+        "mru-sources": "@a(ss) []",
+        "current": "uint32 0",
+    })
+    clear_gs_log()
+    run_settings(script, ["--activate"], gnome_env)
+    assert read_gs()["sources"] == "[('xkb', 'us'), ('ibus', 'vielotus')]", f"9j unexpected sources: {read_gs()}"
+
+    # 9k. Non-GNOME desktop where gsettings get fails (missing schema) exits 0 silently with 0 writes
+    kde_env = dict(gnome_env)
+    kde_env["XDG_CURRENT_DESKTOP"] = "KDE"
+    write_gs({
+        "sources": "[('xkb', 'us')]",
+        "fail_get": {"sources": "No such schema \"org.gnome.desktop.input-sources\""},
+    })
+    clear_gs_log()
+    run_settings(script, ["--activate"], kde_env)
+    assert read_gs_log() == [], f"9k non-GNOME wrote gsettings: {read_gs_log()}"
+
+    # 9l. Rebind aborts with 0 gsettings writes when mru-sources is unparseable on GNOME
+    orig_sources_9l = "[('xkb', 'us'), ('ibus', 'vielotus'), ('ibus', 'Unikey')]"
+    write_gs({
+        "sources": orig_sources_9l,
+        "mru-sources": "bad-mru[",
+        "current": "uint32 2",
+    })
+    clear_gs_log()
+    res_9l = subprocess.run([script, "--doctor", "--fix"], env=gnome_env, capture_output=True, text=True)
+    assert res_9l.returncode != 0, "9l expected non-zero exit on unparseable mru-sources before rebind"
+    assert res_9l.stderr.strip(), "9l expected error on stderr"
+    assert read_gs_log() == [], f"9l wrote gsettings despite unparseable mru-sources: {read_gs_log()}"
+    assert read_gs()["sources"] == orig_sources_9l, "9l altered sources"
 
     print("settings-cli: PASS")
 

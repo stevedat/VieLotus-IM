@@ -969,12 +969,111 @@ repair_and_sync_gnome_sources() {
     if ! command -v gsettings >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
         return 0
     fi
-    python3 - "${TARGET_ENGINE_ID}" "${REPAIR_ONLY}" "${FORCE_REBIND}" "${SET_DEFAULT}" <<'PYEOF' 2>/dev/null || true
-import ast, glob, os, subprocess, sys, time
+    python3 - "${TARGET_ENGINE_ID}" "${REPAIR_ONLY}" "${FORCE_REBIND}" "${SET_DEFAULT}" <<'PYEOF'
+import ast, glob, os, re, shutil, subprocess, sys, time
 engine_id = sys.argv[1]
 repair_only = sys.argv[2] == "1"
 force_rebind = sys.argv[3] == "1"
 set_default = len(sys.argv) > 4 and sys.argv[4] == "1"
+
+SCHEMA = "org.gnome.desktop.input-sources"
+desk_env = (os.environ.get("XDG_CURRENT_DESKTOP", "") + " " + os.environ.get("DESKTOP_SESSION", "")).lower()
+is_gnome_session = ("gnome" in desk_env) or ("ubuntu" in desk_env)
+
+def fail(msg):
+    sys.stderr.write(f"Error: {msg}\n")
+    sys.exit(1)
+
+def get_raw(key):
+    try:
+        res = subprocess.run(
+            ["gsettings", "get", SCHEMA, key],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        return res.returncode, res.stdout.strip(), res.stderr.strip()
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 1, "", str(exc)
+
+def parse_sources_strict(raw):
+    if raw is None:
+        return False, None
+    s = raw.strip()
+    if s in ("[]", "@a(ss) []"):
+        return True, []
+    if not s:
+        return False, None
+    if s.startswith("@a(ss) "):
+        s = s[len("@a(ss) "):].strip()
+    if not s:
+        return False, None
+    try:
+        parsed = ast.literal_eval(s)
+    except Exception:
+        return False, None
+    if not isinstance(parsed, list):
+        return False, None
+    out = []
+    for item in parsed:
+        if not (
+            isinstance(item, tuple)
+            and len(item) == 2
+            and isinstance(item[0], str)
+            and isinstance(item[1], str)
+        ):
+            return False, None
+        out.append((item[0], item[1]))
+    return True, out
+
+def esc_gv(val):
+    return val.replace("\\", "\\\\").replace("'", "\\'")
+
+def fmt_sources(lst):
+    return "[" + ", ".join(f"('{esc_gv(k)}', '{esc_gv(v)}')" for k, v in lst) + "]"
+
+def set_gsettings(key, val, rollback_sources=None):
+    try:
+        res = subprocess.run(
+            ["gsettings", "set", SCHEMA, key, val],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        rc, err = res.returncode, res.stderr.strip()
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        rc, err = 1, str(exc)
+    if rc != 0:
+        rb_note = ""
+        if rollback_sources is not None:
+            try:
+                rb = subprocess.run(
+                    ["gsettings", "set", SCHEMA, "sources", fmt_sources(rollback_sources)],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                rb_note = " (rolled back sources)" if rb.returncode == 0 else f" (rollback failed rc={rb.returncode})"
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                rb_note = f" (rollback failed: {exc})"
+        detail = f": {err}" if err else ""
+        fail(f"gsettings set {SCHEMA} {key} failed (rc={rc}){detail}{rb_note}.")
+
+src_rc, src_raw, src_err = get_raw("sources")
+if src_rc != 0:
+    if is_gnome_session:
+        detail = f": {src_err}" if src_err else ""
+        fail(f"failed to read GNOME input sources via gsettings (rc={src_rc}){detail} — leaving input sources unchanged.")
+    sys.exit(0)
+
+src_ok, sources = parse_sources_strict(src_raw)
+if not src_ok:
+    fail(f"failed to parse GNOME input sources value {src_raw!r} — leaving input sources unchanged.")
+
+mru_rc, orig_mru_raw, mru_err = get_raw("mru-sources")
+mru_ok, mru = parse_sources_strict(orig_mru_raw) if mru_rc == 0 else (False, None)
+cur_rc, orig_current_raw, cur_err = get_raw("current")
+cur_valid = (cur_rc == 0 and bool(re.fullmatch(r"uint32 \d+", orig_current_raw)))
 
 # Ensure user IBus component cache has the latest '🇻🇳 tex' / '🇻🇳 vni' symbols
 ibus_cache_dir = os.path.expanduser("~/.cache/ibus/bus")
@@ -989,43 +1088,8 @@ if os.path.isdir(ibus_cache_dir):
                 cache_refreshed = True
         except Exception:
             pass
-if cache_refreshed:
+if cache_refreshed and shutil.which("ibus"):
     subprocess.call(["ibus", "write-cache"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-def get_raw(key):
-    try:
-        return subprocess.check_output(
-            ["gsettings", "get", "org.gnome.desktop.input-sources", key],
-            stderr=subprocess.DEVNULL
-        ).decode().strip()
-    except Exception:
-        return None
-
-def parse_sources_raw(raw):
-    if not raw:
-        return []
-    s = raw
-    if s.startswith("@a(ss) "):
-        s = s[len("@a(ss) "):]
-    try:
-        return list(ast.literal_eval(s)) if s else []
-    except Exception:
-        return []
-
-def fmt_sources(lst):
-    return "[" + ", ".join(f"('{k}', '{v}')" for k, v in lst) + "]"
-
-def set_gsettings(key, val):
-    subprocess.call(
-        ["gsettings", "set", "org.gnome.desktop.input-sources", key, val],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-
-sources = parse_sources_raw(get_raw("sources"))
-orig_mru_raw = get_raw("mru-sources")
-mru = parse_sources_raw(orig_mru_raw)
-orig_current_raw = get_raw("current")
 
 target_tuple = ("ibus", engine_id)
 vl_indices = [i for i, s in enumerate(sources) if s[0] == "ibus" and s[1] in ("vielotus", "vielotus-vni")]
@@ -1034,8 +1098,7 @@ new_sources = list(sources)
 if not vl_indices:
     if repair_only:
         sys.exit(0)
-    desk_env = (os.environ.get("XDG_CURRENT_DESKTOP", "") + " " + os.environ.get("DESKTOP_SESSION", "")).lower()
-    if not sources and "gnome" not in desk_env and "ubuntu" not in desk_env:
+    if not sources and not is_gnome_session:
         sys.exit(0)
     if not new_sources:
         new_sources = [("xkb", "us")]
@@ -1054,22 +1117,38 @@ else:
     if not repair_only and target_tuple not in new_sources:
         new_sources.append(target_tuple)
 
+need_rebind_toggle = bool(vl_indices and (force_rebind or cache_refreshed))
+
+def ensure_active_state_readable_for_restore():
+    if mru_rc == 0 and not mru_ok:
+        fail(f"failed to parse GNOME mru-sources value {orig_mru_raw!r} before rebind — leaving input sources unchanged.")
+    if mru_rc != 0 and "no such key" not in mru_err.lower():
+        detail = f": {mru_err}" if mru_err else ""
+        fail(f"failed to read GNOME mru-sources before rebind (rc={mru_rc}){detail} — leaving input sources unchanged.")
+    if cur_rc == 0 and not cur_valid:
+        fail(f"failed to parse GNOME current input source value {orig_current_raw!r} before rebind — leaving input sources unchanged.")
+    if cur_rc != 0 and "no such key" not in cur_err.lower():
+        detail = f": {cur_err}" if cur_err else ""
+        fail(f"failed to read GNOME current input source before rebind (rc={cur_rc}){detail} — leaving input sources unchanged.")
+
 def restore_active_state():
-    if mru:
+    if mru_ok and mru:
         set_gsettings("mru-sources", fmt_sources(mru))
-    if orig_current_raw and orig_current_raw.startswith("uint32 "):
+    if cur_valid:
         set_gsettings("current", orig_current_raw)
 
-need_rebind_toggle = bool(vl_indices and (force_rebind or cache_refreshed))
+def rebind_sources_list():
+    without_vl = [s for s in new_sources if not (s[0] == "ibus" and s[1] in ("vielotus", "vielotus-vni"))]
+    if not without_vl:
+        without_vl = [("xkb", "us")]
+    set_gsettings("sources", fmt_sources(without_vl))
+    time.sleep(0.15)
+    set_gsettings("sources", fmt_sources(new_sources), rollback_sources=sources)
 
 if repair_only:
     if need_rebind_toggle:
-        without_vl = [s for s in new_sources if not (s[0] == "ibus" and s[1] in ("vielotus", "vielotus-vni"))]
-        if not without_vl:
-            without_vl = [("xkb", "us")]
-        set_gsettings("sources", fmt_sources(without_vl))
-        time.sleep(0.15)
-        set_gsettings("sources", fmt_sources(new_sources))
+        ensure_active_state_readable_for_restore()
+        rebind_sources_list()
         restore_active_state()
     elif new_sources != sources:
         set_gsettings("sources", fmt_sources(new_sources))
@@ -1077,19 +1156,17 @@ if repair_only:
 
 if not set_default:
     if need_rebind_toggle:
-        without_vl = [s for s in new_sources if not (s[0] == "ibus" and s[1] in ("vielotus", "vielotus-vni"))]
-        if not without_vl:
-            without_vl = [("xkb", "us")]
-        set_gsettings("sources", fmt_sources(without_vl))
-        time.sleep(0.15)
-        set_gsettings("sources", fmt_sources(new_sources))
+        ensure_active_state_readable_for_restore()
+        rebind_sources_list()
         restore_active_state()
     elif new_sources != sources:
         set_gsettings("sources", fmt_sources(new_sources))
     sys.exit(0)
 
 # --set-default: promote ('ibus', engine_id) to active/top MRU
-base_for_mru = mru if mru else new_sources
+if mru_rc == 0 and not mru_ok:
+    fail(f"failed to parse GNOME mru-sources value {orig_mru_raw!r} — leaving input sources unchanged.")
+base_for_mru = mru if (mru_ok and mru) else new_sources
 new_mru = [target_tuple]
 for s in base_for_mru:
     if s != target_tuple and s in new_sources and s not in new_mru:
@@ -1099,12 +1176,7 @@ for s in new_sources:
         new_mru.append(s)
 
 if need_rebind_toggle:
-    without_vl = [s for s in new_sources if not (s[0] == "ibus" and s[1] in ("vielotus", "vielotus-vni"))]
-    if not without_vl:
-        without_vl = [("xkb", "us")]
-    set_gsettings("sources", fmt_sources(without_vl))
-    time.sleep(0.15)
-    set_gsettings("sources", fmt_sources(new_sources))
+    rebind_sources_list()
 elif new_sources != sources:
     set_gsettings("sources", fmt_sources(new_sources))
 
@@ -1169,7 +1241,7 @@ save_and_apply() {
     fi
 
     # 3. Register / sync GNOME Input Sources when explicitly requested
-    repair_and_sync_gnome_sources "${ENGINE_ID}" "0" "${REBIND_FLAG}" "${SET_DEFAULT_ARG}"
+    repair_and_sync_gnome_sources "${ENGINE_ID}" "0" "${REBIND_FLAG}" "${SET_DEFAULT_ARG}" || return $?
 
     # 4. Switch active IBus engine only if explicitly requested and ibus-daemon is running
     if [ "${SWITCH_NOW_ARG}" = "1" ] && command -v ibus >/dev/null 2>&1; then
@@ -8550,7 +8622,7 @@ case "${1:-}" in
         load_config
         SET_DEF="0"
         [ "${2:-}" = "--set-default" ] && SET_DEF="1"
-        save_and_apply "${INPUT_METHOD}" "1" "0" "${SET_DEF}" "${SET_DEF}"
+        save_and_apply "${INPUT_METHOD}" "1" "0" "${SET_DEF}" "${SET_DEF}" || exit $?
         if vl_cli_is_en; then
             echo "✅ Enabled VieLotus IME (${INPUT_METHOD})."
             if [ "${SET_DEF}" = "1" ] && [ "${FCITX5_MANAGED:-0}" = "1" ]; then
@@ -8593,19 +8665,23 @@ case "${1:-}" in
     --repair-sources)
         load_config
         reload_live_ibus_if_needed
-        repair_and_sync_gnome_sources "vielotus" "1" "${IBUS_WAS_RELOADED:-0}" "0"
+        repair_and_sync_gnome_sources "vielotus" "1" "${IBUS_WAS_RELOADED:-0}" "0" || exit $?
         exit 0
         ;;
     --doctor)
         load_config
+        DOC_RC=0
         if [ "${2:-}" = "--fix" ]; then
             DOC_SET_DEF="0"
             [ "${3:-}" = "--set-default" ] && DOC_SET_DEF="1"
-            save_and_apply "${INPUT_METHOD}" "1" "1" "${DOC_SET_DEF}" "${DOC_SET_DEF}"
-            repair_and_sync_gnome_sources "vielotus" "1" "1" "${DOC_SET_DEF}"
+            if save_and_apply "${INPUT_METHOD}" "1" "1" "${DOC_SET_DEF}" "${DOC_SET_DEF}"; then
+                repair_and_sync_gnome_sources "vielotus" "1" "1" "${DOC_SET_DEF}" || DOC_RC=$?
+            else
+                DOC_RC=$?
+            fi
         fi
         run_doctor
-        exit 0
+        exit "${DOC_RC}"
         ;;
     --login-start)
         load_config
