@@ -270,6 +270,9 @@ def main():
             "        sys.stderr.write(f'mock nth set error for {k} #{counts[k]}\\n')\n"
             "        sys.exit(1)\n"
             "    st[k] = v\n"
+            "    if k == 'sources' and isinstance(st.get('on_set_sources'), dict):\n"
+            "        for mk, mv in st['on_set_sources'].items():\n"
+            "            st[mk] = mv\n"
             "    with open(st_path, 'w', encoding='utf-8') as sf:\n"
             "        json.dump(st, sf)\n"
         )
@@ -478,6 +481,123 @@ def main():
     assert res_9l.stderr.strip(), "9l expected error on stderr"
     assert read_gs_log() == [], f"9l wrote gsettings despite unparseable mru-sources: {read_gs_log()}"
     assert read_gs()["sources"] == orig_sources_9l, "9l altered sources"
+
+    # 9m. Empty mru-sources ('@a(ss) []' and '[]') is explicitly restored after rebind when GNOME mutates MRU/current
+    orig_sources_9m = "[('xkb', 'us'), ('ibus', 'vielotus'), ('ibus', 'Unikey')]"
+    for orig_empty in ("@a(ss) []", "[]"):
+        write_gs({
+            "sources": orig_sources_9m,
+            "mru-sources": orig_empty,
+            "current": "uint32 2",
+            "on_set_sources": {"mru-sources": "[('xkb', 'us')]", "current": "uint32 0"},
+        })
+        clear_gs_log()
+        run_settings(script, ["--doctor", "--fix"], gnome_env)
+        log_9m = read_gs_log()
+        st_9m = read_gs()
+        set_calls_9m = [c for c in log_9m if c[:2] == ["gsettings", "set"]]
+        src_sets_9m = [c[3] for c in set_calls_9m if c[2] == "sources"]
+        assert len(src_sets_9m) >= 2 and any("vielotus" not in s for s in src_sets_9m), (
+            f"9m ({orig_empty}) expected without_vl -> new_sources toggle, got: {src_sets_9m}"
+        )
+        mru_call = ["gsettings", "set", "mru-sources", "@a(ss) []"]
+        cur_call = ["gsettings", "set", "current", "uint32 2"]
+        last_src_idx = max(i for i, c in enumerate(set_calls_9m) if c[2] == "sources")
+        assert mru_call in set_calls_9m and cur_call in set_calls_9m, (
+            f"9m ({orig_empty}) expected mru-sources and current restore calls, got: {set_calls_9m}"
+        )
+        mru_idx = max(i for i, c in enumerate(set_calls_9m) if c == mru_call)
+        cur_idx = max(i for i, c in enumerate(set_calls_9m) if c == cur_call)
+        assert last_src_idx < mru_idx < cur_idx, (
+            f"9m ({orig_empty}) expected final sources < mru-sources < current restore order, got: {set_calls_9m}"
+        )
+        assert st_9m["sources"] == orig_sources_9m, f"9m ({orig_empty}) sources mismatch: {st_9m}"
+        assert st_9m["mru-sources"] == "@a(ss) []", f"9m ({orig_empty}) mru-sources not restored to empty: {st_9m}"
+        assert st_9m["current"] == "uint32 2", f"9m ({orig_empty}) current not restored: {st_9m}"
+
+    # 9n. Missing mru-sources key ('No such key') is NOT created on rebind while current is still restored
+    write_gs({
+        "sources": orig_sources_9m,
+        "current": "uint32 2",
+        "on_set_sources": {"current": "uint32 0"},
+    })
+    clear_gs_log()
+    run_settings(script, ["--doctor", "--fix"], gnome_env)
+    log_9n = read_gs_log()
+    st_9n = read_gs()
+    assert not any(c[:3] == ["gsettings", "set", "mru-sources"] for c in log_9n), (
+        f"9n must not create absent mru-sources key: {log_9n}"
+    )
+    assert st_9n["sources"] == orig_sources_9m, f"9n sources mismatch: {st_9n}"
+    assert st_9n["current"] == "uint32 2", f"9n current not restored: {st_9n}"
+
+    # 9o. Post-rebind mru-sources write failure still attempts current restore and exits non-zero
+    write_gs({
+        "sources": orig_sources_9m,
+        "mru-sources": "@a(ss) []",
+        "current": "uint32 2",
+        "on_set_sources": {"mru-sources": "[('xkb', 'us')]", "current": "uint32 0"},
+        "fail_set": ["mru-sources"],
+    })
+    clear_gs_log()
+    res_9o = subprocess.run([script, "--doctor", "--fix"], env=gnome_env, capture_output=True, text=True)
+    log_9o = read_gs_log()
+    st_9o = read_gs()
+    src_sets_9o = [c[3] for c in log_9o if c[:3] == ["gsettings", "set", "sources"]]
+    assert res_9o.returncode != 0, f"9o expected non-zero exit:\n{res_9o.stdout}"
+    assert "mru-sources" in res_9o.stderr and "best-effort" in res_9o.stderr, (
+        f"9o unexpected stderr:\n{res_9o.stderr}"
+    )
+    assert len(src_sets_9o) == 2 and src_sets_9o[1] == orig_sources_9m, (
+        f"9o expected single 2-step rebind without 2nd --doctor pass: {src_sets_9o}"
+    )
+    assert ["gsettings", "set", "mru-sources", "@a(ss) []"] in log_9o, f"9o missing mru-sources attempt: {log_9o}"
+    assert ["gsettings", "set", "current", "uint32 2"] in log_9o, f"9o skipped current restore: {log_9o}"
+    assert log_9o.index(["gsettings", "set", "sources", orig_sources_9m]) < log_9o.index(["gsettings", "set", "mru-sources", "@a(ss) []"]) < log_9o.index(["gsettings", "set", "current", "uint32 2"]), (
+        f"9o unexpected restore order: {log_9o}"
+    )
+    assert st_9o["sources"] == orig_sources_9m, f"9o altered sources: {st_9o}"
+    assert st_9o["current"] == "uint32 2", f"9o did not restore current: {st_9o}"
+
+    # 9p. Post-rebind current write failure & simultaneous mru-sources + current write failure
+    write_gs({
+        "sources": orig_sources_9m,
+        "mru-sources": "@a(ss) []",
+        "current": "uint32 2",
+        "on_set_sources": {"mru-sources": "[('xkb', 'us')]", "current": "uint32 0"},
+        "fail_set": ["current"],
+    })
+    clear_gs_log()
+    res_9p1 = subprocess.run([script, "--doctor", "--fix"], env=gnome_env, capture_output=True, text=True)
+    log_9p1 = read_gs_log()
+    st_9p1 = read_gs()
+    src_sets_9p1 = [c[3] for c in log_9p1 if c[:3] == ["gsettings", "set", "sources"]]
+    assert res_9p1.returncode != 0, f"9p-1 expected non-zero exit:\n{res_9p1.stdout}"
+    assert "current" in res_9p1.stderr and "best-effort" in res_9p1.stderr, (
+        f"9p-1 unexpected stderr:\n{res_9p1.stderr}"
+    )
+    assert len(src_sets_9p1) == 2 and st_9p1["sources"] == orig_sources_9m, f"9p-1 sources mismatch: {src_sets_9p1} {st_9p1}"
+    assert st_9p1["mru-sources"] == "@a(ss) []", f"9p-1 mru-sources not restored: {st_9p1}"
+
+    write_gs({
+        "sources": orig_sources_9m,
+        "mru-sources": "@a(ss) []",
+        "current": "uint32 2",
+        "on_set_sources": {"mru-sources": "[('xkb', 'us')]", "current": "uint32 0"},
+        "fail_set": ["mru-sources", "current"],
+    })
+    clear_gs_log()
+    res_9p2 = subprocess.run([script, "--doctor", "--fix"], env=gnome_env, capture_output=True, text=True)
+    log_9p2 = read_gs_log()
+    st_9p2 = read_gs()
+    src_sets_9p2 = [c[3] for c in log_9p2 if c[:3] == ["gsettings", "set", "sources"]]
+    assert res_9p2.returncode != 0, f"9p-2 expected non-zero exit:\n{res_9p2.stdout}"
+    assert "mru-sources" in res_9p2.stderr and "current" in res_9p2.stderr and "best-effort" in res_9p2.stderr, (
+        f"9p-2 expected both mru-sources and current errors on stderr:\n{res_9p2.stderr}"
+    )
+    assert len(src_sets_9p2) == 2 and st_9p2["sources"] == orig_sources_9m, f"9p-2 sources mismatch: {src_sets_9p2} {st_9p2}"
+    assert ["gsettings", "set", "mru-sources", "@a(ss) []"] in log_9p2, f"9p-2 missing mru-sources call: {log_9p2}"
+    assert ["gsettings", "set", "current", "uint32 2"] in log_9p2, f"9p-2 missing current call: {log_9p2}"
 
     print("settings-cli: PASS")
 

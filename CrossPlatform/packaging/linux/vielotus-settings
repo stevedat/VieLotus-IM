@@ -1030,9 +1030,11 @@ def esc_gv(val):
     return val.replace("\\", "\\\\").replace("'", "\\'")
 
 def fmt_sources(lst):
+    if not lst:
+        return "@a(ss) []"
     return "[" + ", ".join(f"('{esc_gv(k)}', '{esc_gv(v)}')" for k, v in lst) + "]"
 
-def set_gsettings(key, val, rollback_sources=None):
+def try_set_gsettings(key, val):
     try:
         res = subprocess.run(
             ["gsettings", "set", SCHEMA, key, val],
@@ -1040,22 +1042,21 @@ def set_gsettings(key, val, rollback_sources=None):
             text=True,
             timeout=5,
         )
-        rc, err = res.returncode, res.stderr.strip()
+        return res.returncode, res.stderr.strip()
     except (OSError, subprocess.TimeoutExpired) as exc:
-        rc, err = 1, str(exc)
+        return 1, str(exc)
+
+def set_gsettings(key, val, rollback_sources=None):
+    rc, err = try_set_gsettings(key, val)
     if rc != 0:
         rb_note = ""
         if rollback_sources is not None:
-            try:
-                rb = subprocess.run(
-                    ["gsettings", "set", SCHEMA, "sources", fmt_sources(rollback_sources)],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                )
-                rb_note = " (rolled back sources)" if rb.returncode == 0 else f" (rollback failed rc={rb.returncode})"
-            except (OSError, subprocess.TimeoutExpired) as exc:
-                rb_note = f" (rollback failed: {exc})"
+            rb_rc, rb_err = try_set_gsettings("sources", fmt_sources(rollback_sources))
+            if rb_rc == 0:
+                rb_note = " (rolled back sources)"
+            else:
+                rb_detail = f": {rb_err}" if rb_err else ""
+                rb_note = f" (rollback failed rc={rb_rc}{rb_detail})"
         detail = f": {err}" if err else ""
         fail(f"gsettings set {SCHEMA} {key} failed (rc={rc}){detail}{rb_note}.")
 
@@ -1132,10 +1133,23 @@ def ensure_active_state_readable_for_restore():
         fail(f"failed to read GNOME current input source before rebind (rc={cur_rc}){detail} — leaving input sources unchanged.")
 
 def restore_active_state():
-    if mru_ok and mru:
-        set_gsettings("mru-sources", fmt_sources(mru))
+    errors = []
+    if mru_ok:
+        rc, err = try_set_gsettings("mru-sources", fmt_sources(mru))
+        if rc != 0:
+            detail = f": {err}" if err else ""
+            errors.append(f"mru-sources (rc={rc}){detail}")
     if cur_valid:
-        set_gsettings("current", orig_current_raw)
+        rc, err = try_set_gsettings("current", orig_current_raw)
+        if rc != 0:
+            detail = f": {err}" if err else ""
+            errors.append(f"current (rc={rc}){detail}")
+    if errors:
+        fail(
+            f"rebound {SCHEMA} sources, but best-effort active-state restore failed for "
+            + "; ".join(errors)
+            + "."
+        )
 
 def rebind_sources_list():
     without_vl = [s for s in new_sources if not (s[0] == "ibus" and s[1] in ("vielotus", "vielotus-vni"))]
