@@ -47,7 +47,7 @@ FCITX_CONFIG_ENUM_NAME_WITH_I18N(VieLotusGrammarMode,
 
 enum class VieLotusBsBackend { Auto, Uinput, Forward };
 FCITX_CONFIG_ENUM_NAME_WITH_I18N(VieLotusBsBackend,
-                                 N_("Tự động (Tier-1 + /dev/uinput)"),
+                                 N_("Tự động (Tier-1 + ForwardKey)"),
                                  N_("Bàn phím ảo (/dev/uinput)"),
                                  N_("Chuyển tiếp phím (Fcitx5 ForwardKey)"));
 
@@ -81,7 +81,7 @@ FCITX_CONFIGURATION(
     OptionWithAnnotation<VieLotusBsBackend, VieLotusBsBackendI18NAnnotation>
         directBsBackend{this, "DirectBsBackend",
                         _("Phương thức xóa lùi Direct-Commit"),
-                        VieLotusBsBackend::Auto};
+                        VieLotusBsBackend::Forward};
     Option<int, IntConstrain> directBsDelayUs{
         this, "DirectBsDelayUs",
         _("Độ trễ đồng bộ BackSpace (µs, 0–100000)"),
@@ -109,6 +109,7 @@ public:
     uint64_t appliedConfigGen() const { return appliedConfigGen_; }
     uint64_t appliedStatusGen() const { return appliedStatusGen_; }
     void markStatusSynced(uint64_t gen) { appliedStatusGen_ = gen; }
+    bool hasInFlightUinput(int64_t nowUs, uint32_t *outWaitMs = nullptr) const;
 
     /* Public static sink bridges for vl_direct_core_process_key */
     static void sinkCommitBridge(void *ctx, const char *utf8);
@@ -170,6 +171,7 @@ private:
     int64_t lastCommitTextUs_ = 0;
     int64_t lastCfgPollUs_ = 0;
     bool initialized_ = false;
+    vl_bs_backend_t lastAppliedBackend_ = VL_BS_FORWARD;
     uint64_t appliedConfigGen_ = 0;
     uint64_t appliedStatusGen_ = 0;
 
@@ -243,6 +245,7 @@ private:
     std::unique_ptr<SimpleAction> clipVniAction_;
     std::vector<ScopedConnection> actionConnections_;
     std::vector<std::unique_ptr<HandlerTableEntry<EventHandler>>> watchers_;
+    std::unique_ptr<EventSourceTime> uinputCloseTimer_;
 
     friend class VieLotusState;
 };

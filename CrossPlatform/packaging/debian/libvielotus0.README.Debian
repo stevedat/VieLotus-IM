@@ -1,27 +1,45 @@
-Optional /dev/uinput Tier-2 fallback for libvielotus0
-==================================================
+Optional /dev/uinput backend for libvielotus0
+============================================
 
-By default, ibus-vielotus and fcitx5-vielotus use Zero-Underline
-Direct-Commit without /dev/uinput (Tier-1 deleteSurroundingText with
-Tier-2 forwardKey fallback).
+By default, ibus-vielotus and fcitx5-vielotus use the "forward"
+Direct-Commit backend (Tier-2 forwardKey) and never open /dev/uinput,
+even if the current user already has write permission on /dev/uinput
+(for example via steam-devices or membership in the "input" group).
 
-Because granting uaccess write access on /dev/uinput allows processes in
-the active desktop session to inject synthetic keyboard events across
-display client isolation, the Debian packages do not load the uinput
-kernel module or install the udev rule automatically.
+The "auto" backend uses Tier-1 deleteSurroundingText (with
+autocomplete/probe safety guards) and falls back to forwardKey without
+opening /dev/uinput.
 
-To enable the optional /dev/uinput Tier-2 fallback on this host:
+Because opening /dev/uinput creates a virtual input device and granting
+uaccess write access allows session processes to inject synthetic key
+events across display client isolation, Debian packages do not load the
+uinput kernel module, install the udev rule automatically, or open
+/dev/uinput unless explicitly configured.
 
-  sudo install -Dm644 /usr/share/doc/libvielotus0/examples/70-vielotus-uinput.rules \
-    /etc/udev/rules.d/70-vielotus-uinput.rules
-  sudo install -Dm644 /usr/share/doc/libvielotus0/examples/vielotus-uinput.conf \
-    /etc/modules-load.d/vielotus-uinput.conf
-  sudo modprobe uinput
-  sudo udevadm control --reload-rules
-  sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput
+To opt in to the /dev/uinput backend on this host:
 
-To disable and revert to default behavior:
+1. Grant /dev/uinput access if the current user does not already have it:
 
-  sudo rm -f /etc/udev/rules.d/70-vielotus-uinput.rules \
-    /etc/modules-load.d/vielotus-uinput.conf
-  sudo udevadm control --reload-rules
+     sudo install -Dm644 /usr/share/doc/libvielotus0/examples/70-vielotus-uinput.rules \
+       /etc/udev/rules.d/70-vielotus-uinput.rules
+     sudo install -Dm644 /usr/share/doc/libvielotus0/examples/vielotus-uinput.conf \
+       /etc/modules-load.d/vielotus-uinput.conf
+     sudo modprobe uinput
+     sudo udevadm control --reload-rules
+     sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput
+
+2. Explicitly select the uinput backend:
+   - IBus (~/.config/vielotus/config.env or via vielotus-settings):
+       DIRECT_BS_BACKEND=uinput
+   - Fcitx5 (~/.config/fcitx5/conf/vielotus.conf or via fcitx5-configtool):
+       DirectBsBackend=Uinput
+
+To disable and revert to the default behavior:
+
+  Set DIRECT_BS_BACKEND=forward (and DirectBsBackend=Forward for Fcitx5);
+  the engines close and destroy the virtual uinput device on reload.
+  If you installed the example system rules, you may also remove them:
+
+     sudo rm -f /etc/udev/rules.d/70-vielotus-uinput.rules \
+       /etc/modules-load.d/vielotus-uinput.conf
+     sudo udevadm control --reload-rules

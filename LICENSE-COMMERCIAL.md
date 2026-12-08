@@ -13,21 +13,37 @@ You may choose **either** license depending on how you use, embed, or distribute
 
 ## 1. Open-Source License (`GPL-3.0-only`)
 
-Use the software free of charge under the terms of the [GNU General Public License Version 3](LICENSE) if:
-
-- You are an individual end user running the software on your personal or work computer;
-- You are a Linux distribution maintainer packaging VieLotusIM for Debian, Ubuntu, Fedora, Arch, openSUSE, or other OSI/DFSG-compliant repositories; or
-- You are developing an open-source derivative work whose complete corresponding source code is distributed under **`GPL-3.0-only`** in full compliance with the GPLv3 terms.
+**Anyone** may use, copy, modify, and redistribute the project-owned source code
+and compiled binaries for **any purpose** — including personal, academic,
+commercial, internal, and network-service use, as well as distribution
+packaging — free of charge under the terms of the
+[GNU General Public License Version 3 (`GPL-3.0-only`)](LICENSE). There are no
+user-group, commercial-use, or field-of-use restrictions under `GPL-3.0-only`.
 
 ---
 
-## 2. Commercial & Custom Platform License (`LicenseRef-VieLotus-Commercial`)
+## 2. Optional Commercial & Custom Platform License (`LicenseRef-VieLotus-Commercial`)
 
-A separate written license from the copyright holder is **required** if you wish to use, modify, link, embed, or redistribute the source code or compiled binaries in any context that does **not** comply with `GPL-3.0-only`, including:
+A separate written license from the copyright holder is an **optional
+alternative** for recipients or integrators who choose **not** to comply with
+the obligations of `GPL-3.0-only` when conveying or distributing the software
+— for example:
 
-- **Closed-source / proprietary applications** (desktop, mobile, web, or embedded) that incorporate the linguistic engine, bilingual collision arbiter, zero-underline direct-commit pipeline, or platform adapters;
-- **App Store / Mobile Store distribution** (Apple App Store, Mac App Store, Google Play, Microsoft Store, or enterprise MDM stores) where platform terms conflict with GPLv3 copyleft obligations;
-- **Commercial SDKs, SaaS products, or OEM hardware/firmware** bundling the engine or WASM SDK without releasing the combined work under `GPL-3.0-only`.
+- **Proprietary / closed-source distribution** (desktop, mobile, or embedded
+  applications) that incorporate the linguistic engine, bilingual collision
+  arbiter, zero-underline direct-commit pipeline, or platform adapters without
+  releasing the complete corresponding source code under `GPL-3.0-only`;
+- **App Store / Mobile Store distribution** (Apple App Store, Mac App Store,
+  Google Play, Microsoft Store, or enterprise MDM stores) where platform terms
+  conflict with `GPL-3.0-only` copyleft obligations;
+- **Commercial SDKs or OEM hardware/firmware** distributing the engine or WASM
+  SDK without releasing the combined work under `GPL-3.0-only`.
+
+Running the software privately or on a server to provide a network service
+(including SaaS backends) does **not** require a commercial license under
+`GPL-3.0-only`; GPLv3 copyleft obligations apply when conveying copies (for
+example, distributing compiled applications or client-side WASM modules to
+users).
 
 ### Platform & OS-Vendor Collaboration Track (Apple, Microsoft, OS Vendors)
 

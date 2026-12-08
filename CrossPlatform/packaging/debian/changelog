@@ -1,99 +1,32 @@
-vielotus (2.0.12-1) unstable; urgency=medium
+vielotus (2.0.13-1) unstable; urgency=medium
 
-  * New upstream release 2.0.12 (Linux / Debian alignment release):
-    - Unify IBus (ibus-vielotus) and Fcitx5 (fcitx5-vielotus) on
-      Zero-Underline Direct-Commit (Tier-1 deleteSurroundingText with Tier-2
-      forwardKey fallback), normalizing legacy PREEDIT_UNDERLINE=true to false
-      on save, defaulting EXTENDED_TELEX_W=false with a quick panel toggle,
-      and preserving standalone w/ww literally.
-    - Make /dev/uinput fallback strictly opt-in: move udev rules and
-      modules-load config to /usr/share/doc/libvielotus0/examples/ with
-      setup/removal instructions in libvielotus0.README.Debian.
-    - Fcitx5 multi-window & KDE improvements: hide vielotus-switch-lang when
-      only Vietnamese is enabled, track per-context configGeneration_ /
-      appliedStatusGen_ across active windows and focus switches, add
-      --activate --set-default global input state support (ActiveByDefault=True,
-      ShareInputState=All in ~/.config/fcitx5/config), and hide clipboard tray
-      actions when vielotus-settings is absent (fcitx5-vielotus.README.Debian).
-    - Omit unverified 12_global_latin_autocorrect.txt and its generated entries
-      from the 2.0.12 tarball (--without-global-latin in
-      generate_lexicon_hashes.py and -DVIELOTUS_ENABLE_GLOBAL_LATIN=OFF in
-      debian/rules) while keeping the shared C++20 core and generator intact for
-      Vietnamese + Smart Bilingual English-Vietnamese composition.
-    - Fix --convert-clipboard stdin/heredoc redirection bug (SC2259) by passing
-      captured clipboard files cleanly via argv and preserving the original
-      clipboard untouched if UTF-8 decoding or conversion fails.
-    - Remove the in-app network update checker and pkexec installer from
-      vielotus-settings (updates remain managed by APT) and make user login
-      autostart strictly opt-in (default false, never auto-created on GUI open).
-    - Split native C++20 C-ABI extensions into vielotus_native.h while keeping
-      additive symbol parity on libVieLotusCAPI.so.0 (+8 symbols, shlibs
-      >= 2.0.12), fix postinst stale ibus-engine-vielotus process matching via
-      /proc/[0-9]*/exe, and normalize Branding/UI strings across Linux helpers.
-    - Debian packaging fixes: add Expat stanza in debian/copyright for
-      lexicon/*, generate_lexicon_hashes.py, audit_telex_lexicon.py, and the
-      reference .inc snapshot; switch debian/rules to dh_auto_configure
-      --buildsystem=cmake+ninja so dpkg-buildflags (including _FORTIFY_SOURCE
-      and DEB_BUILD_OPTIONS=noopt) propagate cleanly; add binutils to the
-      plugin-symbols autopkgtest Depends; fix AppStream metainfo validation and
-      desktop categories; drop redundant Priority and Rules-Requires-Root fields
-      for Standards-Version 4.7.4.
-    - Licensing & trademark policy: update project-owned code since 2.0.8-1 from
-      Expat to dual-licensed GPL-3.0-only OR LicenseRef-VieLotus-Commercial
-      (Debian distributes under GPL-3.0-only; listed lexicons and scripts retain
-      Expat), and clarify TRADEMARKS.md with trademark-only scope (consistent
-      with GPL-3.0 Section 7(e)) plus an optional distribution packaging
-      exception covering routine packaging, compatibility, and security patches
-      with upstream origin attribution.
-  * Native C++20 regression suite (2026-12-07): 100.00% (9,091/9,091) primary,
+  * New upstream release 2.0.13 (Debian/Linux updates since 2.0.8-1):
+    - C++20 core & C-ABI: VNI alphanumeric/numpad parity, Smart Bilingual
+      digit-boundary and "been"/"bên" arbitration, split vielotus_native.h
+      with additive libVieLotusCAPI.so.0 exports (+8 symbols), and omit
+      12_global_latin_autocorrect.txt (-DVIELOTUS_ENABLE_GLOBAL_LATIN=OFF).
+    - IBus & Fcitx5 engines: unify on Zero-Underline Direct-Commit defaulting
+      to "forward" (forwardKey); keep "auto" on Tier-1 deleteSurroundingText +
+      forwardKey without opening /dev/uinput; open /dev/uinput strictly on
+      explicit "uinput" selection and destroy/close on reload/context teardown;
+      move example udev/modules-load files to libvielotus0 examples; fix
+      Fcitx5 per-context config sync and hide clipboard actions when
+      vielotus-settings is absent.
+    - vielotus-settings: VI/EN localization, opt-in autostart (default false),
+      drop in-app updater/pkexec, fix --convert-clipboard error preservation,
+      and keep Fcitx5 config/DefaultIM and GNOME current/mru-sources
+      unchanged on --activate unless --set-default is passed.
+    - Packaging: dh_auto_configure --buildsystem=cmake+ninja, binutils in
+      plugin-symbols autopkgtest, Standards-Version 4.7.4, Expat stanza for
+      lexicons/scripts in debian/copyright, dual-license GPL-3.0-only OR
+      LicenseRef-VieLotus-Commercial with unrestricted GPL-3.0-only wording,
+      include docs/THIRD_PARTY_NOTICES.md in tarball, and clarify
+      TRADEMARKS.md distro exception.
+  * Native C++20 suite (2026-12-08): 100.00% (9,091/9,091) primary,
     100.00% (369/369) ambiguous_both_sides, 100.00% (179/179)
     whitelist_safe=never.
 
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Mon, 07 Dec 2026 23:33:00 +0700
-
-vielotus (2.0.11-1) unstable; urgency=medium
-
-  * New upstream release 2.0.11:
-    - Desktop VI-EN UI localization (Auto / Vietnamese / English) across macOS,
-      Windows TSF Control Panel, and Linux Settings, plus Auto launch-at-login
-      settings, cleaner About tabs, tightened memory lifecycle, macOS Settings
-      focus & slim menu, and Linux single-instance guard.
-    - Smart Bilingual precision: prioritize digit-boundary English hardware
-      tokens (arm64, x64, utf8) and grammatical perfect-tense arbitration for
-      "been" vs Vietnamese "bên".
-    - Windows Store & Smart App Control compatibility: register MSIX
-      VieLotusTIP.dll / VieLotusTIP32.dll in-place inside WindowsApps so
-      CodeIntegrity.cat trust is preserved (fixes 0xc0e90002), and sync
-      Control Panel UI live with Windows TSF Telex/VNI profile.
-
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Thu, 26 Nov 2026 15:50:00 +0700
-
-vielotus (2.0.10-1) unstable; urgency=medium
-
-  * New upstream release 2.0.10:
-    - VNI alphanumeric, mixed-case, and digit-bridge parity across Swift 6 and
-      C++20 (leading digits, phonotactics, 1-step Tone-Replace Rollback,
-      literal desktop Numpad 0-9, and mixed-case compounds such as
-      TPĐạt123TPĐạt123ĐạtTP123 while preserving English CamelCase+digits,
-      hardware acronyms, passwords, and P0.6 repeated-digit escapes).
-    - Windows TSF reliability: fix cross-process Telex/VNI Taskbar switching,
-      restore [V]/[E] LangBar badge, prevent duplicate MSIX/Store entries,
-      hot-reload macros.json, and drop Ctrl+Shift+S hijack.
-    - macOS & Linux polish: clean ESC passthrough in macOS overlays, IBus/Fcitx5
-      preedit/numpad/modifier fixes, and headless Debian DEP-8 autopkgtest gate.
-
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Wed, 25 Nov 2026 17:10:00 +0700
-
-vielotus (2.0.9-1) unstable; urgency=medium
-
-  * New upstream release 2.0.9:
-    - macOS installer (`VieLotusIM.pkg`): fix `preinstall` using exact
-      `pkill -9 -x VieLotusIM` and `postinstall` detached `open -g` so
-      CLI, MDM, and Homebrew Cask (`installer -pkg VieLotusIM.pkg -target /`)
-      installations never terminate the parent `installer` process.
-    - Add CI packaging verification guard for `VieLotusIM.pkg` scripts.
-
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Mon, 23 Nov 2026 05:50:00 +0700
+ -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Tue, 08 Dec 2026 12:17:49 +0700
 
 vielotus (2.0.8-1) unstable; urgency=medium
 

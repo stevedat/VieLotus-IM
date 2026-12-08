@@ -60,7 +60,7 @@ Patches, unit tests, and packaging contributions submitted to peer open-source p
 | **[fcitx5-lotus](https://github.com/LotusInputMethod/fcitx5-lotus)** · Nguyễn Hoàng Kỳ ([@nhktmdzhg](https://github.com/nhktmdzhg)) | [![#697](https://img.shields.io/github/pulls/detail/state/LotusInputMethod/fcitx5-lotus/697?label=%23697)](https://github.com/LotusInputMethod/fcitx5-lotus/pull/697) [![#698](https://img.shields.io/github/pulls/detail/state/LotusInputMethod/fcitx5-lotus/698?label=%23698)](https://github.com/LotusInputMethod/fcitx5-lotus/pull/698) | Restore non-Vietnamese words before digits in Macro mode (`test123`, keeping `k8s`); preserve `a`/`e` elongation after `ư`/`ơ` (`uwfaaa` → `ừaaa`, keeping `owe`/`twee`). |
 | **[XKey](https://github.com/xmannv/xkey)** · [@xmannv](https://github.com/xmannv) | [![#338](https://img.shields.io/github/pulls/detail/state/xmannv/xkey/338?label=%23338)](https://github.com/xmannv/xkey/pull/338) | Keep completed horn/breve syllables intact on trailing `w` and Backspace (`dduowcjw` → `đượcw`, `⌫` → `được`). |
 | **[Vikey](https://github.com/tonyminibot/Vikey)** · [@tonyminibot](https://github.com/tonyminibot) | [![#126](https://img.shields.io/github/pulls/detail/state/tonyminibot/Vikey/126?label=%23126)](https://github.com/tonyminibot/Vikey/pull/126) | Preserve completed horn/breve syllables on trailing `w` and retain both `w` keys on English restore (`awkward`). |
-| **OS packaging, reports & open spec** | [Ubuntu LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) · [`typing-modes.yml`](Resources/typing-modes.yml) | `.debdiff` registering `im:vi` in Ubuntu `language-selector`; MIT macOS `Bundle ID` compatibility rules and technical reports ([`phuongtai/ViKey#1`](https://github.com/phuongtai/ViKey/issues/1), [`tr-nam/rustype#1`](https://github.com/tr-nam/rustype/issues/1)). |
+| **OS packaging, reports & open spec** | [Ubuntu LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) · [`typing-modes.yml`](Resources/typing-modes.yml) | `.debdiff` registering `im:vi` in Ubuntu `language-selector`; macOS `Bundle ID` compatibility rules and technical reports ([`phuongtai/ViKey#1`](https://github.com/phuongtai/ViKey/issues/1), [`tr-nam/rustype#1`](https://github.com/tr-nam/rustype/issues/1)). |
 
 ## Privacy
 
@@ -70,8 +70,8 @@ Typing is processed locally by the input engine. The macOS updater contacts GitH
 
 Project-owned source in this repository is **dual-licensed** under:
 
-- **[GNU General Public License v3.0 (`GPL-3.0-only`)](LICENSE)** for personal use, open-source projects, and OSI/DFSG-compliant Linux distributions; **or**
-- **[VieLotus Commercial / Custom Platform License](LICENSE-COMMERCIAL.md)** (`LicenseRef-VieLotus-Commercial`) for proprietary applications, App Store/closed SDK integrations, OEMs, or OS-vendor agreements (including custom attribution/collaboration tracks for OS platforms).
+- **[GNU General Public License v3.0 (`GPL-3.0-only`)](LICENSE)** — anyone may use, modify, and redistribute the software for any purpose under the terms of `GPL-3.0-only`; **or**
+- **[VieLotus Commercial / Custom Platform License](LICENSE-COMMERCIAL.md)** (`LicenseRef-VieLotus-Commercial`) — an optional alternative for those who prefer not to accept `GPL-3.0-only` obligations (for example, proprietary redistribution without releasing corresponding source, store terms incompatible with GPLv3, OEMs, or OS-vendor agreements).
 
 Third-party materials retain their original notices and licenses listed in [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md) and the Debian copyright file. Official brand names and logos are governed by [`TRADEMARKS.md`](TRADEMARKS.md); external Pull Requests require acceptance of [`CLA.md`](CLA.md) (see [`CONTRIBUTING.md`](CONTRIBUTING.md)). The separately distributed iOS and Android applications are outside this repository and are not covered by `GPL-3.0-only`.
 

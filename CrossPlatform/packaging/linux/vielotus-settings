@@ -55,7 +55,7 @@ RELAXED_CODA="false"
 MACRO_ENABLED="false"
 DEVELOPER_MODE="false"
 PREEDIT_UNDERLINE="false"
-DIRECT_BS_BACKEND="auto"
+DIRECT_BS_BACKEND="forward"
 DIRECT_BS_DELAY_US="22000"
 AUTOSTART="false"
 UI_LANGUAGE="auto"
@@ -149,7 +149,7 @@ load_config() {
                     auto|AUTO|Auto) DIRECT_BS_BACKEND="auto" ;;
                     uinput|UINPUT|Uinput) DIRECT_BS_BACKEND="uinput" ;;
                     forward|FORWARD|Forward) DIRECT_BS_BACKEND="forward" ;;
-                    *) DIRECT_BS_BACKEND="auto" ;;
+                    *) DIRECT_BS_BACKEND="forward" ;;
                 esac
                 ;;
             DIRECT_BS_DELAY_US|NIDO_BS_DELAY_US)
@@ -266,7 +266,7 @@ ordered_keys = [
     ("MACRO_ENABLED", sys.argv[8]),
     ("DEVELOPER_MODE", sys.argv[9]),
     ("PREEDIT_UNDERLINE", "false"),
-    ("DIRECT_BS_BACKEND", sys.argv[16] if len(sys.argv) > 16 else "auto"),
+    ("DIRECT_BS_BACKEND", sys.argv[16] if len(sys.argv) > 16 else "forward"),
     ("DIRECT_BS_DELAY_US", sys.argv[17] if len(sys.argv) > 17 else "22000"),
     ("AUTOSTART", sys.argv[11]),
     ("UI_LANGUAGE", sys.argv[12]),
@@ -414,11 +414,11 @@ write_fcitx5_addon_config() {
     [ "${MACRO_ENABLED}" = "false" ] && FCITX_MC="False"
     FCITX_DM="False"
     [ "${DEVELOPER_MODE}" = "true" ] && FCITX_DM="True"
-    FCITX_BS_BACKEND="Auto"
+    FCITX_BS_BACKEND="Forward"
     case "${DIRECT_BS_BACKEND}" in
         uinput) FCITX_BS_BACKEND="Uinput" ;;
-        forward) FCITX_BS_BACKEND="Forward" ;;
-        *) FCITX_BS_BACKEND="Auto" ;;
+        auto) FCITX_BS_BACKEND="Auto" ;;
+        *) FCITX_BS_BACKEND="Forward" ;;
     esac
 
     cat <<FCITX_CONF_EOF > "${FCITX_PROFILE_DIR}/conf/vielotus.conf"
@@ -438,7 +438,7 @@ RelaxedCoda=${FCITX_RC}
 MacroEnabled=${FCITX_MC}
 # Chế độ Nhà phát triển (tạm ngắt dấu trong khối code)
 DeveloperMode=${FCITX_DM}
-# Phương thức xóa lùi Direct-Commit (Auto | Uinput | Forward)
+# Phương thức xóa lùi Direct-Commit (Forward | Auto | Uinput)
 DirectBsBackend=${FCITX_BS_BACKEND}
 # Độ trễ đồng bộ BackSpace (µs, 0-100000)
 DirectBsDelayUs=${DIRECT_BS_DELAY_US}
@@ -590,7 +590,11 @@ PYEOF
 }
 
 configure_fcitx5_behavior() {
-    BEHAVIOR_MODE="${1:-activate}"
+    BEHAVIOR_MODE="${1:-}"
+    # Plain --activate (non-default) must never create or mutate ~/.config/fcitx5/config.
+    if [ "${BEHAVIOR_MODE}" != "global" ] && [ "${BEHAVIOR_MODE}" != "per-app" ]; then
+        return 0
+    fi
     if ! should_manage_fcitx5_profile || ! command -v python3 >/dev/null 2>&1; then
         return 0
     fi
@@ -613,10 +617,7 @@ elif mode == "per-app":
     updates = [("ActiveByDefault", "False"), ("ShareInputState", "No")]
     overwrite = True
 else:
-    # Plain --activate: share input state globally across apps only when the user
-    # has not already explicitly configured ShareInputState in [Behavior].
-    updates = [("ShareInputState", "All")]
-    overwrite = False
+    sys.exit(0)
 
 def merge_behavior_ini(src, kv_list, allow_overwrite):
     changed = False
@@ -964,14 +965,16 @@ repair_and_sync_gnome_sources() {
     TARGET_ENGINE_ID="${1:-vielotus}"
     REPAIR_ONLY="${2:-0}"
     FORCE_REBIND="${3:-0}"
+    SET_DEFAULT="${4:-0}"
     if ! command -v gsettings >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
         return 0
     fi
-    python3 - "${TARGET_ENGINE_ID}" "${REPAIR_ONLY}" "${FORCE_REBIND}" <<'PYEOF' 2>/dev/null || true
+    python3 - "${TARGET_ENGINE_ID}" "${REPAIR_ONLY}" "${FORCE_REBIND}" "${SET_DEFAULT}" <<'PYEOF' 2>/dev/null || true
 import ast, glob, os, subprocess, sys, time
 engine_id = sys.argv[1]
 repair_only = sys.argv[2] == "1"
 force_rebind = sys.argv[3] == "1"
+set_default = len(sys.argv) > 4 and sys.argv[4] == "1"
 
 # Ensure user IBus component cache has the latest '🇻🇳 tex' / '🇻🇳 vni' symbols
 ibus_cache_dir = os.path.expanduser("~/.cache/ibus/bus")
@@ -989,15 +992,23 @@ if os.path.isdir(ibus_cache_dir):
 if cache_refreshed:
     subprocess.call(["ibus", "write-cache"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-def get_sources_list(key):
+def get_raw(key):
     try:
-        raw = subprocess.check_output(
+        return subprocess.check_output(
             ["gsettings", "get", "org.gnome.desktop.input-sources", key],
             stderr=subprocess.DEVNULL
         ).decode().strip()
-        if raw.startswith("@a(ss) "):
-            raw = raw[len("@a(ss) "):]
-        return list(ast.literal_eval(raw)) if raw else []
+    except Exception:
+        return None
+
+def parse_sources_raw(raw):
+    if not raw:
+        return []
+    s = raw
+    if s.startswith("@a(ss) "):
+        s = s[len("@a(ss) "):]
+    try:
+        return list(ast.literal_eval(s)) if s else []
     except Exception:
         return []
 
@@ -1011,54 +1022,73 @@ def set_gsettings(key, val):
         stderr=subprocess.DEVNULL,
     )
 
-sources = get_sources_list("sources")
+sources = parse_sources_raw(get_raw("sources"))
+orig_mru_raw = get_raw("mru-sources")
+mru = parse_sources_raw(orig_mru_raw)
+orig_current_raw = get_raw("current")
+
+target_tuple = ("ibus", engine_id)
 vl_indices = [i for i, s in enumerate(sources) if s[0] == "ibus" and s[1] in ("vielotus", "vielotus-vni")]
+new_sources = list(sources)
+
 if not vl_indices:
     if repair_only:
         sys.exit(0)
     desk_env = (os.environ.get("XDG_CURRENT_DESKTOP", "") + " " + os.environ.get("DESKTOP_SESSION", "")).lower()
     if not sources and "gnome" not in desk_env and "ubuntu" not in desk_env:
         sys.exit(0)
-    new_sources = list(sources) if sources else [("xkb", "us")]
-    new_sources.append(("ibus", engine_id))
-    vl_indices = [len(new_sources) - 1]
+    if not new_sources:
+        new_sources = [("xkb", "us")]
+    new_sources.append(target_tuple)
 else:
-    new_sources = list(sources)
-    if len(vl_indices) >= 2:
-        # Auto-repair duplicate ('ibus', 'vielotus-vni') / ('ibus', 'vielotus') entries so
-        # entry #1 is always VieLotus - Telex ('vielotus') and entry #2 is VieLotus - VNI ('vielotus-vni')
-        repaired = []
-        vl_seen = 0
-        for s in sources:
-            if s[0] == "ibus" and s[1] in ("vielotus", "vielotus-vni"):
-                if vl_seen == 0:
-                    repaired.append(("ibus", "vielotus"))
-                    vl_seen += 1
-                elif vl_seen == 1:
-                    repaired.append(("ibus", "vielotus-vni"))
-                    vl_seen += 1
-            else:
-                repaired.append(s)
-        new_sources = repaired
-    elif not repair_only and len(vl_indices) == 1:
-        idx = vl_indices[0]
-        new_sources[idx] = ("ibus", engine_id)
+    # Deduplicate identical VieLotus entries while preserving order and keeping both Telex and VNI if present
+    deduped = []
+    seen_vl = set()
+    for s in new_sources:
+        if s[0] == "ibus" and s[1] in ("vielotus", "vielotus-vni"):
+            if s[1] in seen_vl:
+                continue
+            seen_vl.add(s[1])
+        deduped.append(s)
+    new_sources = deduped
+    if not repair_only and target_tuple not in new_sources:
+        new_sources.append(target_tuple)
+
+def restore_active_state():
+    if mru:
+        set_gsettings("mru-sources", fmt_sources(mru))
+    if orig_current_raw and orig_current_raw.startswith("uint32 "):
+        set_gsettings("current", orig_current_raw)
+
+need_rebind_toggle = bool(vl_indices and (force_rebind or cache_refreshed))
 
 if repair_only:
-    if new_sources != sources:
-        set_gsettings("sources", fmt_sources(new_sources))
-    elif (cache_refreshed or force_rebind) and vl_indices:
+    if need_rebind_toggle:
         without_vl = [s for s in new_sources if not (s[0] == "ibus" and s[1] in ("vielotus", "vielotus-vni"))]
         if not without_vl:
             without_vl = [("xkb", "us")]
         set_gsettings("sources", fmt_sources(without_vl))
         time.sleep(0.15)
         set_gsettings("sources", fmt_sources(new_sources))
+        restore_active_state()
+    elif new_sources != sources:
+        set_gsettings("sources", fmt_sources(new_sources))
     sys.exit(0)
 
-# Update mru-sources so ('ibus', engine_id) is the top-priority active input source
-mru = get_sources_list("mru-sources")
-target_tuple = ("ibus", engine_id)
+if not set_default:
+    if need_rebind_toggle:
+        without_vl = [s for s in new_sources if not (s[0] == "ibus" and s[1] in ("vielotus", "vielotus-vni"))]
+        if not without_vl:
+            without_vl = [("xkb", "us")]
+        set_gsettings("sources", fmt_sources(without_vl))
+        time.sleep(0.15)
+        set_gsettings("sources", fmt_sources(new_sources))
+        restore_active_state()
+    elif new_sources != sources:
+        set_gsettings("sources", fmt_sources(new_sources))
+    sys.exit(0)
+
+# --set-default: promote ('ibus', engine_id) to active/top MRU
 base_for_mru = mru if mru else new_sources
 new_mru = [target_tuple]
 for s in base_for_mru:
@@ -1068,34 +1098,19 @@ for s in new_sources:
     if s not in new_mru:
         new_mru.append(s)
 
-if force_rebind and vl_indices:
-    # Force GNOME Shell & gnome-control-center to drop stale raw IDs ('vielotus') and
-    # re-resolve IBusEngineDesc ('VieLotus - Telex' / 'tex') from reloaded ibus-daemon
+if need_rebind_toggle:
     without_vl = [s for s in new_sources if not (s[0] == "ibus" and s[1] in ("vielotus", "vielotus-vni"))]
     if not without_vl:
         without_vl = [("xkb", "us")]
     set_gsettings("sources", fmt_sources(without_vl))
     time.sleep(0.15)
     set_gsettings("sources", fmt_sources(new_sources))
-    set_gsettings("mru-sources", fmt_sources(new_mru))
-    if target_tuple in new_sources:
-        set_gsettings("current", f"uint32 {new_sources.index(target_tuple)}")
-    sys.exit(0)
+elif new_sources != sources:
+    set_gsettings("sources", fmt_sources(new_sources))
 
 set_gsettings("mru-sources", fmt_sources(new_mru))
-
 if target_tuple in new_sources:
-    target_idx = new_sources.index(target_tuple)
-    set_gsettings("current", f"uint32 {target_idx}")
-
-if new_sources != sources:
-    set_gsettings("sources", fmt_sources(new_sources))
-elif len(vl_indices) >= 2 and (not mru or mru[0] != target_tuple):
-    # Trigger GNOME Shell _inputSourcesChanged to activate new_mru[0] while keeping both Telex & VNI
-    temp_sources = [s for s in new_sources if not (s[0] == "ibus" and s[1] in ("vielotus", "vielotus-vni") and s != target_tuple)]
-    set_gsettings("sources", fmt_sources(temp_sources))
-    set_gsettings("mru-sources", fmt_sources(new_mru))
-    set_gsettings("sources", fmt_sources(new_sources))
+    set_gsettings("current", f"uint32 {new_sources.index(target_tuple)}")
 PYEOF
 }
 
@@ -1139,8 +1154,6 @@ save_and_apply() {
     configure_fcitx5_profile "${FCITX_IM_ID}" "1" "${SET_DEFAULT_ARG}" || true
     if [ "${SET_DEFAULT_ARG}" = "1" ]; then
         configure_fcitx5_behavior "global" || true
-    else
-        configure_fcitx5_behavior "activate" || true
     fi
     ensure_fcitx5_session_ready "${FCITX_IM_ID}" "1" "${SET_DEFAULT_ARG}" || true
 
@@ -1156,7 +1169,7 @@ save_and_apply() {
     fi
 
     # 3. Register / sync GNOME Input Sources when explicitly requested
-    repair_and_sync_gnome_sources "${ENGINE_ID}" "0" "${REBIND_FLAG}"
+    repair_and_sync_gnome_sources "${ENGINE_ID}" "0" "${REBIND_FLAG}" "${SET_DEFAULT_ARG}"
 
     # 4. Switch active IBus engine only if explicitly requested and ibus-daemon is running
     if [ "${SWITCH_NOW_ARG}" = "1" ] && command -v ibus >/dev/null 2>&1; then
@@ -1580,8 +1593,27 @@ for _cand_doc, _cand_ex in (
         udev_example_doc = _cand_doc if os.path.isfile(_cand_doc) else _cand_ex
         break
 print("• Kiến trúc giao tiếp      : ✓ Zero-Underline Direct-Commit (IBus + Fcitx5 thống nhất)")
-if os.path.exists("/dev/uinput") and os.access("/dev/uinput", os.W_OK):
-    print("• Bàn phím ảo /dev/uinput  : ✓ Sẵn sàng (quyền ghi trực tiếp Tier-2)")
+cur_bs_backend = "forward"
+if os.path.isfile(cfg_path):
+    _bs_vals = {}
+    try:
+        with open(cfg_path, "r", encoding="utf-8", errors="ignore") as _bf:
+            for _bln in _bf:
+                if "=" in _bln and not _bln.lstrip().startswith("#"):
+                    _bk, _bv = _bln.strip().split("=", 1)
+                    _bs_vals[_bk.strip()] = _bv.strip().strip('"').strip("'").lower()
+    except Exception:
+        pass
+    _raw_be = _bs_vals.get("DIRECT_BS_BACKEND") or _bs_vals.get("NIDO_BS_BACKEND") or "forward"
+    if _raw_be in ("forward", "auto", "uinput"):
+        cur_bs_backend = _raw_be
+uinput_writable = os.path.exists("/dev/uinput") and os.access("/dev/uinput", os.W_OK)
+if cur_bs_backend != "uinput":
+    acc_note = "đã có quyền ghi, đang tắt do chế độ opt-in" if uinput_writable else "chỉ mở khi chọn uinput"
+    doc_hint = f"; xem {udev_example_doc} để bật" if udev_example_doc else ""
+    print(f"• Bàn phím ảo /dev/uinput  : ℹ Chế độ opt-in — không mở ở backend '{cur_bs_backend}' ({acc_note}{doc_hint})")
+elif uinput_writable:
+    print("• Bàn phím ảo /dev/uinput  : ✓ Đang bật theo lựa chọn (backend=uinput, sẵn sàng ghi)")
 elif udev_rule_ok:
     if not os.path.isdir("/run/systemd/seats"):
         in_input_grp = False
@@ -1593,16 +1625,17 @@ elif udev_rule_ok:
             pass
         if not in_input_grp and os.geteuid() != 0:
             warnings += 1
-            print("• Bàn phím ảo /dev/uinput  : ⚠ Distro không có systemd-logind và user chưa thuộc nhóm 'input' (sudo usermod -aG input \"$USER\")")
+            print("• Bàn phím ảo /dev/uinput  : ⚠ backend=uinput nhưng user chưa thuộc nhóm 'input' (tạm lùi về ForwardKey)")
         else:
             print("• Bàn phím ảo /dev/uinput  : ℹ Có rule udev (70-vielotus-uinput.rules); dùng ForwardKey nếu chưa nạp module uinput")
     else:
         print("• Bàn phím ảo /dev/uinput  : ℹ Có rule udev (70-vielotus-uinput.rules); dùng ForwardKey nếu trong container/chưa nạp uinput")
 elif udev_example_doc:
-    print(f"• Bàn phím ảo /dev/uinput  : ℹ Chế độ opt-in (dùng Tier-1 + ForwardKey; xem {udev_example_doc} nếu muốn bật)")
+    warnings += 1
+    print(f"• Bàn phím ảo /dev/uinput  : ⚠ backend=uinput nhưng chưa có quyền ghi (xem {udev_example_doc}; đang dùng ForwardKey)")
 else:
     warnings += 1
-    print("• Bàn phím ảo /dev/uinput  : ⚠ Chưa thấy rule 70-vielotus-uinput.rules (đang dùng Tier-1 + ForwardKey fallback)")
+    print("• Bàn phím ảo /dev/uinput  : ⚠ backend=uinput nhưng chưa thấy rule 70-vielotus-uinput.rules (đang dùng ForwardKey fallback)")
 
 # im-config (~/.xinputrc) & Fcitx5 IM module & competing Vietnamese IME checks
 xinputrc_path = os.path.expanduser("~/.xinputrc")
@@ -2059,7 +2092,7 @@ def reload_cfg_from_disk():
         "MACRO_ENABLED": "false",
         "DEVELOPER_MODE": "false",
         "PREEDIT_UNDERLINE": "false",
-        "DIRECT_BS_BACKEND": "auto",
+        "DIRECT_BS_BACKEND": "forward",
         "DIRECT_BS_DELAY_US": "22000",
         "AUTOSTART": "false",
         "UI_LANGUAGE": "auto",
@@ -2099,8 +2132,8 @@ def reload_cfg_from_disk():
         else:
             cfg[bool_key] = "true" if raw_b in ("true", "1", "yes", "on") else "false"
     cfg["PREEDIT_UNDERLINE"] = "false"
-    raw_bs_be = (cfg.get("DIRECT_BS_BACKEND") or cfg.get("NIDO_BS_BACKEND") or "auto").strip().lower()
-    cfg["DIRECT_BS_BACKEND"] = raw_bs_be if raw_bs_be in ("auto", "uinput", "forward") else "auto"
+    raw_bs_be = (cfg.get("DIRECT_BS_BACKEND") or cfg.get("NIDO_BS_BACKEND") or "forward").strip().lower()
+    cfg["DIRECT_BS_BACKEND"] = raw_bs_be if raw_bs_be in ("auto", "uinput", "forward") else "forward"
     raw_bs_us = (cfg.get("DIRECT_BS_DELAY_US") or cfg.get("NIDO_BS_DELAY_US") or "22000").strip()
     try:
         parsed_us = max(0, min(100000, int(raw_bs_us)))
@@ -2156,7 +2189,7 @@ UI_TR = {
         "Attach IME config & system status (anonymous, no typed text)": "Adjuntar configuración y estado del sistema (anónimo, sin texto escrito)",
         "Authorization declined or .deb installation failed.": "Autorización denegada o falló la instalación del .deb.",
         "Auto (System)": "Auto (Sistema)",
-        "Auto (Tier-1 + /dev/uinput)": "Auto (Tier-1 + /dev/uinput)",
+        "Auto (Tier-1 + ForwardKey)": "Auto (Tier-1 + ForwardKey)",
         "Auto-Accent": "Auto-Acentuación",
         "Auto-Fix & Enable": "Auto-Fix y Activar",
         "Auto-enable at login (Auto)": "Activación automática al iniciar sesión",
@@ -2340,7 +2373,7 @@ UI_TR = {
         "Word / Bilingual Bug": "Error bilingüe / palabra",
         "You are up to date (v{ver})": "Estás al día (v{ver})",
         "Zero-Underline ({backend} • {delay} µs)": "Zero-Underline ({backend} • {delay} µs)",
-        "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)": "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)",
+        "Zero-Underline Direct-Commit (ForwardKey)": "Zero-Underline Direct-Commit (ForwardKey)",
         "e.g. Chrome, Firefox, Ghostty, VS Code...": "ej. Chrome, Firefox, Ghostty, VS Code...",
         "e.g. just, cos...": "ej. just, cos...",
         "e.g. just...": "ej. just...",
@@ -2385,7 +2418,7 @@ UI_TR = {
         "Attach IME config & system status (anonymous, no typed text)": "Anexar configuração e status do sistema (anônimo, sem texto digitado)",
         "Authorization declined or .deb installation failed.": "Autorização recusada ou falha ao instalar .deb.",
         "Auto (System)": "Auto (Sistema)",
-        "Auto (Tier-1 + /dev/uinput)": "Auto (Tier-1 + /dev/uinput)",
+        "Auto (Tier-1 + ForwardKey)": "Auto (Tier-1 + ForwardKey)",
         "Auto-Accent": "Auto-Acento",
         "Auto-Fix & Enable": "Auto-Fix e Ativar",
         "Auto-enable at login (Auto)": "Ativação automática ao entrar",
@@ -2569,7 +2602,7 @@ UI_TR = {
         "Word / Bilingual Bug": "Erro bilíngue / palavra",
         "You are up to date (v{ver})": "Você está atualizado (v{ver})",
         "Zero-Underline ({backend} • {delay} µs)": "Zero-Underline ({backend} • {delay} µs)",
-        "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)": "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)",
+        "Zero-Underline Direct-Commit (ForwardKey)": "Zero-Underline Direct-Commit (ForwardKey)",
         "e.g. Chrome, Firefox, Ghostty, VS Code...": "ex. Chrome, Firefox, Ghostty, VS Code...",
         "e.g. just, cos...": "ex. just, cos...",
         "e.g. just...": "ex. just...",
@@ -2614,7 +2647,7 @@ UI_TR = {
         "Attach IME config & system status (anonymous, no typed text)": "Joindre la config et l'état du système (anonyme, sans texte saisi)",
         "Authorization declined or .deb installation failed.": "Autorisation refusée ou échec de l'installation .deb.",
         "Auto (System)": "Auto (Système)",
-        "Auto (Tier-1 + /dev/uinput)": "Auto (Tier-1 + /dev/uinput)",
+        "Auto (Tier-1 + ForwardKey)": "Auto (Tier-1 + ForwardKey)",
         "Auto-Accent": "Auto-Accent",
         "Auto-Fix & Enable": "Auto-Fix & Activer",
         "Auto-enable at login (Auto)": "Activation auto à la connexion",
@@ -2798,7 +2831,7 @@ UI_TR = {
         "Word / Bilingual Bug": "Bug mot / bilingue",
         "You are up to date (v{ver})": "Vous êtes à jour (v{ver})",
         "Zero-Underline ({backend} • {delay} µs)": "Sans soulignement ({backend} • {delay} µs)",
-        "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)": "Direct-Commit sans soulignement (Tier-1 + /dev/uinput)",
+        "Zero-Underline Direct-Commit (ForwardKey)": "Direct-Commit sans soulignement (ForwardKey)",
         "e.g. Chrome, Firefox, Ghostty, VS Code...": "ex. Chrome, Firefox, Ghostty, VS Code...",
         "e.g. just, cos...": "ex. just, cos...",
         "e.g. just...": "ex. just...",
@@ -2843,7 +2876,7 @@ UI_TR = {
         "Attach IME config & system status (anonymous, no typed text)": "IME-Konfiguration & Systemstatus anhängen (anonym, kein getippter Text)",
         "Authorization declined or .deb installation failed.": "Autorisierung abgelehnt oder .deb-Installation fehlgeschlagen.",
         "Auto (System)": "Auto (System)",
-        "Auto (Tier-1 + /dev/uinput)": "Auto (Tier-1 + /dev/uinput)",
+        "Auto (Tier-1 + ForwardKey)": "Auto (Tier-1 + ForwardKey)",
         "Auto-Accent": "Auto-Akzent",
         "Auto-Fix & Enable": "Auto-Fix & Aktivieren",
         "Auto-enable at login (Auto)": "Automatisch bei Anmeldung aktiv",
@@ -3027,7 +3060,7 @@ UI_TR = {
         "Word / Bilingual Bug": "Wort-/Sprachfehler",
         "You are up to date (v{ver})": "Du bist aktuell (v{ver})",
         "Zero-Underline ({backend} • {delay} µs)": "Ohne Unterstreichung ({backend} • {delay} µs)",
-        "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)": "Direct-Commit ohne Unterstreichung (Tier-1 + /dev/uinput)",
+        "Zero-Underline Direct-Commit (ForwardKey)": "Direct-Commit ohne Unterstreichung (ForwardKey)",
         "e.g. Chrome, Firefox, Ghostty, VS Code...": "z. B. Chrome, Firefox, Ghostty, VS Code...",
         "e.g. just, cos...": "z. B. just, cos...",
         "e.g. just...": "z. B. just...",
@@ -3072,7 +3105,7 @@ UI_TR = {
         "Attach IME config & system status (anonymous, no typed text)": "Lampirkan konfigurasi IME & status sistem (anonim, tanpa teks ketikan)",
         "Authorization declined or .deb installation failed.": "Otorisasi ditolak atau pemasangan .deb gagal.",
         "Auto (System)": "Otomatis (Sistem)",
-        "Auto (Tier-1 + /dev/uinput)": "Otomatis (Tier-1 + /dev/uinput)",
+        "Auto (Tier-1 + ForwardKey)": "Otomatis (Tier-1 + ForwardKey)",
         "Auto-Accent": "Aksen Otomatis",
         "Auto-Fix & Enable": "Auto-Fix & Aktifkan",
         "Auto-enable at login (Auto)": "Aktif otomatis saat login",
@@ -3256,7 +3289,7 @@ UI_TR = {
         "Word / Bilingual Bug": "Bug Kata / Dwibahasa",
         "You are up to date (v{ver})": "Versi Anda sudah terbaru (v{ver})",
         "Zero-Underline ({backend} • {delay} µs)": "Zero-Underline ({backend} • {delay} µs)",
-        "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)": "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)",
+        "Zero-Underline Direct-Commit (ForwardKey)": "Zero-Underline Direct-Commit (ForwardKey)",
         "e.g. Chrome, Firefox, Ghostty, VS Code...": "mis. Chrome, Firefox, Ghostty, VS Code...",
         "e.g. just, cos...": "mis. just, cos...",
         "e.g. just...": "mis. just...",
@@ -3301,7 +3334,7 @@ UI_TR = {
         "Attach IME config & system status (anonymous, no typed text)": "Allega configurazione e stato sistema (anonimo, nessun testo digitato)",
         "Authorization declined or .deb installation failed.": "Autorizzazione rifiutata o installazione .deb non riuscita.",
         "Auto (System)": "Auto (Sistema)",
-        "Auto (Tier-1 + /dev/uinput)": "Auto (Tier-1 + /dev/uinput)",
+        "Auto (Tier-1 + ForwardKey)": "Auto (Tier-1 + ForwardKey)",
         "Auto-Accent": "Auto-Accento",
         "Auto-Fix & Enable": "Auto-Fix & Abilita",
         "Auto-enable at login (Auto)": "Attivo all'accesso (Auto)",
@@ -3485,7 +3518,7 @@ UI_TR = {
         "Word / Bilingual Bug": "Bug parola / bilingue",
         "You are up to date (v{ver})": "Sei aggiornato (v{ver})",
         "Zero-Underline ({backend} • {delay} µs)": "Zero-Underline ({backend} • {delay} µs)",
-        "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)": "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)",
+        "Zero-Underline Direct-Commit (ForwardKey)": "Zero-Underline Direct-Commit (ForwardKey)",
         "e.g. Chrome, Firefox, Ghostty, VS Code...": "es. Chrome, Firefox, Ghostty, VS Code...",
         "e.g. just, cos...": "es. just, cos...",
         "e.g. just...": "es. just...",
@@ -3530,7 +3563,7 @@ UI_TR = {
         "Attach IME config & system status (anonymous, no typed text)": "附加输入法配置与系统状态（匿名，不含任何输入文本）",
         "Authorization declined or .deb installation failed.": "已取消授权或 .deb 安装失败。",
         "Auto (System)": "自动（跟随系统）",
-        "Auto (Tier-1 + /dev/uinput)": "自动 (Tier-1 + /dev/uinput)",
+        "Auto (Tier-1 + ForwardKey)": "自动 (Tier-1 + ForwardKey)",
         "Auto-Accent": "自动重音 (Auto-Accent)",
         "Auto-Fix & Enable": "Auto-Fix 并启用",
         "Auto-enable at login (Auto)": "登录时自动启用 (Auto)",
@@ -3714,7 +3747,7 @@ UI_TR = {
         "Word / Bilingual Bug": "选词 / 双语错误",
         "You are up to date (v{ver})": "已是最新版本 (v{ver})",
         "Zero-Underline ({backend} • {delay} µs)": "无下划线 ({backend} • {delay} µs)",
-        "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)": "无下划线 Direct-Commit (Tier-1 + /dev/uinput)",
+        "Zero-Underline Direct-Commit (ForwardKey)": "无下划线 Direct-Commit (ForwardKey)",
         "e.g. Chrome, Firefox, Ghostty, VS Code...": "如 Chrome, Firefox, Ghostty, VS Code...",
         "e.g. just, cos...": "如 just, cos...",
         "e.g. just...": "如 just...",
@@ -3759,7 +3792,7 @@ UI_TR = {
         "Attach IME config & system status (anonymous, no typed text)": "附加輸入法設定與系統狀態（匿名，不含任何輸入文字）",
         "Authorization declined or .deb installation failed.": "已取消授權或 .deb 安裝失敗。",
         "Auto (System)": "自動（跟隨系統）",
-        "Auto (Tier-1 + /dev/uinput)": "自動 (Tier-1 + /dev/uinput)",
+        "Auto (Tier-1 + ForwardKey)": "自動 (Tier-1 + ForwardKey)",
         "Auto-Accent": "自動重音 (Auto-Accent)",
         "Auto-Fix & Enable": "Auto-Fix 並啟用",
         "Auto-enable at login (Auto)": "登入時自動啟用 (Auto)",
@@ -3943,7 +3976,7 @@ UI_TR = {
         "Word / Bilingual Bug": "選詞 / 雙語錯誤",
         "You are up to date (v{ver})": "已是最新版本 (v{ver})",
         "Zero-Underline ({backend} • {delay} µs)": "無底線 ({backend} • {delay} µs)",
-        "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)": "無底線 Direct-Commit (Tier-1 + /dev/uinput)",
+        "Zero-Underline Direct-Commit (ForwardKey)": "無底線 Direct-Commit (ForwardKey)",
         "e.g. Chrome, Firefox, Ghostty, VS Code...": "例：Chrome, Firefox, Ghostty, VS Code...",
         "e.g. just, cos...": "例：just, cos...",
         "e.g. just...": "例：just...",
@@ -3988,7 +4021,7 @@ UI_TR = {
         "Attach IME config & system status (anonymous, no typed text)": "IME設定とシステム状態を添付（匿名・入力テキストは含みません）",
         "Authorization declined or .deb installation failed.": "認証が拒否されたか、.deb のインストールに失敗しました。",
         "Auto (System)": "自動（システム）",
-        "Auto (Tier-1 + /dev/uinput)": "自動（Tier-1 + /dev/uinput）",
+        "Auto (Tier-1 + ForwardKey)": "自動（Tier-1 + ForwardKey）",
         "Auto-Accent": "Auto-Accent",
         "Auto-Fix & Enable": "Auto-Fix ＆ 有効化",
         "Auto-enable at login (Auto)": "ログイン時に自動有効化（自動）",
@@ -4172,7 +4205,7 @@ UI_TR = {
         "Word / Bilingual Bug": "単語 / バイリンガルの不具合",
         "You are up to date (v{ver})": "最新です (v{ver})",
         "Zero-Underline ({backend} • {delay} µs)": "下線なし ({backend} • {delay} µs)",
-        "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)": "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)",
+        "Zero-Underline Direct-Commit (ForwardKey)": "Zero-Underline Direct-Commit (ForwardKey)",
         "e.g. Chrome, Firefox, Ghostty, VS Code...": "例: Chrome, Firefox, Ghostty, VS Code...",
         "e.g. just, cos...": "例: just, cos...",
         "e.g. just...": "例: just...",
@@ -4217,7 +4250,7 @@ UI_TR = {
         "Attach IME config & system status (anonymous, no typed text)": "입력기 설정 및 시스템 상태 첨부 (익명, 입력 내용 미포함)",
         "Authorization declined or .deb installation failed.": "권한 승인이 거부되었거나 .deb 설치에 실패했습니다.",
         "Auto (System)": "자동 (시스템)",
-        "Auto (Tier-1 + /dev/uinput)": "자동 (Tier-1 + /dev/uinput)",
+        "Auto (Tier-1 + ForwardKey)": "자동 (Tier-1 + ForwardKey)",
         "Auto-Accent": "Auto-Accent",
         "Auto-Fix & Enable": "Auto-Fix 및 활성화",
         "Auto-enable at login (Auto)": "로그인 시 자동 활성화 (자동)",
@@ -4401,7 +4434,7 @@ UI_TR = {
         "Word / Bilingual Bug": "단어 / 이중 언어 버그",
         "You are up to date (v{ver})": "최신 버전입니다 (v{ver})",
         "Zero-Underline ({backend} • {delay} µs)": "밑줄 없음 ({backend} • {delay} µs)",
-        "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)": "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)",
+        "Zero-Underline Direct-Commit (ForwardKey)": "Zero-Underline Direct-Commit (ForwardKey)",
         "e.g. Chrome, Firefox, Ghostty, VS Code...": "예: Chrome, Firefox, Ghostty, VS Code...",
         "e.g. just, cos...": "예: just, cos...",
         "e.g. just...": "예: just...",
@@ -4446,7 +4479,7 @@ UI_TR = {
         "Attach IME config & system status (anonymous, no typed text)": "แนบค่าตั้ง IME และสถานะระบบ (ไม่ระบุตัวตน ไม่มีข้อความที่พิมพ์)",
         "Authorization declined or .deb installation failed.": "ปฏิเสธการอนุญาตหรือติดตั้งแพ็กเกจ .deb ล้มเหลว",
         "Auto (System)": "อัตโนมัติ (ตามระบบ)",
-        "Auto (Tier-1 + /dev/uinput)": "อัตโนมัติ (Tier-1 + /dev/uinput)",
+        "Auto (Tier-1 + ForwardKey)": "อัตโนมัติ (Tier-1 + ForwardKey)",
         "Auto-Accent": "Auto-Accent",
         "Auto-Fix & Enable": "Auto-Fix & เปิดใช้",
         "Auto-enable at login (Auto)": "เปิดอัตโนมัติเมื่อเข้าสู่ระบบ (Auto)",
@@ -4630,7 +4663,7 @@ UI_TR = {
         "Word / Bilingual Bug": "บั๊กคำ / สองภาษา",
         "You are up to date (v{ver})": "เป็นเวอร์ชันล่าสุดแล้ว (v{ver})",
         "Zero-Underline ({backend} • {delay} µs)": "Zero-Underline ({backend} • {delay} µs)",
-        "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)": "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)",
+        "Zero-Underline Direct-Commit (ForwardKey)": "Zero-Underline Direct-Commit (ForwardKey)",
         "e.g. Chrome, Firefox, Ghostty, VS Code...": "เช่น Chrome, Firefox, Ghostty, VS Code...",
         "e.g. just, cos...": "เช่น just, cos...",
         "e.g. just...": "เช่น just...",
@@ -4675,7 +4708,7 @@ UI_TR = {
         "Attach IME config & system status (anonymous, no typed text)": "إرفاق إعدادات IME وحالة النظام (مجهول الهوية، دون نص مكتوب)",
         "Authorization declined or .deb installation failed.": "تم رفض التفويض أو فشل تثبيت حزمة .deb.",
         "Auto (System)": "تلقائي (النظام)",
-        "Auto (Tier-1 + /dev/uinput)": "تلقائي (Tier-1 + /dev/uinput)",
+        "Auto (Tier-1 + ForwardKey)": "تلقائي (Tier-1 + ForwardKey)",
         "Auto-Accent": "Auto-Accent",
         "Auto-Fix & Enable": "Auto-Fix وتفعيل",
         "Auto-enable at login (Auto)": "تفعيل تلقائي عند الدخول (Auto)",
@@ -4859,7 +4892,7 @@ UI_TR = {
         "Word / Bilingual Bug": "خطأ كلمة / ثنائي اللغة",
         "You are up to date (v{ver})": "الإصدار محدّث (v{ver})",
         "Zero-Underline ({backend} • {delay} µs)": "Zero-Underline ({backend} • {delay} µs)",
-        "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)": "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)",
+        "Zero-Underline Direct-Commit (ForwardKey)": "Zero-Underline Direct-Commit (ForwardKey)",
         "e.g. Chrome, Firefox, Ghostty, VS Code...": "مثل Chrome، Firefox، Ghostty، VS Code...",
         "e.g. just, cos...": "مثل just, cos...",
         "e.g. just...": "مثل just...",
@@ -4904,7 +4937,7 @@ UI_TR = {
         "Attach IME config & system status (anonymous, no typed text)": "Приложить конфигурацию IME и статус системы (анонимно, без введённого текста)",
         "Authorization declined or .deb installation failed.": "Отказано в авторизации или сбой установки .deb.",
         "Auto (System)": "Авто (система)",
-        "Auto (Tier-1 + /dev/uinput)": "Авто (Tier-1 + /dev/uinput)",
+        "Auto (Tier-1 + ForwardKey)": "Авто (Tier-1 + ForwardKey)",
         "Auto-Accent": "Auto-Accent",
         "Auto-Fix & Enable": "Auto-Fix и включить",
         "Auto-enable at login (Auto)": "Автовключение при входе (Авто)",
@@ -5088,7 +5121,7 @@ UI_TR = {
         "Word / Bilingual Bug": "Ошибка слова / билингва",
         "You are up to date (v{ver})": "Версия актуальна (v{ver})",
         "Zero-Underline ({backend} • {delay} µs)": "Zero-Underline ({backend} • {delay} мкс)",
-        "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)": "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)",
+        "Zero-Underline Direct-Commit (ForwardKey)": "Zero-Underline Direct-Commit (ForwardKey)",
         "e.g. Chrome, Firefox, Ghostty, VS Code...": "напр. Chrome, Firefox, Ghostty, VS Code...",
         "e.g. just, cos...": "напр. just, cos...",
         "e.g. just...": "напр. just...",
@@ -5752,7 +5785,7 @@ ver_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
 ver_box.get_style_context().add_class("bento-ver-pill")
 ver_box.set_valign(Gtk.Align.CENTER)
 ver_lbl = Gtk.Label()
-ver_lbl.set_markup(f"<span size='8500' weight='bold' foreground='{P['accent']}'>v2.0.12</span>")
+ver_lbl.set_markup(f"<span size='8500' weight='bold' foreground='{P['accent']}'>v2.0.13</span>")
 ver_box.pack_start(ver_lbl, False, False, 0)
 brand_top.pack_start(title_lbl, False, False, 0)
 brand_top.pack_start(ver_box, False, False, 0)
@@ -6713,13 +6746,13 @@ def refresh_tile4():
     n_rules = len(app_rules)
     if n_rules > 0:
         sub_txt = tr("Đã ghim {n} quy tắc ứng dụng riêng", "Pinned {n} custom app rules").format(n=n_rules)
-    elif cfg.get("DIRECT_BS_BACKEND", "auto") != "auto":
+    elif cfg.get("DIRECT_BS_BACKEND", "forward") != "forward":
         sub_txt = tr(
             "Zero-Underline ({backend} • {delay} µs)",
             "Zero-Underline ({backend} • {delay} µs)",
         ).format(backend=cfg["DIRECT_BS_BACKEND"], delay=cfg.get("DIRECT_BS_DELAY_US", "22000"))
     else:
-        sub_txt = tr("Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)", "Zero-Underline Direct-Commit (Tier-1 + /dev/uinput)")
+        sub_txt = tr("Zero-Underline Direct-Commit (ForwardKey)", "Zero-Underline Direct-Commit (ForwardKey)")
     t4_sub.set_markup(f"<span size='8300' foreground='{P['fg_secondary']}'>{sub_txt}</span>")
 
 refresh_tile4()
@@ -7620,11 +7653,11 @@ def open_linux_sheet(*_, auto_close=False):
     bs_row.pack_start(bs_lbl, False, False, 0)
 
     cb_bs_backend = Gtk.ComboBoxText()
-    cb_bs_backend.append("auto", tr("Tự động (Tier-1 + /dev/uinput)", "Auto (Tier-1 + /dev/uinput)"))
-    cb_bs_backend.append("uinput", tr("Bàn phím ảo (/dev/uinput)", "Virtual Keyboard (/dev/uinput)"))
-    cb_bs_backend.append("forward", tr("Chuyển tiếp phím (ForwardKey)", "ForwardKey Fallback"))
-    cur_be = cfg.get("DIRECT_BS_BACKEND", "auto")
-    cb_bs_backend.set_active_id(cur_be if cur_be in ("auto", "uinput", "forward") else "auto")
+    cb_bs_backend.append("forward", tr("Chuyển tiếp phím (ForwardKey — mặc định)", "ForwardKey (Default)"))
+    cb_bs_backend.append("auto", tr("Tự động (Tier-1 + ForwardKey)", "Auto (Tier-1 + ForwardKey)"))
+    cb_bs_backend.append("uinput", tr("Bàn phím ảo (/dev/uinput — tuỳ chọn)", "Virtual Keyboard (/dev/uinput — opt-in)"))
+    cur_be = cfg.get("DIRECT_BS_BACKEND", "forward")
+    cb_bs_backend.set_active_id(cur_be if cur_be in ("auto", "uinput", "forward") else "forward")
     bs_row.pack_start(cb_bs_backend, False, False, 0)
 
     delay_lbl = Gtk.Label()
@@ -7642,7 +7675,7 @@ def open_linux_sheet(*_, auto_close=False):
     bs_row.pack_start(sp_bs_delay, False, False, 0)
 
     def on_bs_backend_changed(combo):
-        sel = combo.get_active_id() or "auto"
+        sel = combo.get_active_id() or "forward"
         cfg["DIRECT_BS_BACKEND"] = sel
         refresh_tile4()
         save_current_config()
@@ -7835,7 +7868,7 @@ def open_feedback_sheet(*_, auto_close=False):
     sess_type = (os.environ.get("XDG_SESSION_TYPE") or ("wayland" if os.environ.get("WAYLAND_DISPLAY") else "x11")).upper()
     os_name = detect_os_pretty_name()
     arch_name = platform.machine() or "linux"
-    sys_badge_str = f"VieLotus v2.0.12 • {os_name} ({arch_name}) • {sess_type} • {im_title}"
+    sys_badge_str = f"VieLotus v2.0.13 • {os_name} ({arch_name}) • {sess_type} • {im_title}"
 
     meta_pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     meta_pill.get_style_context().add_class("bento-pill")
@@ -7994,7 +8027,7 @@ def open_feedback_sheet(*_, auto_close=False):
             f"- **Bảng gõ tắt (Macros):** `{on_s if cfg['MACRO_ENABLED'] == 'true' else off_s}` (`{len(macros_data)}` items)",
             f"- **Chế độ Code (Developer Mode):** `{on_s if cfg['DEVELOPER_MODE'] == 'true' else off_s}`",
             f"- **Tốc gõ phụ âm (QuickTelex / RelaxedCoda):** `{cfg['QUICK_TELEX']} / {cfg['RELAXED_CODA']}`",
-            f"- **Zero-Underline Direct-Commit:** `{cfg.get('DIRECT_BS_BACKEND', 'auto')} ({cfg.get('DIRECT_BS_DELAY_US', '22000')} µs)`",
+            f"- **Zero-Underline Direct-Commit:** `{cfg.get('DIRECT_BS_BACKEND', 'forward')} ({cfg.get('DIRECT_BS_DELAY_US', '22000')} µs)`",
             f"- **Trạng thái Daemon Linux:** `{st_t} — {st_s}`",
             f"- **Quy tắc Ứng dụng (typing-modes.yml):** `{len(app_rules)} rules`",
         ]
@@ -8032,7 +8065,7 @@ def open_feedback_sheet(*_, auto_close=False):
             hdr_topic = k_title
             issue_sum = k_title
 
-        issue_title = f"{k_prefix} {issue_sum} (Linux v2.0.12)"
+        issue_title = f"{k_prefix} {issue_sum} (Linux v2.0.13)"
         lines = [f"### {k_prefix} {hdr_topic}", ""]
         if t_keys or t_act or t_exp:
             lines.append(f"- **Chuỗi phím đã gõ (Typed Keys):** `{t_keys or '—'}`")
@@ -8106,7 +8139,7 @@ def open_feedback_sheet(*_, auto_close=False):
         rep_md, _iss_title = copy_report()
         params = {
             "platform": "linux",
-            "v": "2.0.12",
+            "v": "2.0.13",
             "os": detect_os_pretty_name(),
             "im": "vni" if cfg.get("INPUT_METHOD", "telex") == "vni" else "telex",
             "bilingual": "1" if cfg.get("SMART_BILINGUAL", "true") == "true" else "0",
@@ -8517,7 +8550,7 @@ case "${1:-}" in
         load_config
         SET_DEF="0"
         [ "${2:-}" = "--set-default" ] && SET_DEF="1"
-        save_and_apply "${INPUT_METHOD}" "1" "1" "${SET_DEF}" "1"
+        save_and_apply "${INPUT_METHOD}" "1" "0" "${SET_DEF}" "${SET_DEF}"
         if vl_cli_is_en; then
             echo "✅ Enabled VieLotus IME (${INPUT_METHOD})."
             if [ "${SET_DEF}" = "1" ] && [ "${FCITX5_MANAGED:-0}" = "1" ]; then
@@ -8560,7 +8593,7 @@ case "${1:-}" in
     --repair-sources)
         load_config
         reload_live_ibus_if_needed
-        repair_and_sync_gnome_sources "vielotus" "1" "${IBUS_WAS_RELOADED:-0}"
+        repair_and_sync_gnome_sources "vielotus" "1" "${IBUS_WAS_RELOADED:-0}" "0"
         exit 0
         ;;
     --doctor)
@@ -8568,8 +8601,8 @@ case "${1:-}" in
         if [ "${2:-}" = "--fix" ]; then
             DOC_SET_DEF="0"
             [ "${3:-}" = "--set-default" ] && DOC_SET_DEF="1"
-            save_and_apply "${INPUT_METHOD}" "1" "1" "${DOC_SET_DEF}" "1"
-            repair_and_sync_gnome_sources "vielotus" "1" "1"
+            save_and_apply "${INPUT_METHOD}" "1" "1" "${DOC_SET_DEF}" "${DOC_SET_DEF}"
+            repair_and_sync_gnome_sources "vielotus" "1" "1" "${DOC_SET_DEF}"
         fi
         run_doctor
         exit 0
@@ -9015,9 +9048,9 @@ SYNC_EXP_PYEOF
     --check-update|--update)
         load_config
         if vl_cli_is_en; then
-            echo "ℹ VieLotus v2.0.12: Updates are managed by your system package manager."
+            echo "ℹ VieLotus v2.0.13: Updates are managed by your system package manager."
         else
-            echo "ℹ VieLotus v2.0.12: Bản cập nhật được quản lý qua trình quản lý gói hệ thống."
+            echo "ℹ VieLotus v2.0.13: Bản cập nhật được quản lý qua trình quản lý gói hệ thống."
         fi
         if command -v apt-get >/dev/null 2>&1; then
             echo "  • Debian / Ubuntu : sudo apt update && sudo apt upgrade"
@@ -9076,7 +9109,7 @@ cfg = {
     "MACRO_ENABLED": "false",
     "DEVELOPER_MODE": "false",
     "PREEDIT_UNDERLINE": "false",
-    "DIRECT_BS_BACKEND": "auto",
+    "DIRECT_BS_BACKEND": "forward",
     "DIRECT_BS_DELAY_US": "22000",
     "AUTOSTART": "false",
     "UI_LANGUAGE": "auto",
@@ -9119,7 +9152,7 @@ def tr(vi_text, en_text):
     return en_text if _tk_is_english() else vi_text
 
 root = tk.Tk()
-root.title(tr("VieLotus v2.0.12 — Cài đặt", "VieLotus v2.0.12 — Settings"))
+root.title(tr("VieLotus v2.0.13 — Cài đặt", "VieLotus v2.0.13 — Settings"))
 root.geometry("460x440")
 root.resizable(False, False)
 
@@ -9206,7 +9239,7 @@ def on_toggle_tk_autostart(*_):
 
 frm = ttk.Frame(root, padding=16)
 frm.pack(fill="both", expand=True)
-ttk.Label(frm, text="VieLotus v2.0.12", font=("Sans", 13, "bold")).pack(anchor="w")
+ttk.Label(frm, text="VieLotus v2.0.13", font=("Sans", 13, "bold")).pack(anchor="w")
 ttk.Label(frm, text=tr("Kiểu gõ Tiếng Việt (tự động lưu & áp dụng):", "Vietnamese Input Method (auto-saved):")).pack(anchor="w", pady=(10, 4))
 ttk.Radiobutton(frm, text=tr("Telex Tự Do (s f r x j w — vieetj → việt)", "Telex (s f r x j w — vieetj → việt)"), variable=im_var, value="telex", command=apply_changes).pack(anchor="w")
 ttk.Radiobutton(frm, text=tr("VNI Chuẩn (phím số 1–9 — vie65t → việt)", "VNI (keys 1–9 — vie65t → việt)"), variable=im_var, value="vni", command=apply_changes).pack(anchor="w")

@@ -60,7 +60,7 @@ Các bản vá lỗi biên, kiểm thử đơn vị và đóng gói gửi về c
 | **[fcitx5-lotus](https://github.com/LotusInputMethod/fcitx5-lotus)** · Nguyễn Hoàng Kỳ ([@nhktmdzhg](https://github.com/nhktmdzhg)) | [![#697](https://img.shields.io/github/pulls/detail/state/LotusInputMethod/fcitx5-lotus/697?label=%23697)](https://github.com/LotusInputMethod/fcitx5-lotus/pull/697) [![#698](https://img.shields.io/github/pulls/detail/state/LotusInputMethod/fcitx5-lotus/698?label=%23698)](https://github.com/LotusInputMethod/fcitx5-lotus/pull/698) | Khôi phục từ phi Việt trước chữ số ở chế độ Macro (`test123`, giữ `k8s`); giữ `a`/`e` kéo dài sau `ư`/`ơ` (`uwfaaa` → `ừaaa`, giữ `owe`/`twee`). |
 | **[XKey](https://github.com/xmannv/xkey)** · [@xmannv](https://github.com/xmannv) | [![#338](https://img.shields.io/github/pulls/detail/state/xmannv/xkey/338?label=%23338)](https://github.com/xmannv/xkey/pull/338) | Giữ nguyên âm tiết hoàn chỉnh có móc/trăng khi dư `w` cuối từ và khi xóa lùi (`dduowcjw` → `đượcw`, `⌫` → `được`). |
 | **[Vikey](https://github.com/tonyminibot/Vikey)** · [@tonyminibot](https://github.com/tonyminibot) | [![#126](https://img.shields.io/github/pulls/detail/state/tonyminibot/Vikey/126?label=%23126)](https://github.com/tonyminibot/Vikey/pull/126) | Bảo toàn âm tiết móc/trăng khi dư `w` cuối từ và giữ đủ hai chữ `w` khi hoàn nguyên từ tiếng Anh (`awkward`). |
-| **Gói HĐH, báo cáo & đặc tả mở** | [Ubuntu LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) · [`typing-modes.yml`](Resources/typing-modes.yml) | Bản vá `.debdiff` đăng ký `im:vi` cho Ubuntu `language-selector`; quy tắc `Bundle ID` macOS (MIT) và báo cáo kỹ thuật ([`phuongtai/ViKey#1`](https://github.com/phuongtai/ViKey/issues/1), [`tr-nam/rustype#1`](https://github.com/tr-nam/rustype/issues/1)). |
+| **Gói HĐH, báo cáo & đặc tả mở** | [Ubuntu LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) · [`typing-modes.yml`](Resources/typing-modes.yml) | Bản vá `.debdiff` đăng ký `im:vi` cho Ubuntu `language-selector`; quy tắc `Bundle ID` macOS và báo cáo kỹ thuật ([`phuongtai/ViKey#1`](https://github.com/phuongtai/ViKey/issues/1), [`tr-nam/rustype#1`](https://github.com/tr-nam/rustype/issues/1)). |
 
 ## Quyền riêng tư
 
@@ -70,8 +70,8 @@ Engine xử lý nội dung gõ trên thiết bị. Trình cập nhật macOS k�
 
 Mã nguồn của dự án trong kho này áp dụng **giấy phép kép (Dual-License)**:
 
-- **[GNU General Public License v3.0 (`GPL-3.0-only`)](LICENSE)** cho người dùng cá nhân, dự án mã nguồn mở và các bản phân phối Linux chuẩn OSI/DFSG; **hoặc**
-- **[Giấy phép Thương mại / Nền tảng riêng (`LICENSE-COMMERCIAL.md`)](LICENSE-COMMERCIAL.md)** (`LicenseRef-VieLotus-Commercial`) cho ứng dụng đóng nguồn, tích hợp App Store/SDK đóng, OEM hoặc thỏa thuận với các hãng hệ điều hành.
+- **[GNU General Public License v3.0 (`GPL-3.0-only`)](LICENSE)** — bất kỳ ai cũng có thể sử dụng, sửa đổi và phân phối lại phần mềm cho mọi mục đích theo điều khoản `GPL-3.0-only`; **hoặc**
+- **[Giấy phép Thương mại / Nền tảng riêng (`LICENSE-COMMERCIAL.md`)](LICENSE-COMMERCIAL.md)** (`LicenseRef-VieLotus-Commercial`) — lựa chọn thay thế tuỳ chọn cho các bên không muốn áp dụng nghĩa vụ của `GPL-3.0-only` (ví dụ: phân phối lại dạng mã nguồn đóng không công bố mã nguồn tương ứng, điều khoản kho ứng dụng không tương thích GPLv3, OEM hoặc thoả thuận với hãng hệ điều hành).
 
 Thành phần bên thứ ba giữ nguyên điều khoản trong [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md) và tệp bản quyền Debian. Tên thương hiệu và logo được bảo hộ theo [`TRADEMARKS.md`](TRADEMARKS.md); mọi Pull Request bên ngoài cần xác nhận [`CLA.md`](CLA.md) (xem [`CONTRIBUTING.md`](CONTRIBUTING.md)). Ứng dụng iOS và Android phân phối riêng, không thuộc kho này và không nằm trong phạm vi `GPL-3.0-only`.
 

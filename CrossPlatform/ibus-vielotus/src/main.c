@@ -13,6 +13,8 @@
 #endif
 
 #include <ibus.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -29,6 +31,8 @@ static const char *const kSystemTypingModesPath =
     "/usr/share/ibus-vielotus/typing-modes.yml";
 
 static vl_uinput_t g_uinput = { .fd = -1 };
+static struct _IBusVieLotusEngine *g_engine_list = NULL;
+static guint g_uinput_close_timer_id = 0;
 
 typedef struct _IBusVieLotusEngine IBusVieLotusEngine;
 typedef struct _IBusVieLotusEngineClass IBusVieLotusEngineClass;
@@ -69,6 +73,7 @@ struct _IBusVieLotusEngine {
     vl_sur_guard_t sur_guard;
     vl_tier1_probe_t tier1_probe;
 
+    struct _IBusVieLotusEngine *next_instance;
 };
 
 struct _IBusVieLotusEngineClass {
@@ -80,6 +85,73 @@ G_DEFINE_TYPE(IBusVieLotusEngine, ibus_vielotus_engine, IBUS_TYPE_ENGINE)
 
 static gboolean on_pending_commit_timeout(gpointer user_data);
 static gboolean on_pending_bs_timeout(gpointer user_data);
+static void ibus_vielotus_reconcile_uinput(void);
+
+static bool ibus_vielotus_engine_has_inflight_uinput(
+    const IBusVieLotusEngine *e,
+    int64_t now_us,
+    uint32_t *out_wait_ms
+) {
+    bool in_flight = false;
+    uint32_t wait_ms = 0;
+    if (!e) {
+        if (out_wait_ms) *out_wait_ms = 0;
+        return false;
+    }
+    if (e->expected_uinput_bs_press > 0 || e->expected_uinput_bs_release > 0) {
+        in_flight = true;
+        wait_ms = 50u;
+    }
+    if (e->expected_uinput_fwd_keyval != 0 && now_us < e->expected_uinput_fwd_until_us) {
+        in_flight = true;
+        uint32_t rem_ms = (uint32_t)((e->expected_uinput_fwd_until_us - now_us + 999LL) / 1000LL);
+        if (rem_ms > wait_ms) {
+            wait_ms = rem_ms;
+        }
+    }
+    if (out_wait_ms) {
+        *out_wait_ms = wait_ms;
+    }
+    return in_flight;
+}
+
+static gboolean on_uinput_deferred_close_timeout(gpointer user_data) {
+    (void)user_data;
+    g_uinput_close_timer_id = 0;
+    ibus_vielotus_reconcile_uinput();
+    return G_SOURCE_REMOVE;
+}
+
+static void ibus_vielotus_reconcile_uinput(void) {
+    bool any_wants = false;
+    bool any_inflight = false;
+    uint32_t max_wait_ms = 0;
+    int64_t now_us = vl_monotonic_us();
+
+    for (IBusVieLotusEngine *it = g_engine_list; it != NULL; it = it->next_instance) {
+        if (it->env_cfg.direct_bs_backend == VL_BS_UINPUT) {
+            any_wants = true;
+        }
+        uint32_t wms = 0;
+        if (ibus_vielotus_engine_has_inflight_uinput(it, now_us, &wms)) {
+            any_inflight = true;
+            if (wms > max_wait_ms) {
+                max_wait_ms = wms;
+            }
+        }
+    }
+
+    vl_uinput_action_t act = vl_uinput_reconcile(&g_uinput, any_wants, any_inflight);
+    if (act == VL_UINPUT_ACT_DEFERRED_CLOSE) {
+        if (g_uinput_close_timer_id == 0) {
+            guint delay_ms = (max_wait_ms > 0u ? max_wait_ms : 50u) + 5u;
+            g_uinput_close_timer_id = g_timeout_add(delay_ms, on_uinput_deferred_close_timeout, NULL);
+        }
+    } else if (g_uinput_close_timer_id != 0) {
+        g_source_remove(g_uinput_close_timer_id);
+        g_uinput_close_timer_id = 0;
+    }
+}
 
 /* ==========================================================================
  * Config, Presentation Rules & Property Menu Helpers
@@ -188,6 +260,7 @@ static void ibus_vielotus_load_user_config(IBusVieLotusEngine *self, bool apply_
         return;
     }
     const gchar *path = ibus_vielotus_get_config_path(self);
+    vl_bs_backend_t prev_backend = self->env_cfg.direct_bs_backend;
     vl_env_config_t env = self->env_cfg;
     bool loaded = false;
     if (path) {
@@ -207,11 +280,11 @@ static void ibus_vielotus_load_user_config(IBusVieLotusEngine *self, bool apply_
         );
     }
     self->env_cfg.is_vni = self->core.is_vni;
-    ibus_vielotus_apply_config_to_session(self);
-    if (self->env_cfg.direct_bs_backend == VL_BS_AUTO ||
-        self->env_cfg.direct_bs_backend == VL_BS_UINPUT) {
-        vl_uinput_ensure_open(&g_uinput);
+    if (self->env_cfg.direct_bs_backend != prev_backend) {
+        vl_tier1_probe_clear(&self->tier1_probe);
     }
+    ibus_vielotus_apply_config_to_session(self);
+    ibus_vielotus_reconcile_uinput();
 }
 
 static void ibus_vielotus_save_user_config(IBusVieLotusEngine *self) {
@@ -433,6 +506,17 @@ static gboolean ibus_vielotus_reload_config_if_changed(IBusVieLotusEngine *self)
              prev_dev_mode != self->env_cfg.developer_mode)) {
             ibus_engine_register_properties((IBusEngine *)self, self->prop_list);
         }
+        /* Propagate backend & settings updates to sibling IBus engine instances */
+        for (IBusVieLotusEngine *other = g_engine_list; other != NULL; other = other->next_instance) {
+            if (other != self && other->core.session && other->config_mtime != self->config_mtime) {
+                ibus_vielotus_load_user_config(other, true);
+                ibus_vielotus_build_prop_list(other);
+                if (other->engine_enabled) {
+                    ibus_engine_register_properties((IBusEngine *)other, other->prop_list);
+                }
+            }
+        }
+        ibus_vielotus_reconcile_uinput();
         return TRUE;
     }
     return FALSE;
@@ -488,6 +572,7 @@ static void flush_pending_now(IBusVieLotusEngine *self, bool commit_text_if_any)
         g_free(self->pending_commit);
         self->pending_commit = NULL;
     }
+    ibus_vielotus_reconcile_uinput();
 }
 
 static void engine_sink_commit(void *ctx, const char *utf8) {
@@ -518,7 +603,7 @@ static void emit_forwarded_key(IBusVieLotusEngine *self, vl_queued_key_t qk) {
     uint16_t evdev_code = vl_uinput_map_keysym_to_evdev(qk.keysym, qk.evdev_keycode);
     int64_t now_us = vl_monotonic_us();
 
-    if (self->env_cfg.direct_bs_backend != VL_BS_FORWARD &&
+    if (self->env_cfg.direct_bs_backend == VL_BS_UINPUT &&
         evdev_code > 0 &&
         !qk.shortcut_mod &&
         vl_uinput_ensure_open(&g_uinput) &&
@@ -538,8 +623,7 @@ static void emit_backspaces_and_schedule_commit(IBusVieLotusEngine *self, int to
     IBusEngine *engine = IBUS_ENGINE(self);
     int64_t now_us = vl_monotonic_us();
 
-    if (self->env_cfg.direct_bs_backend == VL_BS_AUTO ||
-        self->env_cfg.direct_bs_backend == VL_BS_UINPUT) {
+    if (self->env_cfg.direct_bs_backend == VL_BS_UINPUT) {
         if (vl_uinput_ensure_open(&g_uinput)) {
             uint32_t warmup_ms = vl_uinput_remaining_warmup_ms(&g_uinput, now_us);
             if (warmup_ms > 0) {
@@ -736,6 +820,7 @@ static gboolean on_pending_commit_timeout(gpointer user_data) {
             schedule_delayed_commit(self, "", VL_POST_COMMIT_FORWARD_DELAY_MS);
         }
     }
+    ibus_vielotus_reconcile_uinput();
 
     return G_SOURCE_REMOVE;
 }
@@ -867,11 +952,13 @@ static gboolean ibus_vielotus_engine_process_key_event(
             if ((state & IBUS_RELEASE_MASK) == 0) {
                 self->expected_uinput_fwd_keyval = 0;
                 self->expected_uinput_fwd_until_us = 0;
+                ibus_vielotus_reconcile_uinput();
             }
             return FALSE;
         }
         self->expected_uinput_fwd_keyval = 0;
         self->expected_uinput_fwd_until_us = 0;
+        ibus_vielotus_reconcile_uinput();
     }
 
     if (state & IBUS_RELEASE_MASK) {
@@ -1382,10 +1469,21 @@ static void ibus_vielotus_engine_init(IBusVieLotusEngine *self) {
     vl_presentation_rules_init(&self->presentation_rules);
     vl_env_config_init_defaults(&self->env_cfg);
     vl_direct_core_init(&self->core, vielotus_create_session());
+    self->next_instance = g_engine_list;
+    g_engine_list = self;
 }
 
 static void ibus_vielotus_engine_finalize(GObject *object) {
     IBusVieLotusEngine *self = (IBusVieLotusEngine *)object;
+    IBusVieLotusEngine **pp = &g_engine_list;
+    while (*pp) {
+        if (*pp == self) {
+            *pp = self->next_instance;
+            break;
+        }
+        pp = &(*pp)->next_instance;
+    }
+    self->next_instance = NULL;
     self->synthetic_bs_guard_until_us = 0;
     flush_pending_now(self, false);
     vl_key_queue_clear(&self->queue);
@@ -1835,6 +1933,72 @@ static int run_self_test(void) {
         }
     }
 
+    /* 7b. Opt-in /dev/uinput default, backend parsing, and lifecycle teardown */
+    {
+        vl_env_config_t def_cfg;
+        vl_env_config_init_defaults(&def_cfg);
+        if (def_cfg.direct_bs_backend != VL_BS_FORWARD ||
+            vl_parse_bs_backend_str(NULL) != VL_BS_FORWARD ||
+            vl_parse_bs_backend_str("") != VL_BS_FORWARD ||
+            vl_parse_bs_backend_str("unknown") != VL_BS_FORWARD ||
+            vl_parse_bs_backend_str("forward") != VL_BS_FORWARD ||
+            vl_parse_bs_backend_str("auto") != VL_BS_AUTO ||
+            vl_parse_bs_backend_str("uinput") != VL_BS_UINPUT ||
+            strcmp(vl_bs_backend_name(VL_BS_FORWARD), "forward") != 0 ||
+            strcmp(vl_bs_backend_name(VL_BS_AUTO), "auto") != 0 ||
+            strcmp(vl_bs_backend_name(VL_BS_UINPUT), "uinput") != 0) {
+            fprintf(stderr, "[FAIL] Direct-Commit backend default/parse check failed\n");
+            ok = false;
+        }
+
+        /* Never opens /dev/uinput when any_wants_uinput == false (forward or auto) */
+        vl_uinput_t ui;
+        vl_uinput_init(&ui);
+        if (vl_uinput_reconcile(&ui, false, false) != VL_UINPUT_ACT_NONE ||
+            ui.initialized || ui.fd != -1) {
+            fprintf(stderr, "[FAIL] vl_uinput_reconcile opened or left dirty state when not wanted\n");
+            ok = false;
+        }
+
+        /* Simulate active device fd shared across instances + deferred close + destroy/close */
+        int fds[2] = { -1, -1 };
+        if (pipe(fds) == 0) {
+            int saved_fd = fds[1];
+            ui.initialized = true;
+            ui.fd = saved_fd;
+            /* Remaining instance still wants uinput -> keep open */
+            if (vl_uinput_reconcile(&ui, true, false) != VL_UINPUT_ACT_NONE ||
+                !ui.initialized || ui.fd != saved_fd || fcntl(saved_fd, F_GETFD) == -1) {
+                fprintf(stderr, "[FAIL] vl_uinput_reconcile closed device while another context wants uinput\n");
+                ok = false;
+            }
+            /* Switched away while synthetic echo in flight -> defer close */
+            if (vl_uinput_reconcile(&ui, false, true) != VL_UINPUT_ACT_DEFERRED_CLOSE ||
+                !ui.initialized || ui.fd != saved_fd || fcntl(saved_fd, F_GETFD) == -1) {
+                fprintf(stderr, "[FAIL] vl_uinput_reconcile did not defer close during in-flight echo\n");
+                ok = false;
+            }
+            /* In-flight cleared and zero contexts want uinput -> UI_DEV_DESTROY + close */
+            if (vl_uinput_reconcile(&ui, false, false) != VL_UINPUT_ACT_CLOSED ||
+                ui.initialized || ui.fd != -1 ||
+                fcntl(saved_fd, F_GETFD) != -1 || errno != EBADF) {
+                fprintf(stderr, "[FAIL] vl_uinput_reconcile failed to close fd cleanly\n");
+                ok = false;
+            }
+            close(fds[0]);
+        } else {
+            fprintf(stderr, "[FAIL] pipe() setup failed for uinput lifecycle check\n");
+            ok = false;
+        }
+
+        /* Typing continues cleanly after switching backend off uinput */
+        vl_direct_core_t mode_st;
+        vl_direct_core_init(&mode_st, vielotus_create_session());
+        apply_test_env_cfg(&mode_st, &def_cfg);
+        ok &= test_type_sequence(&mode_st, "Vieejt ", "Việt ", "Post-teardown typing in forward mode");
+        vielotus_destroy_session(mode_st.session);
+    }
+
     /* 8. VNI + Numpad + XKB combining mark + Macro + Dev mode */
     cfg.macro_enabled = true;
     apply_test_env_cfg(&st, &cfg);
@@ -2058,6 +2222,10 @@ int main(int argc, char **argv) {
 
     ibus_main();
 
+    if (g_uinput_close_timer_id != 0) {
+        g_source_remove(g_uinput_close_timer_id);
+        g_uinput_close_timer_id = 0;
+    }
     vl_uinput_close(&g_uinput);
     g_object_unref(factory);
     g_object_unref(bus);

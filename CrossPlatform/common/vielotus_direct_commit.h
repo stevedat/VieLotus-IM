@@ -540,6 +540,42 @@ static inline VL_COMMON_UNUSED void vl_uinput_close(vl_uinput_t *ui) {
     vl_uinput_init(ui);
 }
 
+typedef enum {
+    VL_UINPUT_ACT_NONE = 0,
+    VL_UINPUT_ACT_OPENED = 1,
+    VL_UINPUT_ACT_DEFERRED_CLOSE = 2,
+    VL_UINPUT_ACT_CLOSED = 3
+} vl_uinput_action_t;
+
+/*
+ * Reconciles /dev/uinput lifetime across engine instances/contexts:
+ * opens strictly when any_wants_uinput is true (backend == VL_BS_UINPUT),
+ * defers close while any synthetic echo is still in flight, and destroys/closes
+ * the virtual device once no instance wants uinput and none are in flight.
+ */
+static inline VL_COMMON_UNUSED vl_uinput_action_t vl_uinput_reconcile(
+    vl_uinput_t *ui,
+    bool any_wants_uinput,
+    bool any_inflight_uinput
+) {
+    if (!ui) return VL_UINPUT_ACT_NONE;
+    if (any_wants_uinput) {
+        bool was_init = ui->initialized;
+        if (vl_uinput_ensure_open(ui) && !was_init) {
+            return VL_UINPUT_ACT_OPENED;
+        }
+        return VL_UINPUT_ACT_NONE;
+    }
+    if (!ui->initialized) {
+        return VL_UINPUT_ACT_NONE;
+    }
+    if (any_inflight_uinput) {
+        return VL_UINPUT_ACT_DEFERRED_CLOSE;
+    }
+    vl_uinput_close(ui);
+    return VL_UINPUT_ACT_CLOSED;
+}
+
 /* ==========================================================================
  * 4. Pure Direct-Commit Core State Machine
  * ========================================================================== */

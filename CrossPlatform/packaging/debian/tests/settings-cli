@@ -47,12 +47,14 @@ def main():
         "LC_ALL": "C.UTF-8",
     }
 
-    # 1. Saving preferences must not create fcitx5/profile, and AUTOSTART defaults to false
+    # 1. Saving preferences must not create fcitx5/profile, AUTOSTART defaults to false,
+    #    and DIRECT_BS_BACKEND defaults to forward (/dev/uinput opt-in)
     run_settings(script, ["--vni"], env)
     status = run_settings(script, ["--status"], env)
     status_lines = status.splitlines()
     assert "INPUT_METHOD=vni" in status_lines, f"Expected INPUT_METHOD=vni:\n{status}"
     assert "AUTOSTART=false" in status_lines, f"Expected opt-in AUTOSTART=false:\n{status}"
+    assert "DIRECT_BS_BACKEND=forward" in status_lines, f"Expected opt-in DIRECT_BS_BACKEND=forward:\n{status}"
     fcitx_profile = os.path.join(cfg_dir, "fcitx5", "profile")
     fcitx_config = os.path.join(cfg_dir, "fcitx5", "config")
     assert not os.path.exists(fcitx_profile), "--vni must not create fcitx5/profile"
@@ -89,7 +91,7 @@ def main():
     assert not os.path.exists(fcitx_config), "--telex must not create fcitx5/config"
 
     # 4. --activate without --set-default keeps vielotus-vni, appends vielotus-telex, preserves DefaultIM,
-    #    and seeds ShareInputState=All without forcing ActiveByDefault when fcitx5/config has no ShareInputState
+    #    and NEVER creates ~/.config/fcitx5/config when absent
     run_settings(script, ["--activate"], env)
     with open(fcitx_profile, "r", encoding="utf-8") as f:
         after_activate = f.read()
@@ -97,12 +99,23 @@ def main():
     assert "Name=vielotus-vni" in lines, f"vielotus-vni lost:\n{after_activate}"
     assert "Name=vielotus-telex" in lines, f"vielotus-telex not added:\n{after_activate}"
     assert "DefaultIM=vielotus-vni" in lines, f"DefaultIM changed without --set-default:\n{after_activate}"
-    with open(fcitx_config, "r", encoding="utf-8") as f:
-        cfg_after_activate = f.read()
-    assert "ShareInputState=All" in cfg_after_activate.splitlines(), f"ShareInputState not seeded:\n{cfg_after_activate}"
-    assert "ActiveByDefault=True" not in cfg_after_activate.splitlines(), f"ActiveByDefault forced without --set-default:\n{cfg_after_activate}"
+    assert not os.path.exists(fcitx_config), "--activate without --set-default must not create fcitx5/config"
 
-    # 4b. --activate without --set-default preserves an explicit user ShareInputState & unrelated sections
+    # 4b. --activate without --set-default preserves an existing fcitx5/config WITHOUT ShareInputState byte-for-byte
+    cfg_no_share = (
+        "[Hotkey/TriggerKeys]\n"
+        "0=Control+space\n"
+        "\n"
+        "[Behavior]\n"
+        "ShowInputMethodInformation=True\n"
+    ).encode("utf-8")
+    with open(fcitx_config, "wb") as f:
+        f.write(cfg_no_share)
+    run_settings(script, ["--activate"], env)
+    with open(fcitx_config, "rb") as f:
+        assert f.read() == cfg_no_share, "--activate mutated fcitx5/config without ShareInputState"
+
+    # 4c. --activate without --set-default preserves an explicit user ShareInputState & unrelated sections byte-for-byte
     custom_cfg = (
         "[Hotkey/TriggerKeys]\n"
         "0=Control+space\n"
@@ -112,11 +125,12 @@ def main():
         "ShareInputState=Program\n"
         "ShowInputMethodInformation=True\n"
     )
-    with open(fcitx_config, "w", encoding="utf-8") as f:
-        f.write(custom_cfg)
+    custom_cfg_bytes = custom_cfg.encode("utf-8")
+    with open(fcitx_config, "wb") as f:
+        f.write(custom_cfg_bytes)
     run_settings(script, ["--activate"], env)
-    with open(fcitx_config, "r", encoding="utf-8") as f:
-        assert f.read() == custom_cfg, "--activate overwrote explicit user ShareInputState"
+    with open(fcitx_config, "rb") as f:
+        assert f.read() == custom_cfg_bytes, "--activate overwrote explicit user ShareInputState"
 
     # 5. --activate --set-default updates DefaultIM AND enables global Fcitx5 state while preserving custom keys
     run_settings(script, ["--activate", "--set-default"], env)
@@ -208,6 +222,129 @@ def main():
     assert res_mode.returncode != 0, "Expected non-zero exit for invalid clipboard mode"
     with open(clip_backing, "rb") as f:
         assert f.read() == orig_keep, "Invalid mode altered clipboard!"
+
+    # 9. GNOME Input Sources preservation on --activate (mock gsettings & ibus)
+    gnome_home = os.path.join(tmp_root, "gnome-home")
+    gnome_cfg = os.path.join(gnome_home, ".config")
+    os.makedirs(gnome_cfg, exist_ok=True)
+    gs_state_path = os.path.join(tmp_root, "gsettings_state.json")
+    gs_log_path = os.path.join(tmp_root, "gsettings_calls.log")
+    gs_mock_path = os.path.join(mock_bin, "gsettings")
+    ibus_mock_path = os.path.join(mock_bin, "ibus")
+
+    with open(gs_mock_path, "w", encoding="utf-8") as f:
+        f.write(
+            "#!/usr/bin/python3\n"
+            "import json, sys\n"
+            f"st_path = {gs_state_path!r}\n"
+            f"log_path = {gs_log_path!r}\n"
+            "with open(st_path, 'r', encoding='utf-8') as sf:\n"
+            "    st = json.load(sf)\n"
+            "cmd = sys.argv[1] if len(sys.argv) > 1 else ''\n"
+            "if cmd == 'get' and len(sys.argv) >= 4:\n"
+            "    print(st.get(sys.argv[3], ''))\n"
+            "elif cmd == 'set' and len(sys.argv) >= 5:\n"
+            "    k, v = sys.argv[3], sys.argv[4]\n"
+            "    st[k] = v\n"
+            "    with open(st_path, 'w', encoding='utf-8') as sf:\n"
+            "        json.dump(st, sf)\n"
+            "    with open(log_path, 'a', encoding='utf-8') as lf:\n"
+            "        lf.write(json.dumps(['gsettings', 'set', k, v]) + '\\n')\n"
+        )
+    with open(ibus_mock_path, "w", encoding="utf-8") as f:
+        f.write(
+            "#!/usr/bin/python3\n"
+            "import json, sys\n"
+            f"log_path = {gs_log_path!r}\n"
+            "arg1 = sys.argv[1] if len(sys.argv) > 1 else ''\n"
+            "if arg1 == 'list-engine':\n"
+            "    print('vielotus\\nvielotus-vni\\nUnikey')\n"
+            "elif arg1 == 'engine':\n"
+            "    with open(log_path, 'a', encoding='utf-8') as lf:\n"
+            "        lf.write(json.dumps(['ibus', 'engine', sys.argv[2] if len(sys.argv) > 2 else '']) + '\\n')\n"
+        )
+    os.chmod(gs_mock_path, 0o755)
+    os.chmod(ibus_mock_path, 0o755)
+
+    gnome_env = {
+        "PATH": mock_bin + ":" + env["PATH"],
+        "HOME": gnome_home,
+        "XDG_CONFIG_HOME": gnome_cfg,
+        "XDG_CURRENT_DESKTOP": "ubuntu:GNOME",
+        "LC_ALL": "C.UTF-8",
+    }
+
+    import json
+
+    def write_gs(state):
+        with open(gs_state_path, "w", encoding="utf-8") as sf:
+            json.dump(state, sf)
+
+    def read_gs():
+        with open(gs_state_path, "r", encoding="utf-8") as sf:
+            return json.load(sf)
+
+    def clear_gs_log():
+        with open(gs_log_path, "w", encoding="utf-8") as lf:
+            lf.write("")
+
+    def read_gs_log():
+        with open(gs_log_path, "r", encoding="utf-8") as lf:
+            return [json.loads(line) for line in lf if line.strip()]
+
+    # 9a. --activate appends ('ibus', 'vielotus') preserving sources order, mru-sources & current
+    run_settings(script, ["--telex"], gnome_env)
+    write_gs({
+        "sources": "[('xkb', 'us'), ('ibus', 'Unikey')]",
+        "mru-sources": "[('ibus', 'Unikey'), ('xkb', 'us')]",
+        "current": "uint32 1",
+    })
+    clear_gs_log()
+    run_settings(script, ["--activate"], gnome_env)
+    st_9a = read_gs()
+    log_9a = read_gs_log()
+    assert st_9a["sources"] == "[('xkb', 'us'), ('ibus', 'Unikey'), ('ibus', 'vielotus')]", f"9a sources mismatch: {st_9a}"
+    assert st_9a["mru-sources"] == "[('ibus', 'Unikey'), ('xkb', 'us')]", f"9a mru changed: {st_9a}"
+    assert st_9a["current"] == "uint32 1", f"9a current changed: {st_9a}"
+    assert not any(c[:2] == ["ibus", "engine"] for c in log_9a), f"9a switched ibus engine: {log_9a}"
+
+    # 9b. Idempotency: re-running --activate performs 0 gsettings set / ibus engine calls
+    clear_gs_log()
+    run_settings(script, ["--activate"], gnome_env)
+    assert read_gs() == st_9a, "9b idempotency mutated GNOME state"
+    assert read_gs_log() == [], f"9b expected 0 gsettings/ibus calls, got: {read_gs_log()}"
+
+    # 9c. Preserves existing ('ibus', 'vielotus-vni') and existing sources order when activating Telex
+    write_gs({
+        "sources": "[('xkb', 'us'), ('ibus', 'vielotus-vni'), ('ibus', 'Unikey')]",
+        "mru-sources": "[('ibus', 'Unikey'), ('xkb', 'us')]",
+        "current": "uint32 2",
+    })
+    clear_gs_log()
+    run_settings(script, ["--activate"], gnome_env)
+    st_9c = read_gs()
+    assert st_9c["sources"] == "[('xkb', 'us'), ('ibus', 'vielotus-vni'), ('ibus', 'Unikey'), ('ibus', 'vielotus')]", f"9c sources mismatch: {st_9c}"
+    assert st_9c["mru-sources"] == "[('ibus', 'Unikey'), ('xkb', 'us')]", f"9c mru changed: {st_9c}"
+    assert st_9c["current"] == "uint32 2", f"9c current changed: {st_9c}"
+
+    # 9d. IBus cache refresh rebinds sources in exact order AND restores mru-sources / current
+    ibus_cache_dir = os.path.join(gnome_home, ".cache", "ibus", "bus")
+    os.makedirs(ibus_cache_dir, exist_ok=True)
+    with open(os.path.join(ibus_cache_dir, "registry.cache"), "wb") as rf:
+        rf.write(b"stale-vielotus-registry-without-flag")
+    clear_gs_log()
+    run_settings(script, ["--activate"], gnome_env)
+    st_9d = read_gs()
+    log_9d = read_gs_log()
+    assert st_9d == st_9c, f"9d rebind changed final GNOME state: {st_9d} vs {st_9c}"
+    assert not any(c[:2] == ["ibus", "engine"] for c in log_9d), f"9d switched ibus engine: {log_9d}"
+
+    # 9e. --activate --set-default promotes ('ibus', 'vielotus') to top MRU & current index
+    clear_gs_log()
+    run_settings(script, ["--activate", "--set-default"], gnome_env)
+    st_9e = read_gs()
+    assert st_9e["mru-sources"].startswith("[('ibus', 'vielotus')"), f"9e mru not promoted: {st_9e}"
+    assert st_9e["current"] == "uint32 3", f"9e current index mismatch: {st_9e}"
 
     print("settings-cli: PASS")
 

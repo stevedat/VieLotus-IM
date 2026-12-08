@@ -59,7 +59,8 @@ wordlists:
 
 All word selections consist solely of uncopyrightable individual lexical tokens
 and Vietnamese phonological clusters curated by upstream and licensed under
-**Expat (MIT)** (matching `LICENSE` and `debian/copyright`; zero third-party
+**Expat (MIT)** (matching the Expat stanza in
+`CrossPlatform/packaging/debian/copyright`; zero third-party
 dictionary definitions, annotations, or restricted datasets are included).
 
 ---

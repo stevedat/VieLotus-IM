@@ -706,12 +706,12 @@ static inline VL_COMMON_UNUSED void vl_env_config_init_defaults(vl_env_config_t 
     strcpy(cfg->typing_language, "vi");
     strcpy(cfg->enabled_languages, "vi");
     cfg->latin_auto_accent = true;
-    cfg->direct_bs_backend = VL_BS_AUTO;
+    cfg->direct_bs_backend = VL_BS_FORWARD;
     cfg->direct_bs_delay_us = VL_DEFAULT_BS_DELAY_US;
 }
 
 static inline VL_COMMON_UNUSED vl_bs_backend_t vl_parse_bs_backend_str(const char *val) {
-    if (!val || val[0] == '\0') return VL_BS_AUTO;
+    if (!val || val[0] == '\0') return VL_BS_FORWARD;
     char lower[16];
     size_t i = 0;
     for (; val[i] != '\0' && i + 1 < sizeof(lower); i++) {
@@ -719,15 +719,18 @@ static inline VL_COMMON_UNUSED vl_bs_backend_t vl_parse_bs_backend_str(const cha
     }
     lower[i] = '\0';
     if (strcmp(lower, "uinput") == 0) return VL_BS_UINPUT;
+    if (strcmp(lower, "auto") == 0) return VL_BS_AUTO;
     if (strcmp(lower, "forward") == 0) return VL_BS_FORWARD;
-    return VL_BS_AUTO;
+    return VL_BS_FORWARD;
 }
 
 static inline VL_COMMON_UNUSED const char *vl_bs_backend_name(vl_bs_backend_t backend) {
     switch (backend) {
         case VL_BS_UINPUT: return "uinput";
-        case VL_BS_FORWARD: return "forward";
-        default: return "auto";
+        case VL_BS_AUTO: return "auto";
+        case VL_BS_FORWARD:
+        default:
+            return "forward";
     }
 }
 

@@ -107,11 +107,11 @@ VieLotusBsBackend toFcitxBsBackend(vl_bs_backend_t b) {
     switch (b) {
         case VL_BS_UINPUT:
             return VieLotusBsBackend::Uinput;
-        case VL_BS_FORWARD:
-            return VieLotusBsBackend::Forward;
         case VL_BS_AUTO:
-        default:
             return VieLotusBsBackend::Auto;
+        case VL_BS_FORWARD:
+        default:
+            return VieLotusBsBackend::Forward;
     }
 }
 
@@ -119,11 +119,11 @@ vl_bs_backend_t fromFcitxBsBackend(VieLotusBsBackend b) {
     switch (b) {
         case VieLotusBsBackend::Uinput:
             return VL_BS_UINPUT;
-        case VieLotusBsBackend::Forward:
-            return VL_BS_FORWARD;
         case VieLotusBsBackend::Auto:
-        default:
             return VL_BS_AUTO;
+        case VieLotusBsBackend::Forward:
+        default:
+            return VL_BS_FORWARD;
     }
 }
 
@@ -210,7 +210,7 @@ std::string VieLotusState::labCtxTag() const {
         !surGuard_.transient_sink &&
         cfg.direct_bs_backend == VL_BS_AUTO) {
         mode = "z-t1";
-    } else if (cfg.direct_bs_backend != VL_BS_FORWARD &&
+    } else if (cfg.direct_bs_backend == VL_BS_UINPUT &&
                engine_->uinput()->initialized) {
         mode = "z-uinput";
     }
@@ -223,6 +223,28 @@ std::string VieLotusState::labCtxTag() const {
                       static_cast<unsigned long long>(caps), mode);
     }
     return std::string(buf);
+}
+
+bool VieLotusState::hasInFlightUinput(int64_t nowUs, uint32_t *outWaitMs) const {
+    bool inFlight = false;
+    uint32_t waitMs = 0;
+    if (expectedUinputBsPress_ > 0 || expectedUinputBsRelease_ > 0) {
+        inFlight = true;
+        waitMs = 50u;
+    }
+    if (expectedUinputFwdKeyval_ != 0 && nowUs < expectedUinputFwdUntilUs_) {
+        inFlight = true;
+        const uint32_t remMs = static_cast<uint32_t>(
+            (expectedUinputFwdUntilUs_ - nowUs + 999LL) / 1000LL
+        );
+        if (remMs > waitMs) {
+            waitMs = remMs;
+        }
+    }
+    if (outWaitMs) {
+        *outWaitMs = waitMs;
+    }
+    return inFlight;
 }
 
 bool VieLotusState::isClientSensitive() const {
@@ -315,6 +337,10 @@ void VieLotusState::applyConfig(bool isVni, bool forceResetIfModeChanged) {
     if (!core_.developer_mode) {
         vl_dev_code_reset(&core_.dev_code);
     }
+    if (cfg.direct_bs_backend != lastAppliedBackend_) {
+        vl_tier1_probe_clear(&tier1Probe_);
+        lastAppliedBackend_ = cfg.direct_bs_backend;
+    }
     if (forceResetIfModeChanged && initialized_ && wasVni != isVni) {
         clearTransientState(true);
     }
@@ -368,6 +394,7 @@ void VieLotusState::flushPendingNow(bool commitTextIfAny) {
             emitCommitText(pendingCopy.c_str());
         }
     }
+    engine_->ensureUinputReadyIfConfigured();
 }
 
 void VieLotusState::sinkCommit(const char *utf8) {
@@ -395,7 +422,7 @@ void VieLotusState::emitForwardedKey(vl_queued_key_t qk) {
     const uint16_t evdevCode = vl_uinput_map_keysym_to_evdev(qk.keysym, qk.evdev_keycode);
     const int64_t nowUs = vl_monotonic_us();
 
-    if (cfg.direct_bs_backend != VL_BS_FORWARD &&
+    if (cfg.direct_bs_backend == VL_BS_UINPUT &&
         evdevCode > 0 &&
         !qk.shortcut_mod &&
         vl_uinput_ensure_open(engine_->uinput()) &&
@@ -420,8 +447,7 @@ void VieLotusState::emitBackspacesAndScheduleCommit(int totalBs, uint32_t scaled
     const vl_env_config_t &cfg = engine_->envConfig();
     const int64_t nowUs = vl_monotonic_us();
 
-    if (cfg.direct_bs_backend == VL_BS_AUTO ||
-        cfg.direct_bs_backend == VL_BS_UINPUT) {
+    if (cfg.direct_bs_backend == VL_BS_UINPUT) {
         if (vl_uinput_ensure_open(engine_->uinput())) {
             const uint32_t warmupMs =
                 vl_uinput_remaining_warmup_ms(engine_->uinput(), nowUs);
@@ -600,6 +626,7 @@ bool VieLotusState::onPendingCommitTimeout() {
             scheduleDelayedCommit("", VL_POST_COMMIT_FORWARD_DELAY_MS);
         }
     }
+    engine_->ensureUinputReadyIfConfigured();
     return false;
 }
 
@@ -771,11 +798,13 @@ void VieLotusState::onKeyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent
             if (!isRelease) {
                 expectedUinputFwdKeyval_ = 0;
                 expectedUinputFwdUntilUs_ = 0;
+                engine_->ensureUinputReadyIfConfigured();
             }
             return;
         }
         expectedUinputFwdKeyval_ = 0;
         expectedUinputFwdUntilUs_ = 0;
+        engine_->ensureUinputReadyIfConfigured();
     }
 
     if (isRelease) {
@@ -1038,9 +1067,8 @@ VieLotusEngine::VieLotusEngine(Instance *instance)
     initAuxiliaryPaths();
     initStatusActions();
     loadAllConfigs(true);
-    ensureUinputReadyIfConfigured();
-
     instance_->inputContextManager().registerProperty("vielotusState", &factory_);
+    ensureUinputReadyIfConfigured();
 
     watchers_.push_back(instance_->watchEvent(
         EventType::InputContextSurroundingTextUpdated,
@@ -1091,6 +1119,7 @@ VieLotusEngine::VieLotusEngine(Instance *instance)
 }
 
 VieLotusEngine::~VieLotusEngine() {
+    uinputCloseTimer_.reset();
     watchers_.clear();
     actionConnections_.clear();
     vl_uinput_close(&uinput_);
@@ -1416,9 +1445,59 @@ vl_presentation_mode_t VieLotusEngine::resolveClientMode(const std::string &prog
 }
 
 void VieLotusEngine::ensureUinputReadyIfConfigured() {
-    if (envCfg_.direct_bs_backend == VL_BS_AUTO ||
-        envCfg_.direct_bs_backend == VL_BS_UINPUT) {
-        vl_uinput_ensure_open(&uinput_);
+    const bool wantUinput = (envCfg_.direct_bs_backend == VL_BS_UINPUT);
+    if (!wantUinput && !uinput_.initialized) {
+        if (uinputCloseTimer_) {
+            uinputCloseTimer_->setEnabled(false);
+        }
+        return;
+    }
+    bool anyInFlight = false;
+    uint32_t maxWaitMs = 0;
+    if (instance_) {
+        const int64_t nowUs = vl_monotonic_us();
+        instance_->inputContextManager().foreach([this, nowUs, &anyInFlight, &maxWaitMs](InputContext *ic) {
+            if (auto *state = ic->propertyFor(&factory_)) {
+                uint32_t waitMs = 0;
+                if (state->hasInFlightUinput(nowUs, &waitMs)) {
+                    anyInFlight = true;
+                    if (waitMs > maxWaitMs) {
+                        maxWaitMs = waitMs;
+                    }
+                }
+            }
+            return true;
+        });
+    }
+    const vl_uinput_action_t act = vl_uinput_reconcile(&uinput_, wantUinput, anyInFlight);
+    if (act == VL_UINPUT_ACT_DEFERRED_CLOSE && instance_) {
+        const uint32_t effWaitMs = (maxWaitMs > 0 ? maxWaitMs : 50u) + 5u;
+        const uint64_t fireUs =
+            fcitx::now(CLOCK_MONOTONIC) + static_cast<uint64_t>(effWaitMs) * 1000ULL;
+        if (!uinputCloseTimer_) {
+            uinputCloseTimer_ = instance_->eventLoop().addTimeEvent(
+                CLOCK_MONOTONIC,
+                fireUs,
+                0,
+                [this](EventSourceTime *src, uint64_t) {
+                    if (src) {
+                        src->setEnabled(false);
+                    }
+                    ensureUinputReadyIfConfigured();
+                    return false;
+                }
+            );
+            if (uinputCloseTimer_) {
+                uinputCloseTimer_->setOneShot();
+                uinputCloseTimer_->setEnabled(true);
+            }
+        } else {
+            uinputCloseTimer_->setTime(fireUs);
+            uinputCloseTimer_->setOneShot();
+            uinputCloseTimer_->setEnabled(true);
+        }
+    } else if (uinputCloseTimer_) {
+        uinputCloseTimer_->setEnabled(false);
     }
 }
 
