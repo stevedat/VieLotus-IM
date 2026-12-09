@@ -1,76 +1,2605 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>VieLotusIM</title>
-  <meta name="description" content="Source code, build instructions, and release downloads for VieLotusIM.">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>SenBoard — Notes, Reminders &amp; 15-Language Offline Keyboard</title>
+  <meta name="description" content="Your calm keyboard workspace. Inline Quick Notes, Living Reminders (0ms auto-hide), OTP-shielded Clipboard Vault, 5-slot predictions &amp; 15 offline languages.">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="application-name" content="SenBoard">
+  <meta name="apple-mobile-web-app-title" content="SenBoard">
+  <meta name="apple-itunes-app" content="app-id=6821782799">
+
+  <!-- Canonical & Multilingual hreflang Alternates -->
+  <link rel="canonical" id="canonical-link" href="https://senboard.app/">
+  <link rel="alternate" hreflang="x-default" href="https://senboard.app/">
+  <link rel="alternate" hreflang="en" href="https://senboard.app/">
+  <link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi">
+  <link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es">
+  <link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt">
+  <link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr">
+  <link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de">
+  <link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id">
+  <link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it">
+  <link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans">
+  <link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant">
+  <link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja">
+  <link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko">
+  <link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar">
+  <link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th">
+  <link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru">
+
+  <!-- OpenGraph -->
+  <meta property="og:site_name" content="SenBoard">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="vi_VN">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="pt_BR">
+  <meta property="og:locale:alternate" content="fr_FR">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta property="og:locale:alternate" content="id_ID">
+  <meta property="og:locale:alternate" content="it_IT">
+  <meta property="og:locale:alternate" content="zh_CN">
+  <meta property="og:locale:alternate" content="zh_TW">
+  <meta property="og:locale:alternate" content="ja_JP">
+  <meta property="og:locale:alternate" content="ko_KR">
+  <meta property="og:locale:alternate" content="ar_SA">
+  <meta property="og:locale:alternate" content="th_TH">
+  <meta property="og:locale:alternate" content="ru_RU">
+  <meta property="og:url" content="https://senboard.app/">
+  <meta property="og:title" content="SenBoard — Notes, Reminders &amp; 15-Language Offline Keyboard">
+  <meta property="og:description" content="Your calm keyboard workspace. Inline Quick Notes, Living Reminders (0ms auto-hide), Private Clipboard Vault, 5-slot predictions &amp; 15 offline languages — 0 Internet permissions on Android.">
+  <meta property="og:image" content="https://senboard.app/assets/og-image-en.png?v=4">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="SenBoard — Calm Keyboard Workspace with Inline Quick Notes, Living Reminders (0ms auto-hide), Private Clipboard Vault &amp; 15 offline languages.">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="SenBoard — Notes, Reminders &amp; 15-Language Offline Keyboard">
+  <meta name="twitter:description" content="Your calm keyboard workspace. Inline Quick Notes, Living Reminders (0ms auto-hide), OTP-shielded Clipboard Vault, 5-slot predictions &amp; 15 offline languages.">
+  <meta name="twitter:image" content="https://senboard.app/assets/og-image-en.png?v=4">
+  <meta name="twitter:image:alt" content="SenBoard — Calm Keyboard Workspace: Notes, Reminders, Private Clipboard Vault &amp; 15 offline languages.">
+
+  <!-- Structured Data (Web + Cross-Platform App Identity) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://senboard.app/#organization",
+        "name": "SenBoard",
+        "url": "https://senboard.app/",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://senboard.app/assets/icon-512.png",
+          "width": 512,
+          "height": 512
+        },
+        "sameAs": [
+          "https://apps.apple.com/app/id6821782799",
+          "https://play.google.com/store/apps/details?id=org.vielotus.hardwarekeyboard",
+          "https://apps.microsoft.com/detail/9PF5K64GXXSH"
+        ]
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://senboard.app/#website",
+        "url": "https://senboard.app/",
+        "name": "SenBoard",
+        "description": "Private multilingual keyboard for iPhone, iPad, Android, macOS, Windows, and Linux.",
+        "publisher": { "@id": "https://senboard.app/#organization" },
+        "inLanguage": ["en", "vi", "es", "pt", "fr", "de", "id", "it", "zh-Hans", "zh-Hant", "ja", "ko", "ar", "th", "ru"]
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://senboard.app/#software",
+        "name": "SenBoard",
+        "alternateName": "SenBoard Calm Keyboard Workspace",
+        "description": "Your calm keyboard workspace. Inline Quick Notes (up to 500 chars), Living Reminder Effects that auto-hide in 0ms (up to 80 chars with SenFlex; 48 chars Free), default-OFF OTP-shielded Clipboard Vault, 5-slot fast predictions, 15 offline languages across 6 writing systems, 15-language offline handwriting, Slide to Type, 2D Fish-Eye quick phrases, one-tap 000 numpad, and Photo Memory Studio.",
+        "url": "https://senboard.app/",
+        "applicationCategory": "UtilitiesApplication",
+        "applicationSubCategory": "Keyboard",
+        "operatingSystem": "iOS 16+, iPadOS 16+, Android 8.0+, macOS 13+, Windows 10+, Linux",
+        "image": "https://senboard.app/assets/og-image-en.png?v=4",
+        "screenshot": "https://senboard.app/assets/showcase/ios-hero.png?v=5",
+        "downloadUrl": "https://senboard.app/#download",
+        "installUrl": "https://apps.apple.com/app/id6821782799",
+        "softwareHelp": {
+          "@type": "CreativeWork",
+          "url": "https://senboard.app/support"
+        },
+        "publisher": { "@id": "https://senboard.app/#organization" },
+        "featureList": [
+          "Inline Quick Notes (up to 500 chars per note) and Living Reminder Effects with 0ms auto-hide while typing (up to 80 chars with SenFlex; 48 chars Free)",
+          "Private Clipboard Vault: off by default, tap-only reads, automatic OTP and password field shielding, unpinned items excluded from backups",
+          "15 languages across 6 writing systems with 5-slot fast predictions (Latin QWERTY/AZERTY/QWERTZ, Pinyin 26/T9, Zhuyin, Kana 12-key Flick, Hangul, Arabic RTL, Thai Kedmanee, Russian JCUKEN)",
+          "15-language on-device handwriting recognition (with Android split-APK SenBoard Handwriting Pack keeping main IME at 0 network permissions)",
+          "One-hand Slide to Type glide decoding and 2D optical Fish-eye quick phrases overlay",
+          "One-tap 000 financial numpad, Quick Settings gear, and Photo Studio with SenFlex Lifetime one-time unlock",
+          "Pure native desktop protocols: macOS InputMethodKit, Windows TSF, Linux IBus & Fcitx5 (dual-licensed GPL-3.0-only or Commercial)"
+        ],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD",
+          "availability": "https://schema.org/InStock"
+        }
+      },
+      {
+        "@type": "MobileApplication",
+        "@id": "https://senboard.app/#ios-app",
+        "name": "SenBoard for iPhone & iPad",
+        "operatingSystem": "iOS 16+, iPadOS 16+",
+        "applicationCategory": "UtilitiesApplication",
+        "installUrl": "https://apps.apple.com/app/id6821782799",
+        "url": "https://senboard.app/#download",
+        "publisher": { "@id": "https://senboard.app/#organization" },
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      },
+      {
+        "@type": "MobileApplication",
+        "@id": "https://senboard.app/#android-app",
+        "name": "SenBoard for Android",
+        "operatingSystem": "Android 8.0+",
+        "applicationCategory": "UtilitiesApplication",
+        "installUrl": "https://play.google.com/store/apps/details?id=org.vielotus.hardwarekeyboard",
+        "url": "https://senboard.app/#download",
+        "publisher": { "@id": "https://senboard.app/#organization" },
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://senboard.app/#windows-app",
+        "name": "SenBoard for Windows",
+        "operatingSystem": "Windows 10, Windows 11",
+        "applicationCategory": "UtilitiesApplication",
+        "installUrl": "https://apps.microsoft.com/detail/9PF5K64GXXSH",
+        "url": "https://senboard.app/#download",
+        "publisher": { "@id": "https://senboard.app/#organization" },
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://senboard.app/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Do Quick Notes, Reminders, or Clipboard Vault sync to any cloud?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Everything stays 100% on-device. Clipboard Vault is off by default, reads only when you explicitly tap, blocks password and OTP fields, and unpinned clips are never included in backups."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Do I need Allow Full Access on iPhone and iPad?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No for core typing. All 15 languages, swipe glide, 5-slot predictions, and offline handwriting work with Allow Full Access turned OFF. Optional SenFlex features only use Full Access for local on-device App Group sync."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is SenFlex a monthly subscription, and what are the character limits?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "SenFlex Lifetime is a one-time unlock with no recurring subscription. Quick Notes hold up to 500 characters per note, while Living Reminders support up to 48 characters on Free and 80 characters with SenFlex and auto-hide in 0ms as you type."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which 15 languages and benchmarks are verified offline?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "15 languages across 6 scripts (Latin, Pinyin 26/T9, Zhuyin, Kana 12-Key, Hangul, Arabic RTL, Thai Kedmanee, Russian JCUKEN) plus offline handwriting. Vietnamese Smart Bilingual is verified on 9,091 cases (2026-10-19): 100.00% Primary, 97.33% ambiguous_both_sides, and 100.00% (182/182) single-path whitelist_safe = never."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does SenBoard work on macOS, Windows, and Linux too?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Desktop editions run natively via InputMethodKit (macOS), Text Services Framework (Windows 10/11), and IBus / Fcitx5 (Linux) under a GNU GPL v3.0 or Commercial dual license with SHA-256 verified installers."
+            }
+          }
+        ]
+      },
+      {
+        "@type": "VideoObject",
+        "@id": "https://senboard.app/#product-film",
+        "name": "See SenBoard v2.1 in motion.",
+        "description": "5-slot predictions and Slide to Type across 15 offline languages, Inline Quick Notes (500 chars) + 2D Fish-Eye phrases, Living Reminders with 0ms auto-hide, and an OTP-shielded Clipboard Vault.",
+        "thumbnailUrl": [
+          "https://senboard.app/assets/video/senboard-v21-poster-landscape.jpg?v=2"
+        ],
+        "uploadDate": "2026-12-09T00:00:00+07:00",
+        "duration": "PT20S",
+        "contentUrl": "https://senboard.app/assets/video/senboard-v21-demo-landscape.mp4?v=2",
+        "embedUrl": "https://senboard.app/#features",
+        "inLanguage": "en"
+      }
+    ]
+  }
+  </script>
+
+  <!-- Theme, Favicons & Preload Hero Media -->
+  <meta name="theme-color" content="#F8F7F2">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="icon" href="assets/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" as="image" type="image/webp" href="assets/showcase/ios-hero.webp?v=5" fetchpriority="high">
+
+  <!-- Typography: Be Vietnam Pro + Inter + JetBrains Mono with Global Multi-Script Fallbacks -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap">
+
   <style>
-    :root { color-scheme: light dark; font: 16px/1.55 system-ui, sans-serif; }
-    body { max-width: 760px; margin: 3rem auto; padding: 0 1.25rem; }
-    h1, h2 { line-height: 1.2; }
-    table { border-collapse: collapse; width: 100%; }
-    th, td { border: 1px solid #8886; padding: .55rem; text-align: left; }
-    code { font-family: ui-monospace, monospace; }
-    footer { margin-top: 3rem; border-top: 1px solid #8886; padding-top: 1rem; }
+    :root {
+      --paper: #F8F7F2;
+      --white: #FFFFFF;
+      --surface-soft: #F0F3EF;
+      --border: #DCE4DE;
+      --teal: #0B4D43;
+      --teal-deep: #073A35;
+      --mint: #A7E7C8;
+      --mint-ink: #072621;
+      --ink: #122C2D;
+      --ink-muted: #52645F;
+      --obsidian: #0D1917;
+      --obsidian-card: #132622;
+      --obsidian-sub: #10201D;
+      --obsidian-border: #214038;
+      --obsidian-text: #F8F7F2;
+      --obsidian-muted: #B5C5BE;
+      --bezel-light: #111A18;
+      --bezel-light-ring: #2B3734;
+      --bezel-dark: #091210;
+      --bezel-dark-ring: #25443C;
+      --r-sm: 8px;
+      --r-md: 12px;
+      --r-lg: 16px;
+      --r-pill: 999px;
+      --font-display: "Be Vietnam Pro", "Inter", "PingFang SC", "PingFang TC", "Hiragino Sans", "Apple SD Gothic Neo", "Geeza Pro", "Thonburi", "Noto Sans", system-ui, -apple-system, sans-serif;
+      --font-body: "Inter", "PingFang SC", "PingFang TC", "Hiragino Sans", "Apple SD Gothic Neo", "Geeza Pro", "Thonburi", "Noto Sans", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --container: 1200px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--paper);
+      color: var(--ink);
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-body);
+      font-size: 16px;
+      line-height: 1.6;
+      background: var(--paper);
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      overflow-x: clip;
+    }
+
+    img, picture, svg {
+      display: block;
+      max-width: 100%;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--teal);
+      outline-offset: 2px;
+    }
+
+    .sec-dark :focus-visible {
+      outline-color: var(--mint);
+    }
+
+    .wrap {
+      width: 100%;
+      max-width: var(--container);
+      margin-inline: auto;
+      padding-inline: 24px;
+    }
+
+    @media (min-width: 1024px) {
+      .wrap {
+        padding-inline: 40px;
+      }
+    }
+
+    .skip-link {
+      position: absolute;
+      inset-inline-start: 16px;
+      top: -60px;
+      z-index: 100;
+      padding: 10px 16px;
+      border-radius: var(--r-md);
+      background: var(--teal);
+      color: var(--white);
+      font-weight: 600;
+    }
+
+    .skip-link:focus {
+      top: 12px;
+    }
+
+    /* Typography */
+    h1, h2, h3 {
+      margin: 0;
+      font-family: var(--font-display);
+      letter-spacing: -0.03em;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .sec-dark h2,
+    .sec-dark h3 {
+      color: var(--obsidian-text);
+    }
+
+    p {
+      margin: 0;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      min-height: 48px;
+      padding: 12px 22px;
+      border-radius: var(--r-pill);
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.2;
+      border: 1px solid transparent;
+      transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms ease;
+      white-space: nowrap;
+    }
+
+    .btn:active {
+      transform: scale(0.985);
+    }
+
+    .btn-sm {
+      min-height: 40px;
+      padding: 8px 18px;
+      font-size: 14px;
+    }
+
+    .btn-primary {
+      background: var(--teal);
+      color: var(--white);
+    }
+
+    .btn-primary:hover {
+      background: var(--teal-deep);
+    }
+
+    .btn-secondary {
+      background: var(--white);
+      border-color: var(--border);
+      color: var(--ink);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--teal);
+      background: var(--surface-soft);
+    }
+
+    .btn-mint {
+      background: var(--mint);
+      color: var(--mint-ink);
+    }
+
+    .btn-mint:hover {
+      background: #91DFBA;
+    }
+
+    .btn-dark-outline {
+      background: transparent;
+      border-color: var(--obsidian-border);
+      color: var(--obsidian-text);
+    }
+
+    .btn-dark-outline:hover {
+      border-color: var(--mint);
+      background: rgba(167, 231, 200, 0.08);
+    }
+
+    .btn svg {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    /* 1. Sticky Navigation */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(248, 247, 242, 0.94);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      height: 68px;
+    }
+
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 20px;
+      letter-spacing: -0.025em;
+      color: var(--teal-deep);
+      flex-shrink: 0;
+    }
+
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      object-fit: contain;
+    }
+
+    .nav-links {
+      display: none;
+      align-items: center;
+      gap: 28px;
+    }
+
+    .nav-links a {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      transition: color 150ms ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--teal);
+    }
+
+    @media (min-width: 900px) {
+      .nav-links {
+        display: flex;
+      }
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .lang-picker {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 0 12px;
+      border-radius: var(--r-md);
+      border: 1px solid var(--border);
+      background: var(--white);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .lang-picker:hover {
+      border-color: var(--teal);
+    }
+
+    .lang-picker select {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: pointer;
+      font-size: 16px;
+    }
+
+    .lang-picker svg {
+      width: 14px;
+      height: 14px;
+      color: var(--ink-muted);
+      pointer-events: none;
+    }
+
+    /* Shared Hardware Frames */
+    .phone-bezel {
+      position: relative;
+      width: 264px;
+      aspect-ratio: 1320 / 2868;
+      padding: 9px;
+      border-radius: 40px;
+      background: var(--bezel-light);
+      border: 1px solid var(--bezel-light-ring);
+      box-shadow: 0 24px 48px -18px rgba(13, 25, 23, 0.28);
+      flex-shrink: 0;
+      transition: aspect-ratio 200ms ease, border-radius 200ms ease, width 200ms ease;
+    }
+
+    .phone-bezel[data-os="android"] {
+      width: 274px;
+      aspect-ratio: 1080 / 1920;
+      border-radius: 30px;
+      padding: 8px;
+    }
+
+    .phone-bezel[data-os="android"] .phone-screen {
+      border-radius: 22px;
+    }
+
+    .phone-bezel--dark {
+      background: var(--bezel-dark);
+      border-color: var(--bezel-dark-ring);
+      box-shadow: 0 24px 54px -16px rgba(0, 0, 0, 0.55);
+    }
+
+    .phone-screen {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 31px;
+      overflow: hidden;
+      background: var(--obsidian);
+    }
+
+    .phone-loop-video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top center;
+      opacity: 0;
+      transition: opacity 0.22s ease;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .phone-loop-video.is-ready {
+      opacity: 1;
+    }
+
+    .phone-screen picture,
+    .phone-screen img,
+    .desktop-frame picture,
+    .desktop-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: top center;
+    }
+
+    .desktop-frame {
+      width: 100%;
+      border-radius: var(--r-lg);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--white);
+      box-shadow: 0 20px 44px -20px rgba(13, 25, 23, 0.22);
+    }
+
+    .desktop-frame--mac {
+      aspect-ratio: 16 / 10;
+    }
+
+    .desktop-frame--win {
+      aspect-ratio: 16 / 9;
+    }
+
+    .desktop-frame--dark {
+      border-color: var(--obsidian-border);
+      background: #0A1311;
+      box-shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.52);
+    }
+
+    /* Segmented iOS / Android Switcher */
+    .os-toggle {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px;
+      border-radius: var(--r-pill);
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      gap: 4px;
+    }
+
+    .os-toggle-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 6px 14px;
+      border: 0;
+      border-radius: var(--r-pill);
+      background: transparent;
+      color: var(--ink-muted);
+      font-size: 13px;
+      font-weight: 600;
+      transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+    }
+
+    .os-toggle-btn[aria-pressed="true"] {
+      background: var(--teal);
+      color: var(--white);
+      box-shadow: 0 2px 6px rgba(11, 77, 67, 0.22);
+    }
+
+    .os-toggle-btn svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    /* Sections */
+    .sec {
+      padding-block: 68px;
+    }
+
+    @media (min-width: 1024px) {
+      .sec {
+        padding-block: 96px;
+      }
+    }
+
+    .sec-paper {
+      background: var(--paper);
+    }
+
+    .sec-white {
+      background: var(--white);
+      border-block: 1px solid var(--border);
+    }
+
+    .sec-dark {
+      background: var(--obsidian);
+      color: var(--obsidian-text);
+    }
+
+    .sec-head {
+      max-width: 660px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .sec-title {
+      font-size: clamp(28px, 3.6vw, 40px);
+      line-height: 1.12;
+    }
+
+    .sec-lead {
+      font-size: 16px;
+      line-height: 1.65;
+      color: var(--ink-muted);
+      max-width: 62ch;
+    }
+
+    .sec-dark .sec-lead {
+      color: var(--obsidian-muted);
+    }
+
+    /* 2. Hero Section */
+    .hero {
+      padding-block: 44px 72px;
+      background: var(--paper);
+    }
+
+    @media (min-width: 1024px) {
+      .hero {
+        padding-block: 68px 96px;
+      }
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 48px;
+      align-items: center;
+    }
+
+    @media (min-width: 1024px) {
+      .hero-grid {
+        grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+        gap: 40px;
+      }
+    }
+
+    .hero-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      align-items: flex-start;
+    }
+
+    .release-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: var(--r-pill);
+      border: 1px solid var(--border);
+      background: var(--white);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-muted);
+    }
+
+    .release-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--teal);
+      flex-shrink: 0;
+    }
+
+    .hero-title {
+      font-size: clamp(36px, 5.2vw, 60px);
+      line-height: 1.06;
+      max-width: 14ch;
+    }
+
+    .hero-sub {
+      font-size: clamp(16px, 1.4vw, 18px);
+      line-height: 1.62;
+      color: var(--ink-muted);
+      max-width: 54ch;
+    }
+
+    .hero-ctas {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      width: 100%;
+      padding-top: 4px;
+    }
+
+    @media (max-width: 540px) {
+      .hero-ctas .btn {
+        width: 100%;
+      }
+    }
+
+    .hero-meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px 20px;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    .hero-meta-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--teal);
+      font-weight: 600;
+    }
+
+    .hero-meta-link:hover {
+      text-decoration: underline;
+    }
+
+    /* Hero Hardware Stage */
+    .hero-visual {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .hero-stage {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 550px;
+    }
+
+    .hero-mac-peek {
+      display: none;
+    }
+
+    @media (min-width: 680px) {
+      .hero-stage {
+        justify-content: flex-end;
+        min-height: 580px;
+      }
+
+      .hero-mac-peek {
+        display: block;
+        width: 440px;
+        margin-inline-end: -42px;
+        margin-top: -56px;
+        position: relative;
+        z-index: 1;
+      }
+    }
+
+    .hero-phone-wrap {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 560px;
+    }
+
+    .hero-phone-wrap .phone-bezel {
+      width: 274px;
+    }
+
+    .hero-phone-wrap .phone-bezel[data-os="android"] {
+      width: 286px;
+    }
+
+    .stage-caption {
+      font-size: 13px;
+      color: var(--ink-muted);
+      text-align: center;
+    }
+
+    /* 3. 15 Languages · 6 Writing Systems */
+    .split-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 44px;
+      align-items: center;
+    }
+
+    @media (min-width: 1024px) {
+      .split-grid {
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        gap: 52px;
+      }
+    }
+
+    .script-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 24px;
+    }
+
+    .script-chip {
+      padding: 6px 12px;
+      border-radius: var(--r-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .script-chip--active {
+      background: var(--teal);
+      border-color: var(--teal);
+      color: var(--white);
+    }
+
+    .twin-phones {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 32px;
+    }
+
+    @media (min-width: 640px) {
+      .twin-phones {
+        flex-direction: row;
+        align-items: flex-start;
+        gap: 28px;
+      }
+
+      .twin-phone-col--offset {
+        margin-top: 32px;
+      }
+    }
+
+    .twin-phone-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .twin-phone-col .phone-bezel {
+      width: 252px;
+    }
+
+    .caption-muted {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      text-align: center;
+    }
+
+    /* 4. Signature Tactile Craft — Obsidian Dark Stage */
+    .dark-bento {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 28px;
+      margin-top: 44px;
+    }
+
+    @media (min-width: 1024px) {
+      .dark-bento {
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      }
+    }
+
+    .dark-card {
+      border-radius: var(--r-lg);
+      background: var(--obsidian-card);
+      border: 1px solid var(--obsidian-border);
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 28px;
+    }
+
+    @media (min-width: 640px) {
+      .dark-card {
+        padding: 32px;
+      }
+    }
+
+    .dark-tag {
+      display: inline-flex;
+      align-self: flex-start;
+      padding: 4px 10px;
+      border-radius: var(--r-sm);
+      background: var(--obsidian);
+      border: 1px solid var(--obsidian-border);
+      color: var(--mint);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .dark-card-head {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .dark-card h3 {
+      font-size: 22px;
+      line-height: 1.25;
+    }
+
+    .dark-card p {
+      font-size: 15px;
+      line-height: 1.6;
+      color: var(--obsidian-muted);
+    }
+
+    .dark-card-media {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .dark-card-media .phone-bezel {
+      width: 248px;
+    }
+
+    .fisheye-pair {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 24px;
+      align-items: center;
+    }
+
+    @media (min-width: 640px) {
+      .fisheye-pair {
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+      }
+    }
+
+    .fisheye-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .fisheye-col .phone-bezel {
+      width: 214px;
+    }
+
+    .caption-dark {
+      font-size: 12px;
+      color: var(--obsidian-muted);
+      text-align: center;
+    }
+
+    /* 20s Film Showcase Card & Modal (0 KB video until clicked) */
+    .film-banner {
+      margin-top: 28px;
+      border-radius: var(--r-lg);
+      background: var(--obsidian-card);
+      border: 1px solid var(--obsidian-border);
+      padding: 20px;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 24px;
+      align-items: center;
+    }
+
+    @media (min-width: 900px) {
+      .film-banner {
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+        padding: 24px 28px;
+      }
+    }
+
+    .film-thumb-btn {
+      position: relative;
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      padding: 0;
+      border: 1px solid var(--obsidian-border);
+      border-radius: var(--r-md);
+      overflow: hidden;
+      background: #091311;
+    }
+
+    .film-thumb-btn img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 220ms ease, filter 220ms ease;
+    }
+
+    .film-thumb-btn:hover img {
+      transform: scale(1.015);
+      filter: brightness(1.06);
+    }
+
+    .film-play-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(180deg, rgba(13, 25, 23, 0.08) 0%, rgba(13, 25, 23, 0.42) 100%);
+    }
+
+    .film-play-circle {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      background: var(--mint);
+      color: var(--mint-ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      transition: transform 150ms ease, background-color 150ms ease;
+    }
+
+    .film-thumb-btn:hover .film-play-circle {
+      transform: scale(1.06);
+      background: #91DFBA;
+    }
+
+    .film-play-circle svg {
+      width: 24px;
+      height: 24px;
+      margin-inline-start: 3px;
+    }
+
+    .film-copy {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .film-copy h3 {
+      font-size: 22px;
+      line-height: 1.25;
+    }
+
+    .film-copy p {
+      font-size: 15px;
+      line-height: 1.6;
+      color: var(--obsidian-muted);
+    }
+
+    .hero-film-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--teal);
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .hero-film-btn:hover {
+      text-decoration: underline;
+    }
+
+    .hero-film-btn svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    dialog.film-modal {
+      margin: auto;
+      width: min(960px, calc(100vw - 32px));
+      max-height: calc(100vh - 32px);
+      padding: 0;
+      border: 1px solid var(--obsidian-border);
+      border-radius: var(--r-lg);
+      background: #08110F;
+      color: var(--obsidian-text);
+      box-shadow: 0 32px 80px rgba(0, 0, 0, 0.65);
+      overflow: hidden;
+    }
+
+    dialog.film-modal::backdrop {
+      background: rgba(7, 15, 13, 0.8);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+
+    .film-modal-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--obsidian-border);
+      background: var(--obsidian);
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .film-modal-close {
+      min-height: 36px;
+      padding: 6px 14px;
+      border-radius: var(--r-pill);
+      border: 1px solid var(--obsidian-border);
+      background: var(--obsidian-card);
+      color: var(--obsidian-text);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .film-modal-close:hover {
+      border-color: var(--mint);
+      color: var(--mint);
+    }
+
+    .film-modal-body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #050B0A;
+    }
+
+    .film-modal-body video {
+      display: block;
+      width: 100%;
+      max-height: calc(100vh - 110px);
+      background: #050B0A;
+    }
+
+    /* 5. Everyday Power & Photo Studio */
+    .duo-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 28px;
+    }
+
+    @media (min-width: 900px) {
+      .duo-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 32px;
+      }
+    }
+
+    .editorial-card {
+      border-radius: var(--r-lg);
+      background: var(--white);
+      border: 1px solid var(--border);
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 32px;
+    }
+
+    @media (min-width: 640px) {
+      .editorial-card {
+        padding: 36px;
+      }
+    }
+
+    .editorial-card h3 {
+      font-size: 24px;
+      line-height: 1.2;
+      margin-bottom: 10px;
+    }
+
+    .editorial-card p {
+      font-size: 15px;
+      line-height: 1.62;
+      color: var(--ink-muted);
+    }
+
+    .editorial-card-media {
+      display: flex;
+      justify-content: center;
+    }
+
+    .editorial-card-media .phone-bezel {
+      width: 254px;
+    }
+
+    /* 6. Desktop Pure Native Engines (GPL-3.0 / Commercial) & 3-Metric Benchmark */
+    .desktop-showcase {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 28px;
+      margin-top: 40px;
+      align-items: start;
+    }
+
+    @media (min-width: 900px) {
+      .desktop-showcase {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .desktop-item {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .desktop-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-inline: 4px;
+      font-size: 13px;
+    }
+
+    .desktop-meta strong {
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .desktop-meta span {
+      color: var(--teal);
+      font-size: 12px;
+    }
+
+    .bench-strip {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 18px;
+      margin-top: 40px;
+    }
+
+    @media (min-width: 768px) {
+      .bench-strip {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+
+    .bench-card {
+      border-radius: var(--r-lg);
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .bench-num {
+      font-size: clamp(28px, 3vw, 36px);
+      font-weight: 600;
+      line-height: 1.1;
+      color: var(--teal);
+    }
+
+    .bench-label {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .bench-detail {
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .bench-foot {
+      margin-top: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .bench-foot a {
+      color: var(--teal);
+      font-weight: 600;
+    }
+
+    .bench-foot a:hover {
+      text-decoration: underline;
+    }
+
+    /* 7. Privacy Architecture */
+    .privacy-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 44px;
+      align-items: center;
+    }
+
+    @media (min-width: 1024px) {
+      .privacy-grid {
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        gap: 56px;
+      }
+    }
+
+    .privacy-visual {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .privacy-phone-slot {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 556px;
+    }
+
+    .privacy-phone-slot .phone-bezel {
+      width: 266px;
+    }
+
+    .privacy-phone-slot .phone-bezel[data-os="android"] {
+      width: 280px;
+    }
+
+    .spec-list {
+      margin-top: 28px;
+      border-block: 1px solid var(--border);
+    }
+
+    .spec-row {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+      padding: 20px 14px;
+      border-radius: var(--r-md);
+      transition: background-color 180ms ease;
+    }
+
+    .spec-row + .spec-row {
+      border-top: 1px solid var(--border);
+      border-top-left-radius: 0;
+      border-top-right-radius: 0;
+    }
+
+    .spec-row.is-highlighted {
+      background: rgba(11, 77, 67, 0.055);
+    }
+
+    @media (min-width: 640px) {
+      .spec-row {
+        grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+        gap: 16px;
+      }
+    }
+
+    .spec-key {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--ink);
+    }
+
+    .spec-val {
+      font-size: 15px;
+      line-height: 1.6;
+      color: var(--ink-muted);
+    }
+
+    /* 8. Unified Download Hub */
+    .dl-mobile-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+      margin-top: 36px;
+    }
+
+    @media (min-width: 768px) {
+      .dl-mobile-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .dl-card {
+      border-radius: var(--r-lg);
+      background: var(--obsidian-card);
+      border: 1px solid var(--obsidian-border);
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 22px;
+    }
+
+    .dl-ver {
+      font-size: 12px;
+      color: var(--mint);
+    }
+
+    .dl-card h3 {
+      font-size: 22px;
+      line-height: 1.25;
+      margin-top: 6px;
+    }
+
+    .dl-card p {
+      margin-top: 8px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--obsidian-muted);
+    }
+
+    .dl-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .dl-desktop-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 18px;
+      margin-top: 20px;
+    }
+
+    @media (min-width: 768px) {
+      .dl-desktop-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+
+    .dl-mini {
+      border-radius: var(--r-lg);
+      background: var(--obsidian-sub);
+      border: 1px solid var(--obsidian-border);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .dl-mini-title {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 17px;
+      color: var(--obsidian-text);
+      margin-top: 4px;
+    }
+
+    .dl-mini-meta {
+      font-size: 12px;
+      color: var(--obsidian-muted);
+      margin-top: 4px;
+    }
+
+    .dl-mini-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      font-size: 13px;
+    }
+
+    .dl-mini-links a {
+      color: var(--mint);
+      font-weight: 500;
+    }
+
+    .dl-mini-links a:hover {
+      text-decoration: underline;
+    }
+
+    /* 9. Footer */
+    .site-footer {
+      background: var(--surface-soft);
+      border-top: 1px solid var(--border);
+      padding-block: 36px;
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      align-items: flex-start;
+      justify-content: space-between;
+    }
+
+    @media (min-width: 820px) {
+      .footer-inner {
+        flex-direction: row;
+        align-items: center;
+      }
+    }
+
+    .footer-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    .footer-brand img {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px 24px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-muted);
+    }
+
+    .footer-links a:hover {
+      color: var(--teal);
+    }
+
+    /* Editorial FAQ Accordion */
+    .faq-list {
+      margin-top: 28px;
+      display: grid;
+      gap: 12px;
+      max-width: 820px;
+    }
+
+    .faq-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      overflow: hidden;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .faq-item[open] {
+      border-color: var(--teal);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .faq-item summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 22px;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 16px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+
+    .faq-item summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .faq-item summary svg {
+      width: 18px;
+      height: 18px;
+      flex: none;
+      color: var(--ink-muted);
+      transition: transform 0.2s ease, color 0.2s ease;
+    }
+
+    .faq-item[open] summary svg {
+      transform: rotate(180deg);
+      color: var(--teal);
+    }
+
+    .faq-item p {
+      padding: 0 22px 20px;
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.65;
+      color: var(--ink-muted);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+      }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <h1>VieLotusIM (Sen Việt)</h1>
-    <p>Vietnamese input method. This repository contains the macOS Swift engine and InputMethodKit app, the C++20 Windows and Linux engines and adapters, and a freestanding WebAssembly SDK.</p>
-    <p><a href="try/">Try online (WebAssembly)</a> · <a href="https://github.com/stevedat/VieLotus-IM">Source repository</a> · <a href="https://github.com/stevedat/VieLotus-IM/releases/latest">Releases</a> · <a href="#sec-upstream">Upstream contributions</a> · <a href="https://github.com/stevedat/VieLotus-IM/blob/main/README.vi.md">Tiếng Việt</a></p>
+  <a class="skip-link" href="#main" data-i18n="home.skip">Skip to content</a>
+
+  <!-- 1. Sticky Navigation Bar -->
+  <header class="site-header">
+    <div class="wrap nav-bar">
+      <a class="brand-link" href="#top">
+        <img class="brand-mark" src="assets/mark-color.svg" alt="SenBoard" width="32" height="32">
+        <span>SenBoard</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features" data-i18n="nav.features">Features</a>
+        <a href="#languages" data-i18n="home.nav_languages">15 Languages</a>
+        <a href="#desktop" data-i18n="home.nav_desktop">Desktop</a>
+        <a href="#privacy" data-i18n="home.nav_privacy">Privacy</a>
+        <a href="showcase.html" data-i18n="footer.showcase">Keyboard demos</a>
+      </nav>
+
+      <div class="nav-actions">
+        <label class="lang-picker">
+          <span id="site-lang-code" aria-hidden="true">EN</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+          <select id="site-lang-select" data-label="nav.lang_label" aria-label="Site language"></select>
+        </label>
+        <a class="btn btn-primary btn-sm" href="#download" data-i18n="nav.download">Download</a>
+      </div>
+    </div>
   </header>
 
-  <main>
-    <h2>Repository scope</h2>
-    <ul>
-      <li>macOS: Swift engine, InputMethodKit app, tests and CLI regression suite.</li>
-      <li>Windows and Linux: C++20 engine and native input method adapters.</li>
-      <li>WebAssembly: freestanding C++20 <code>wasm32</code> SDK (<code>CrossPlatform/wasm-sdk/</code>) and <a href="try/">browser playground</a> built from the same C++20 engine source.</li>
-      <li>iOS and Android app projects are distributed separately and are not in this repository.</li>
-    </ul>
+  <main id="main">
+    <!-- 2. Asymmetric Hero with Real iOS / Android + macOS Media -->
+    <section class="hero" id="top">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <span class="release-pill">
+            <span class="release-dot" aria-hidden="true"></span>
+            <span class="mono" data-i18n="home.release_badge">v2.1 Calm Keyboard Workspace · 15 Langs</span>
+          </span>
 
-    <h2>Build</h2>
-    <pre><code>swift build
-swift test
-swift run VieLotusCLI --benchmark --json</code></pre>
+          <h1 class="hero-title" data-i18n="home.hero_title">Type. Capture. Remember.</h1>
 
-    <h2>Regression suite</h2>
-    <p>The checked-in 9,091-case primary suite currently passes 9,091/9,091. In the symmetric no-context replay, 362/369 (98.10%) pass; the unique-path preservation group passes 179/179 (100%). These figures describe the checked-in CLI suite, not behavior in every app or device. Run the command above to reproduce them.</p>
+          <p class="hero-sub" data-i18n="home.hero_sub">
+            Your calm keyboard workspace. Jot Quick Notes (up to 500 chars), pin Living Reminders that auto-hide in 0ms, guard your Private Clipboard Vault, and type across 15 offline languages — 100% on-device.
+          </p>
 
-    <h2 id="downloads">Downloads</h2>
-    <table>
-      <thead><tr><th>Platform</th><th>Source / download</th></tr></thead>
-      <tbody>
-        <tr><td>macOS</td><td><a href="https://github.com/stevedat/VieLotus-IM/releases/latest/download/VieLotusIM.pkg">Installer</a> · <code>brew install --cask stevedat/tap/vielotusim</code> · or build from this repository</td></tr>
-        <tr><td>Windows</td><td><a href="https://github.com/stevedat/VieLotus-IM/releases/latest/download/VieLotus-Store-Setup.exe">Microsoft Store Signed Installer</a> · <a href="https://github.com/stevedat/VieLotus-IM/releases/latest/download/VieLotus-Setup-x64.exe">Setup x64 (.exe)</a> · <a href="https://github.com/stevedat/VieLotus-IM/releases/latest/download/VieLotus-Setup-arm64.exe">Setup ARM64 (.exe)</a> · <a href="https://apps.microsoft.com/detail/9PF5K64GXXSH">Microsoft Store</a></td></tr>
-        <tr><td>Linux</td><td><a href="https://github.com/stevedat/VieLotus-IM/releases/latest">Debian packages</a> or build from this repository</td></tr>
-        <tr><td>iOS / Android</td><td><a href="https://apps.apple.com/us/app/sen-vi%E1%BB%87t/id6821782799">App Store</a> · <a href="https://play.google.com/store/apps/details?id=org.vielotus.hardwarekeyboard">Google Play</a>; application source is not included here.</td></tr>
-      </tbody>
-    </table>
+          <div class="hero-ctas">
+            <a class="btn btn-primary" href="https://apps.apple.com/app/id6821782799" target="_blank" rel="noopener noreferrer">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.68-.82 1.13-1.97 1.01-3.12-.97.04-2.15.65-2.85 1.47-.62.72-1.17 1.89-1.02 3.01 1.09.08 2.19-.55 2.86-1.36z"/></svg>
+              <span data-i18n="dl.ios_btn">Download on App Store</span>
+            </a>
+            <a class="btn btn-secondary" href="https://play.google.com/store/apps/details?id=org.vielotus.hardwarekeyboard" target="_blank" rel="noopener noreferrer">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.6 2.4c-.36.38-.6.96-.6 1.7v15.8c0 .74.24 1.32.6 1.7l.09.08 8.85-8.85v-.21L3.69 2.32 3.6 2.4zm11.8 11.8l-2.95-2.95v-.21l2.95-2.95.07.04 3.49 1.98c1 .56 1 1.49 0 2.05l-3.49 1.98-.07.06zm-2.88-2.15L4.55 20.02c.36.38.96.43 1.64.05l9.3-5.28-2.97-2.74zm0-2.1l2.97-2.74-9.3-5.28c-.68-.38-1.28-.33-1.64.05l7.97 7.97z"/></svg>
+              <span data-i18n="dl.and_btn">Get it on Google Play</span>
+            </a>
+          </div>
 
-    <h2 id="sec-upstream">Upstream contributions</h2>
-    <p>Patches, regression tests, and packaging changes submitted to peer open-source input methods and operating-system packages:</p>
-    <table>
-      <thead><tr><th>Project &amp; maintainer</th><th>Pull requests</th><th>Contributed fix / scope</th></tr></thead>
-      <tbody>
-        <tr><td><a href="https://github.com/ptrinh/viettelex">VietTelex</a> · Phil Trịnh (<a href="https://github.com/ptrinh">@ptrinh</a>)</td><td><a href="https://github.com/ptrinh/viettelex/pull/133">#133</a> (Merged)<br><a href="https://github.com/ptrinh/viettelex/pull/164">#164</a> (Merged)</td><td>Post-toned <code>V-C-V</code> syllable splitting (<code>dduowcj+u</code>); preserve literal <code>aa</code>/<code>ee</code> elongation after <code>ư</code>/<code>ơ</code> (<code>uwfaaa</code> → <code>ừaaa</code>, <code>owfaaa</code> → <code>ờaaa</code>).</td></tr>
-        <tr><td><a href="https://github.com/uvie-project/uvie-rs">UVie</a> · <a href="https://github.com/uvie-project">@uvie-project</a></td><td><a href="https://github.com/uvie-project/uvie-rs/pull/20">uvie-rs #20</a> (Merged)<br><a href="https://github.com/uvie-project/uvie-mac/pull/25">uvie-mac #25</a> (Merged)</td><td>Rust FSM post-toned closed-syllable continuation (<code>dduowcj+u</code>) and macOS <code>IMKInputController</code> multi-syllable buffer sync.</td></tr>
-        <tr><td><a href="https://github.com/ngosen/ngosen">Ngó Sen</a> · Nguyễn Phi (<a href="https://github.com/nguyenphivn">@nguyenphivn</a>)</td><td><a href="https://github.com/ngosen/ngosen/pull/764">#764</a> (Open)<br><a href="https://github.com/ngosen/ngosen/pull/768">#768</a> (Open)</td><td>Show non-dictionary prefixes immediately in preedit (<code>rose</code>, keeping <code>khuỷu</code>); preserve stretched words on <code>Space</code> (<code>uwfaaa</code> → <code>ừaaa </code>).</td></tr>
-        <tr><td><a href="https://github.com/LotusInputMethod/fcitx5-lotus">fcitx5-lotus</a> · Nguyễn Hoàng Kỳ (<a href="https://github.com/nhktmdzhg">@nhktmdzhg</a>)</td><td><a href="https://github.com/LotusInputMethod/fcitx5-lotus/pull/697">#697</a> (Open)<br><a href="https://github.com/LotusInputMethod/fcitx5-lotus/pull/698">#698</a> (Open)</td><td>Restore non-Vietnamese words before digits in Macro mode (<code>test123</code>, keeping <code>k8s</code>); preserve <code>a</code>/<code>e</code> elongation after <code>ư</code>/<code>ơ</code> (<code>uwfaaa</code> → <code>ừaaa</code>).</td></tr>
-        <tr><td><a href="https://github.com/xmannv/xkey">XKey</a> · <a href="https://github.com/xmannv">@xmannv</a></td><td><a href="https://github.com/xmannv/xkey/pull/338">#338</a> (Open)</td><td>Keep completed horn/breve syllables intact on trailing <code>w</code> and Backspace (<code>dduowcjw</code> → <code>đượcw</code>, <code>⌫</code> → <code>được</code>).</td></tr>
-        <tr><td><a href="https://github.com/tonyminibot/Vikey">Vikey</a> · <a href="https://github.com/tonyminibot">@tonyminibot</a></td><td><a href="https://github.com/tonyminibot/Vikey/pull/126">#126</a> (Open)</td><td>Preserve completed horn/breve syllables on trailing <code>w</code> and retain both <code>w</code> keys on English restore (<code>awkward</code>).</td></tr>
-        <tr><td>OS packaging, reports &amp; open spec</td><td><a href="https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577">Ubuntu LP #2172577</a><br><a href="https://github.com/stevedat/VieLotus-IM/blob/main/Resources/typing-modes.yml">typing-modes.yml</a></td><td><code>.debdiff</code> registering <code>im:vi</code> in Ubuntu <code>language-selector</code>; MIT macOS <code>Bundle ID</code> rules and technical reports (<a href="https://github.com/phuongtai/ViKey/issues/1">phuongtai/ViKey#1</a>, <a href="https://github.com/tr-nam/rustype/issues/1">tr-nam/rustype#1</a>).</td></tr>
-      </tbody>
-    </table>
-    <p>Full ledger with live status badges: <a href="https://github.com/stevedat/VieLotus-IM/blob/main/docs/ECOSYSTEM_CONTRIBUTIONS.md">English</a> · <a href="https://github.com/stevedat/VieLotus-IM/blob/main/docs/ECOSYSTEM_CONTRIBUTIONS.vi.md">Tiếng Việt</a>.</p>
+          <div class="hero-meta-row">
+            <span data-i18n="home.desktop_note">Also open-source (GPL-3.0 / Dual-License) for macOS, Windows &amp; Linux (v2.0.11)</span>
+            <button type="button" class="hero-film-btn" data-open-film>
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+              <span data-i18n="home.watch_film">Watch 20s film</span>
+            </button>
+            <a class="hero-meta-link" href="showcase.html" data-i18n="home.try_showcase">Try interactive demo</a>
+          </div>
+        </div>
 
-    <h2>License and privacy</h2>
-    <p>Project-owned source in this repository is MIT licensed, except third-party materials with separate notices. See <a href="https://github.com/stevedat/VieLotus-IM/blob/main/docs/THIRD_PARTY_NOTICES.md">third-party notices</a>. Typing is processed locally by the engine. The macOS updater contacts GitHub for release checks and downloads after user action. The optional feedback form sends submitted reports to its configured service.</p>
-    <p><a href="privacy.html">Privacy details</a> · <a href="support.html">Installation help</a> · <a href="feedback.html">Feedback</a></p>
+        <div class="hero-visual">
+          <div class="hero-stage">
+            <div class="hero-mac-peek">
+              <div class="desktop-frame desktop-frame--mac">
+                <picture>
+                  <source srcset="assets/showcase/mac-hero.webp?v=5" type="image/webp">
+                  <img src="assets/showcase/mac-hero.png?v=5" alt="SenBoard macOS Messages with native Input Source menu bar popover" width="1440" height="900" decoding="async">
+                </picture>
+              </div>
+            </div>
+
+            <div class="hero-phone-wrap">
+              <div class="phone-bezel" id="hero-phone-frame" data-os="ios">
+                <div class="phone-screen">
+                  <picture data-os-pane="ios" data-i18n-shot="ios-hero">
+                    <source srcset="assets/showcase/ios-hero.webp?v=5" type="image/webp">
+                    <img src="assets/showcase/ios-hero.png?v=5" alt="SenBoard v2.1 Calm Keyboard Workspace on iPhone — Inline Quick Notes, 5-slot predictions and 15 languages offline" width="760" height="1651" fetchpriority="high" decoding="async">
+                  </picture>
+                  <picture data-os-pane="android" hidden>
+                    <source srcset="assets/showcase/android-hero.webp?v=5" type="image/webp">
+                    <img src="assets/showcase/android-hero.png?v=5" alt="SenBoard v2.1 Calm Keyboard Workspace on Android — 15 languages with 0 Internet permissions" width="760" height="1351" decoding="async">
+                  </picture>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- iOS / Android Real Device Switcher (Hero) -->
+          <div class="os-toggle" role="group" data-label="home.os_toggle_label" aria-label="Switch device preview">
+            <button type="button" class="os-toggle-btn" data-os-switch="ios" aria-pressed="true">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.68-.82 1.13-1.97 1.01-3.12-.97.04-2.15.65-2.85 1.47-.62.72-1.17 1.89-1.02 3.01 1.09.08 2.19-.55 2.86-1.36z"/></svg>
+              <span>iOS</span>
+            </button>
+            <button type="button" class="os-toggle-btn" data-os-switch="android" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.48l1.84-3.18a.49.49 0 0 0-.18-.67.49.49 0 0 0-.67.18l-1.86 3.22A11.4 11.4 0 0 0 12 8c-1.7 0-3.3.37-4.73 1.03L5.41 5.81a.49.49 0 0 0-.67-.18.49.49 0 0 0-.18.67l1.84 3.18C3.68 11 1.88 13.78 1.6 17h20.8c-.28-3.22-2.08-6-4.8-7.52zM7 14.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm10 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/></svg>
+              <span>Android</span>
+            </button>
+          </div>
+          <p class="stage-caption" id="hero-stage-caption" data-i18n="home.hero_caption_ios">iOS 16+ · Core runs with Allow Full Access OFF · SenFlex local App Group</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 15 Languages · 6 Writing Systems -->
+    <section class="sec sec-white" id="languages">
+      <div class="wrap split-grid">
+        <div>
+          <div class="sec-head">
+            <h2 class="sec-title" data-i18n="home.lang_title">Fifteen languages across six writing systems.</h2>
+            <p class="sec-lead" data-i18n="home.lang_sub">
+              5-slot fast predictions, Slide to Type, and 15 languages across 6 writing systems in one tap — completely offline with zero cloud dictionaries.
+            </p>
+          </div>
+
+          <div class="script-chips" aria-label="Supported languages and scripts">
+            <span class="script-chip script-chip--active">EN</span>
+            <span class="script-chip">VI · Telex / VNI</span>
+            <span class="script-chip">FR · AZERTY</span>
+            <span class="script-chip">DE · QWERTZ</span>
+            <span class="script-chip">ES</span>
+            <span class="script-chip">PT</span>
+            <span class="script-chip">IT</span>
+            <span class="script-chip">ID</span>
+            <span class="script-chip">中文 · Pinyin T9</span>
+            <span class="script-chip">繁體 · Zhuyin</span>
+            <span class="script-chip">日本語 · Kana 12-Key</span>
+            <span class="script-chip">한국어 · Hangul</span>
+            <span class="script-chip">العربية · RTL</span>
+            <span class="script-chip">ไทย · Kedmanee</span>
+            <span class="script-chip">РУ · JCUKEN</span>
+          </div>
+        </div>
+
+        <div class="twin-phones">
+          <div class="twin-phone-col">
+            <div class="phone-bezel">
+              <div class="phone-screen">
+                <picture data-i18n-shot="ios-scripts">
+                  <source srcset="assets/showcase/ios-scripts.webp?v=5" type="image/webp">
+                  <img src="assets/showcase/ios-scripts.png?v=5" alt="SenBoard 6 Global Script Engines Offline — Pinyin T9, Zhuyin, Kana 12-Key, Hangul, Arabic RTL, Thai and Russian" width="720" height="1564" loading="lazy" decoding="async">
+                </picture>
+              </div>
+            </div>
+            <span class="caption-muted" data-i18n="home.cap_scripts">6 Global Script Engines Offline</span>
+          </div>
+
+          <div class="twin-phone-col twin-phone-col--offset">
+            <div class="phone-bezel">
+              <div class="phone-screen">
+                <picture data-i18n-shot="ios-slide">
+                  <source srcset="assets/showcase/ios-slide.webp?v=5" type="image/webp">
+                  <img src="assets/showcase/ios-slide.png?v=5" alt="SenBoard 5-slot fast predictions, Slide to Type glide ribbon, and Smart Bilingual Vietnamese-English auto-restore" width="720" height="1564" loading="lazy" decoding="async">
+                </picture>
+              </div>
+            </div>
+            <span class="caption-muted" data-i18n="home.cap_slide">5-Slot Predictions · Smart Bilingual</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Signature Tactile Craft — Obsidian Dark Stage -->
+    <section class="sec sec-dark" id="features">
+      <div class="wrap">
+        <div class="sec-head">
+          <h2 class="sec-title" data-i18n="home.craft_title">Type, capture, ink &amp; recall — without leaving chat.</h2>
+          <p class="sec-lead" data-i18n="home.craft_sub">
+            Everything runs locally inside your keyboard: Inline Quick Notes, OTP-shielded Clipboard Vault, Living Reminders, 15-language handwriting, and 2D Fish-Eye quick phrases.
+          </p>
+        </div>
+
+        <div class="dark-bento">
+          <article class="dark-card">
+            <div class="dark-card-head">
+              <span class="dark-tag" data-i18n="home.hwr_tag">Offline Ink Engine</span>
+              <h3 data-i18n="home.hwr_title">Offline 15-Language Handwriting Pad</h3>
+              <p data-i18n="home.hwr_sub">
+                Zero cloud round-trips. Recognizes strokes locally on iOS and via the optional split Handwriting Pack on Android.
+              </p>
+            </div>
+            <div class="dark-card-media">
+              <div class="phone-bezel phone-bezel--dark">
+                <div class="phone-screen">
+                  <picture data-i18n-shot="ios-handwriting">
+                    <source srcset="assets/showcase/ios-handwriting.webp?v=5" type="image/webp">
+                    <img src="assets/showcase/ios-handwriting.png?v=5" alt="SenBoard Offline 15-Language Handwriting Pad recognizing Hanzi strokes locally" width="720" height="1564" loading="lazy" decoding="async">
+                  </picture>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="dark-card">
+            <div class="dark-card-head">
+              <span class="dark-tag" data-i18n="home.fisheye_tag">Quick Notes &amp; Spatial Recall</span>
+              <h3 data-i18n="home.fisheye_title">Inline Quick Notes &amp; 2D Fish-Eye Phrases</h3>
+              <p data-i18n="home.fisheye_sub">
+                Switch between Notes (up to 500 chars), Clip, and Remind inside the keyboard — or glide the 2D Fish-Eye honeycomb lens across iPhone, Android, and macOS.
+              </p>
+            </div>
+            <div class="fisheye-pair">
+              <div class="fisheye-col">
+                <div class="desktop-frame desktop-frame--mac desktop-frame--dark">
+                  <picture>
+                    <source srcset="assets/showcase/mac-fisheye.webp?v=5" type="image/webp">
+                    <img src="assets/showcase/mac-fisheye.png?v=5" alt="SenBoard 2D Fish-Eye Quick Phrases overlay inside macOS Mail" width="1440" height="900" loading="lazy" decoding="async">
+                  </picture>
+                </div>
+                <span class="caption-dark" data-i18n="home.cap_mac_fisheye">macOS · 2D Fish-Eye Quick Phrases</span>
+              </div>
+              <div class="fisheye-col">
+                <div class="phone-bezel phone-bezel--dark">
+                  <div class="phone-screen">
+                    <picture data-i18n-shot="ios-fisheye">
+                      <source srcset="assets/showcase/ios-fisheye.webp?v=5" type="image/webp">
+                      <img src="assets/showcase/ios-fisheye.png?v=5" alt="SenBoard Inline Quick Notes and 2D Fish-Eye Quick Phrases grid on iPhone" width="720" height="1564" loading="lazy" decoding="async">
+                    </picture>
+                    <video class="phone-loop-video" data-loop-slug="notes" muted loop playsinline preload="none" width="480" height="1040" aria-hidden="true" hidden></video>
+                  </div>
+                </div>
+                <span class="caption-dark" data-i18n="home.cap_mobile_fisheye">iOS &amp; Android · Touch &amp; Glide</span>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <!-- 20-Second Real Product Film (0 KB video loaded until user clicks Play) -->
+        <div class="film-banner">
+          <button type="button" class="film-thumb-btn" data-open-film data-label="home.watch_film" aria-label="Watch 20s film">
+            <picture id="film-banner-pic">
+              <source srcset="assets/video/senboard-v21-poster-landscape.webp?v=2" type="image/webp">
+              <img src="assets/video/senboard-v21-poster-landscape.jpg?v=2" alt="SenBoard v2.1 20-second product film preview — 5-slot predictions, Inline Quick Notes, 0ms Living Reminders &amp; OTP-shielded Clipboard Vault" width="1280" height="720" loading="lazy" decoding="async">
+            </picture>
+            <span class="film-play-overlay" aria-hidden="true">
+              <span class="film-play-circle">
+                <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+              </span>
+            </span>
+          </button>
+          <div class="film-copy">
+            <span class="dark-tag mono" data-i18n="home.film_badge">20s · 30fps Product Film</span>
+            <h3 data-i18n="home.film_title">See SenBoard v2.1 in motion.</h3>
+            <p data-i18n="home.film_sub">5-slot predictions and Slide to Type across 15 offline languages, Inline Quick Notes (500 chars) + 2D Fish-Eye phrases, Living Reminders with 0ms auto-hide, and an OTP-shielded Clipboard Vault.</p>
+            <button type="button" class="btn btn-mint btn-sm" data-open-film>
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+              <span data-i18n="home.watch_film">Watch 20s film</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Everyday Precision & Photo Memory Studio -->
+    <section class="sec sec-paper">
+      <div class="wrap duo-grid">
+        <article class="editorial-card">
+          <div>
+            <h3 data-i18n="home.numpad_title">Private Clipboard Vault &amp; One-Tap “000” Numpad</h3>
+            <p data-i18n="home.numpad_sub">
+              Default-OFF tap-only Clipboard Vault automatically shields OTP and password fields, paired with a dedicated “000” currency key and instant Quick Settings.
+            </p>
+          </div>
+          <div class="editorial-card-media">
+            <div class="phone-bezel">
+              <div class="phone-screen">
+                <picture data-i18n-shot="ios-numpad">
+                  <source srcset="assets/showcase/ios-numpad.webp?v=5" type="image/webp">
+                  <img src="assets/showcase/ios-numpad.png?v=5" alt="SenBoard Private Clipboard Vault with OTP protection, Quick Settings and One-Tap 000 Currency Numpad" width="720" height="1564" loading="lazy" decoding="async">
+                </picture>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="editorial-card">
+          <div>
+            <h3 data-i18n="home.photo_title">Living Reminder Effects &amp; Photo Studio — SenFlex</h3>
+            <p data-i18n="home.photo_sub">
+              Pin gentle countdown reminders (up to 80 chars with SenFlex; 48 chars Free) over frosted Liquid Glass photo backdrops with breathing glow that auto-hides in 0ms the instant you type. One-time unlock, no subscription.
+            </p>
+          </div>
+          <div class="editorial-card-media">
+            <div class="phone-bezel">
+              <div class="phone-screen">
+                <picture data-i18n-shot="ios-photo">
+                  <source srcset="assets/showcase/ios-photo.webp?v=5" type="image/webp">
+                  <img src="assets/showcase/ios-photo.png?v=5" alt="SenBoard Living Reminder Effects with 0ms auto-hide and Photo Studio over Liquid Glass keys" width="720" height="1564" loading="lazy" decoding="async">
+                </picture>
+                <video class="phone-loop-video" data-loop-slug="reminder" muted loop playsinline preload="none" width="480" height="1040" aria-hidden="true" hidden></video>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 6. Desktop Pure Native Engines (v2.0.11, GPL-3.0 / Commercial) & Mandatory 3-Metric Benchmark -->
+    <section class="sec sec-white" id="desktop">
+      <div class="wrap">
+        <div class="sec-head">
+          <h2 class="sec-title" data-i18n="home.desktop_title">Pure native engines for macOS, Windows, and Linux.</h2>
+          <p class="sec-lead" data-i18n="home.desktop_sub">
+            Built on official InputMethodKit, C++20 Text Services Framework, and IBus / Fcitx5 — zero CGEventTap, zero Accessibility prompts, dual-licensed GNU GPL v3.0 &amp; Commercial.
+          </p>
+        </div>
+
+        <div class="desktop-showcase">
+          <div class="desktop-item">
+            <div class="desktop-frame desktop-frame--mac desktop-frame--dark">
+              <picture>
+                <source srcset="assets/showcase/mac-ghostty.webp?v=5" type="image/webp">
+                <img src="assets/showcase/mac-ghostty.png?v=5" alt="SenBoard macOS Pure Swift 6 InputMethodKit running UTF-16 Direct Replacement in Ghostty terminal and Claude Code" width="1440" height="900" loading="lazy" decoding="async">
+              </picture>
+            </div>
+            <div class="desktop-meta">
+              <strong>macOS · Pure Swift 6 InputMethodKit</strong>
+              <span class="mono">UTF-16 Direct Replacement · 0 CGEventTap</span>
+            </div>
+          </div>
+
+          <div class="desktop-item">
+            <div class="desktop-frame desktop-frame--win">
+              <picture data-i18n-win="true">
+                <source srcset="assets/showcase/win-tsf.webp?v=5" type="image/webp">
+                <img src="assets/showcase/win-tsf.png?v=5" alt="SenBoard Windows 11 Native C++20 Text Services Framework x64 and ARM64X Store Signed" width="1440" height="810" loading="lazy" decoding="async">
+              </picture>
+            </div>
+            <div class="desktop-meta">
+              <strong>Windows 11 · C++20 TSF (x64 &amp; ARM64X)</strong>
+              <span class="mono">Microsoft Store Signed · Win + Space</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mandatory 3-Metric Smart Bilingual Benchmark Strip (2026-10-19 · 9,091 cases) -->
+        <div class="bench-strip" id="benchmarks" aria-label="Smart Bilingual benchmark results">
+          <div class="bench-card">
+            <div class="bench-num mono">100.00%</div>
+            <div class="bench-label" data-i18n="home.bm_primary">Primary regression suite</div>
+            <div class="bench-detail mono">9,091 / 9,091 cases</div>
+          </div>
+          <div class="bench-card">
+            <div class="bench-num mono">97.33%</div>
+            <div class="bench-label" data-i18n="home.bm_sym">Symmetric no-context (ambiguous_both_sides)</div>
+            <div class="bench-detail mono">365 / 375 cases</div>
+          </div>
+          <div class="bench-card">
+            <div class="bench-num mono">100.00%</div>
+            <div class="bench-label" data-i18n="home.bm_single">Single-path Vietnamese (whitelist_safe = never)</div>
+            <div class="bench-detail mono">182 / 182 cases</div>
+          </div>
+        </div>
+
+        <div class="bench-foot">
+          <span class="mono" data-i18n="home.bm_note">Measured 2026-10-19 on the open 9,091-case VieLotus regression suite.</span>
+          <div style="display:flex; gap:18px; flex-wrap:wrap;">
+            <a href="research.html" data-i18n="footer.research">Technical notes</a>
+            <a href="showcase.html" data-i18n="home.try_showcase">Try interactive demo</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. Verifiable 100% Offline Privacy with iOS / Android Switcher -->
+    <section class="sec sec-paper" id="privacy">
+      <div class="wrap privacy-grid">
+        <div class="privacy-visual">
+          <div class="os-toggle" role="group" data-label="home.os_toggle_label" aria-label="Switch device preview">
+            <button type="button" class="os-toggle-btn" data-os-switch="ios" aria-pressed="true">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.68-.82 1.13-1.97 1.01-3.12-.97.04-2.15.65-2.85 1.47-.62.72-1.17 1.89-1.02 3.01 1.09.08 2.19-.55 2.86-1.36z"/></svg>
+              <span>iOS</span>
+            </button>
+            <button type="button" class="os-toggle-btn" data-os-switch="android" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.48l1.84-3.18a.49.49 0 0 0-.18-.67.49.49 0 0 0-.67.18l-1.86 3.22A11.4 11.4 0 0 0 12 8c-1.7 0-3.3.37-4.73 1.03L5.41 5.81a.49.49 0 0 0-.67-.18.49.49 0 0 0-.18.67l1.84 3.18C3.68 11 1.88 13.78 1.6 17h20.8c-.28-3.22-2.08-6-4.8-7.52zM7 14.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm10 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/></svg>
+              <span>Android</span>
+            </button>
+          </div>
+
+          <div class="privacy-phone-slot">
+            <div class="phone-bezel" id="privacy-phone-frame" data-os="ios">
+              <div class="phone-screen">
+                <picture data-os-pane="ios" data-i18n-shot="ios-privacy">
+                  <source srcset="assets/showcase/ios-privacy.webp?v=5" type="image/webp">
+                  <img src="assets/showcase/ios-privacy.png?v=5" alt="SenBoard iOS Privacy Audit — Allow Full Access OFF, Split-Pack Offline, 0 bytes telemetry" width="720" height="1564" loading="lazy" decoding="async">
+                </picture>
+                <picture data-os-pane="android" hidden>
+                  <source srcset="assets/showcase/android-privacy.webp?v=5" type="image/webp">
+                  <img src="assets/showcase/android-privacy.png?v=5" alt="SenBoard Android Privacy Audit — INTERNET Permission NONE, Split-Pack Offline, 0 bytes telemetry" width="720" height="1280" decoding="async">
+                </picture>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h2 class="sec-title" data-i18n="home.priv_title">Private by architecture, not by promise.</h2>
+
+          <div class="spec-list">
+            <div class="spec-row is-highlighted" id="spec-row-ios">
+              <div class="spec-key">iOS &amp; iPadOS</div>
+              <div class="spec-val" data-i18n="home.priv_ios">Free tier runs completely with Allow Full Access OFF. Optional SenFlex features (Quick Notes, Multi-Reminders, default-OFF Clipboard Vault) use Full Access solely for on-device App Group sync — 100% offline inside your sandbox.</div>
+            </div>
+            <div class="spec-row" id="spec-row-android">
+              <div class="spec-key">Android</div>
+              <div class="spec-val" data-i18n="home.priv_android">Main SenBoard IME declares 0 INTERNET permissions; optional 15-language handwriting models and CJK lexicons ship in the separate SenBoard Handwriting Pack companion APK.</div>
+            </div>
+            <div class="spec-row">
+              <div class="spec-key" data-i18n="home.priv_desktop_k">Desktop (GPL-3.0)</div>
+              <div class="spec-val" data-i18n="home.priv_desktop">Official InputMethodKit on macOS, official TSF on Windows, IBus &amp; Fcitx5 on Linux — auditable dual-licensed source (GPL-3.0 / Commercial) with 0 bytes telemetry.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. Unified Download Hub (Mobile v2.1.0 + Desktop v2.0.11 GPL-3.0 / Commercial) -->
+    <section class="sec sec-dark" id="download">
+      <div class="wrap">
+        <div class="sec-head">
+          <h2 class="sec-title" data-i18n="home.dl_title">Ready on every device you type on.</h2>
+          <p class="sec-lead" data-i18n="home.dl_sub">
+            Mobile v2.1.0 with SenFlex Lifetime (One-Time Unlock) on App Store &amp; Google Play, paired with SHA-256 verified Desktop installers (v2.0.11, GPL-3.0 / Commercial).
+          </p>
+        </div>
+
+        <div class="dl-mobile-grid">
+          <div class="dl-card">
+            <div>
+              <div class="dl-ver mono">Mobile v2.1.0</div>
+              <h3>App Store (iOS &amp; iPadOS 16+)</h3>
+              <p data-i18n="dl.ios_desc">Native Swift keyboard workspace: Inline Quick Notes, Living Reminder Effects (0ms auto-hide), Private Clipboard Vault, 5-slot predictions, offline handwriting &amp; SenFlex Lifetime.</p>
+            </div>
+            <div class="dl-actions">
+              <a class="btn btn-mint" href="https://apps.apple.com/app/id6821782799" target="_blank" rel="noopener noreferrer" data-i18n="dl.ios_btn">Download on App Store</a>
+              <a class="btn btn-dark-outline" href="support.html" data-i18n="dl.guide_btn">Setup guide</a>
+            </div>
+          </div>
+
+          <div class="dl-card">
+            <div>
+              <div class="dl-ver mono">Mobile v2.1.0</div>
+              <h3>Google Play (Android 8.0+)</h3>
+              <p data-i18n="dl.and_desc">15-language keyboard workspace with 0 INTERNET permissions: Quick Notes, Living Reminders, Private Clipboard Vault, Photo Studio, SenFlex Lifetime &amp; split Handwriting Pack.</p>
+            </div>
+            <div class="dl-actions">
+              <a class="btn btn-mint" href="https://play.google.com/store/apps/details?id=org.vielotus.hardwarekeyboard" target="_blank" rel="noopener noreferrer" data-i18n="dl.and_btn">Get it on Google Play</a>
+              <a class="btn btn-dark-outline" href="https://play.google.com/store/apps/details?id=org.vielotus.handwritingpack" target="_blank" rel="noopener noreferrer" data-i18n="home.hwr_pack_btn">Handwriting Pack</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="dl-desktop-grid">
+          <div class="dl-mini">
+            <div>
+              <div class="dl-ver mono">macOS Universal</div>
+              <div class="dl-mini-title">VieLotusIM.pkg</div>
+              <div class="dl-mini-meta mono">3.83 MB · Apple Silicon &amp; Intel · GPL-3.0 v2.0.11</div>
+            </div>
+            <div class="dl-mini-links">
+              <a href="https://senboard.app/download/macos">VieLotusIM.pkg</a>
+              <a href="https://senboard.app/download/checksums">checksums.sha256</a>
+            </div>
+          </div>
+
+          <div class="dl-mini">
+            <div>
+              <div class="dl-ver mono">Windows 10 / 11</div>
+              <div class="dl-mini-title">VieLotus-Store-Setup.exe</div>
+              <div class="dl-mini-meta mono">Store Signed + Offline x64 &amp; ARM64X · GPL-3.0 v2.0.11</div>
+            </div>
+            <div class="dl-mini-links">
+              <a href="https://senboard.app/download/windows">Store Setup</a>
+              <a href="https://apps.microsoft.com/detail/9PF5K64GXXSH" target="_blank" rel="noopener noreferrer">Microsoft Store</a>
+              <a href="https://senboard.app/download/windows-x64">x64 .exe</a>
+              <a href="https://senboard.app/download/windows-arm64">ARM64 .exe</a>
+            </div>
+          </div>
+
+          <div class="dl-mini">
+            <div>
+              <div class="dl-ver mono">Linux (IBus / Fcitx5)</div>
+              <div class="dl-mini-title">vielotus_2.0.11_amd64.deb</div>
+              <div class="dl-mini-meta mono">All-in-One .deb (amd64 &amp; arm64) · GPL-3.0 v2.0.11</div>
+            </div>
+            <div class="dl-mini-links">
+              <a href="https://senboard.app/download/linux-amd64">.deb amd64</a>
+              <a href="https://senboard.app/download/linux-arm64">.deb arm64</a>
+              <a href="https://senboard.app/download/checksums">checksums.sha256</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. Questions & Privacy Architecture (Matches FAQPage Schema 1:1) -->
+    <section class="sec sec-paper" id="faq">
+      <div class="wrap">
+        <div class="sec-head">
+          <h2 class="sec-title" data-i18n="home.faq_title">Questions &amp; Privacy Architecture</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>
+              <span data-i18n="home.faq_q1">Do Quick Notes, Reminders, or Clipboard Vault sync to any cloud?</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </summary>
+            <p data-i18n="home.faq_a1">No. Everything stays 100% on-device. Clipboard Vault is off by default, reads only when you explicitly tap, blocks password and OTP fields, and unpinned clips are never included in backups.</p>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span data-i18n="home.faq_q2">Do I need Allow Full Access on iPhone and iPad?</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </summary>
+            <p data-i18n="home.faq_a2">No for core typing. All 15 languages, swipe glide, 5-slot predictions, and offline handwriting work with Allow Full Access turned OFF. Optional SenFlex features only use Full Access for local on-device App Group sync.</p>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span data-i18n="home.faq_q3">Is SenFlex a monthly subscription, and what are the character limits?</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </summary>
+            <p data-i18n="home.faq_a3">SenFlex Lifetime is a one-time unlock with no recurring subscription. Quick Notes hold up to 500 characters per note, while Living Reminders support up to 48 characters on Free and 80 characters with SenFlex and auto-hide in 0ms as you type.</p>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span data-i18n="home.faq_q4">Which 15 languages and benchmarks are verified offline?</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </summary>
+            <p data-i18n="home.faq_a4">15 languages across 6 scripts (Latin, Pinyin 26/T9, Zhuyin, Kana 12-Key, Hangul, Arabic RTL, Thai Kedmanee, Russian JCUKEN) plus offline handwriting. Vietnamese Smart Bilingual is verified on 9,091 cases (2026-10-19): 100.00% Primary, 97.33% ambiguous_both_sides, and 100.00% (182/182) single-path whitelist_safe = never.</p>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span data-i18n="home.faq_q5">Does SenBoard work on macOS, Windows, and Linux too?</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </summary>
+            <p data-i18n="home.faq_a5">Yes. Desktop editions run natively via InputMethodKit (macOS), Text Services Framework (Windows 10/11), and IBus / Fcitx5 (Linux) under a GNU GPL v3.0 or Commercial dual license with SHA-256 verified installers.</p>
+          </details>
+        </div>
+      </div>
+    </section>
   </main>
 
-  <footer><a href="https://github.com/stevedat/VieLotus-IM">GitHub</a> · <a href="https://github.com/stevedat/VieLotus-IM/blob/main/LICENSE">MIT License</a></footer>
+  <!-- 9. Minimal Footer -->
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <img src="assets/mark-color.svg" alt="SenBoard" width="24" height="24">
+        <span data-i18n="home.footer_copy">Powered by VieLotus Engine · © 2026 SenBoard. 100% offline.</span>
+      </div>
+
+      <nav class="footer-links" aria-label="Footer">
+        <a href="support.html" data-i18n="nav.support">Support</a>
+        <a href="feedback.html" data-i18n="footer.contact">Feedback</a>
+        <a href="showcase.html" data-i18n="footer.showcase">Showcase</a>
+        <a href="research.html" data-i18n="footer.research">Research</a>
+        <a href="privacy.html" data-i18n="footer.privacy">Privacy</a>
+        <a href="terms.html" data-i18n="footer.terms">Terms</a>
+        <a href="https://senboard.app/download/checksums">SHA-256</a>
+      </nav>
+    </div>
+  </footer>
+
+  <!-- 20-Second Film Dialog (loads MP4 only on Play) -->
+  <dialog class="film-modal" id="film-modal" aria-labelledby="film-modal-title">
+    <div class="film-modal-bar">
+      <span id="film-modal-title" data-i18n="home.film_title">See SenBoard v2.1 in motion.</span>
+      <button type="button" class="film-modal-close" id="film-modal-close" data-i18n="home.film_close">Close</button>
+    </div>
+    <div class="film-modal-body">
+      <video id="film-video" controls playsinline preload="none" poster="assets/video/senboard-v21-poster-landscape.webp?v=2"></video>
+    </div>
+  </dialog>
+
+  <script src="assets/senboard-i18n-v1.js?v=14"></script>
+  <script src="assets/senboard-pages-v2.js?v=14"></script>
+  <script>
+    (() => {
+      const I18N = window.SENBOARD_HOME_I18N || { en: {} };
+      const LANGS = window.SENBOARD_LANGS || [{ code: "en", short: "EN", native: "English" }];
+      const LOCALIZED_SHOT_LANGS = new Set(["vi", "es", "pt", "fr", "de", "id", "it", "zh-hans", "zh-hant", "ja", "ko", "ar", "th", "ru"]);
+      const SHOT_VER = "v=5";
+      const OG_VER = "v=4";
+      const VIDEO_VER = "v=2";
+      const reducedMotionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+      let currentLang = "en";
+      let currentOS = /Android/i.test(navigator.userAgent || "") ? "android" : "ios";
+
+      function activateLoopVideo(vid) {
+        const nextSrc = vid.dataset.pendingSrc;
+        if (!nextSrc) return;
+        if (vid.getAttribute("src") !== nextSrc) {
+          vid.classList.remove("is-ready");
+          vid.setAttribute("src", nextSrc);
+          vid.load();
+        }
+        if (vid.readyState >= 2) vid.classList.add("is-ready");
+        const playP = vid.play();
+        if (playP && typeof playP.catch === "function") playP.catch(() => {});
+      }
+
+      const loopObserver = typeof IntersectionObserver === "function"
+        ? new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+              const vid = entry.target;
+              if (vid.hidden) return;
+              if (entry.isIntersecting) {
+                activateLoopVideo(vid);
+              } else {
+                vid.pause();
+              }
+            });
+          }, { threshold: 0.25 })
+        : null;
+
+      document.querySelectorAll(".phone-loop-video").forEach((vid) => {
+        const markReady = () => {
+          if (!vid.hidden && vid.getAttribute("src") === vid.dataset.pendingSrc) {
+            vid.classList.add("is-ready");
+          }
+        };
+        vid.addEventListener("loadeddata", markReady);
+        vid.addEventListener("playing", markReady);
+        if (loopObserver) loopObserver.observe(vid);
+      });
+
+      function syncPhoneLoops(lang) {
+        const reduceMotion = !!(reducedMotionQuery && reducedMotionQuery.matches);
+        const supported = !reduceMotion && (lang === "en" || lang === "vi");
+        document.querySelectorAll(".phone-loop-video").forEach((vid) => {
+          const slug = vid.getAttribute("data-loop-slug");
+          if (!supported || !slug) {
+            vid.pause();
+            vid.classList.remove("is-ready");
+            vid.removeAttribute("src");
+            delete vid.dataset.pendingSrc;
+            vid.hidden = true;
+            return;
+          }
+          const nextSrc = `assets/video/senboard-v21-loop-${slug}-${lang}.mp4?${VIDEO_VER}`;
+          const shotSlug = slug === "notes" ? "ios-fisheye" : "ios-photo";
+          const posterUrl = lang === "vi"
+            ? `assets/showcase/i18n/vi/${shotSlug}.webp?${SHOT_VER}`
+            : `assets/showcase/${shotSlug}.webp?${SHOT_VER}`;
+          vid.setAttribute("poster", posterUrl);
+          vid.hidden = false;
+          if (vid.dataset.pendingSrc !== nextSrc) {
+            vid.dataset.pendingSrc = nextSrc;
+            vid.classList.remove("is-ready");
+            if (vid.getAttribute("src")) {
+              vid.setAttribute("src", nextSrc);
+              vid.load();
+              const playP = vid.play();
+              if (playP && typeof playP.catch === "function") playP.catch(() => {});
+            }
+          }
+          if (!loopObserver) activateLoopVideo(vid);
+        });
+      }
+
+      if (reducedMotionQuery && typeof reducedMotionQuery.addEventListener === "function") {
+        reducedMotionQuery.addEventListener("change", () => syncPhoneLoops(currentLang));
+      }
+
+      function tr(key) {
+        return (I18N[currentLang] && I18N[currentLang][key]) || (I18N.en && I18N.en[key]) || "";
+      }
+
+      const select = document.getElementById("site-lang-select");
+      if (select && select.options.length === 0) {
+        LANGS.forEach((item) => {
+          const opt = document.createElement("option");
+          opt.value = item.code;
+          opt.textContent = item.native;
+          select.appendChild(opt);
+        });
+      }
+
+      function applyLocalizedMedia(lang) {
+        const useLocalized = LOCALIZED_SHOT_LANGS.has(lang);
+        document.querySelectorAll("picture[data-i18n-shot]").forEach((pic) => {
+          const slug = pic.getAttribute("data-i18n-shot");
+          const source = pic.querySelector('source[type="image/webp"]');
+          const img = pic.querySelector("img");
+          const webpUrl = useLocalized ? `assets/showcase/i18n/${lang}/${slug}.webp?${SHOT_VER}` : `assets/showcase/${slug}.webp?${SHOT_VER}`;
+          if (source && source.srcset !== webpUrl) {
+            source.srcset = webpUrl;
+          }
+          if (img) {
+            const fallbackUrl = useLocalized ? webpUrl : `assets/showcase/${slug}.png?${SHOT_VER}`;
+            if (img.getAttribute("src") !== fallbackUrl) {
+              img.setAttribute("src", fallbackUrl);
+            }
+          }
+        });
+
+        document.querySelectorAll("picture[data-i18n-win]").forEach((pic) => {
+          const source = pic.querySelector('source[type="image/webp"]');
+          const img = pic.querySelector("img");
+          const webpUrl = lang === "vi" ? `assets/showcase/win-tsf-vi.webp?${SHOT_VER}` : `assets/showcase/win-tsf.webp?${SHOT_VER}`;
+          if (source && source.srcset !== webpUrl) source.srcset = webpUrl;
+          if (img) img.setAttribute("src", lang === "vi" ? webpUrl : `assets/showcase/win-tsf.png?${SHOT_VER}`);
+        });
+
+        const filmPic = document.getElementById("film-banner-pic");
+        if (filmPic) {
+          const suffix = lang === "vi" ? "-vi" : "";
+          const source = filmPic.querySelector('source[type="image/webp"]');
+          const img = filmPic.querySelector("img");
+          const posterWebp = `assets/video/senboard-v21-poster-landscape${suffix}.webp?${VIDEO_VER}`;
+          const posterJpg = `assets/video/senboard-v21-poster-landscape${suffix}.jpg?${VIDEO_VER}`;
+          if (source && source.srcset !== posterWebp) source.srcset = posterWebp;
+          if (img && img.getAttribute("src") !== posterJpg) img.setAttribute("src", posterJpg);
+        }
+
+        syncPhoneLoops(lang);
+      }
+
+      function applyPlatformPreview(os) {
+        currentOS = os === "android" ? "android" : "ios";
+
+        document.querySelectorAll("[data-os-switch]").forEach((btn) => {
+          btn.setAttribute("aria-pressed", btn.dataset.osSwitch === currentOS ? "true" : "false");
+        });
+
+        const heroFrame = document.getElementById("hero-phone-frame");
+        const privFrame = document.getElementById("privacy-phone-frame");
+        if (heroFrame) heroFrame.setAttribute("data-os", currentOS);
+        if (privFrame) privFrame.setAttribute("data-os", currentOS);
+
+        document.querySelectorAll("[data-os-pane]").forEach((pane) => {
+          const isMatch = pane.getAttribute("data-os-pane") === currentOS;
+          pane.hidden = !isMatch;
+          if (isMatch) {
+            const img = pane.querySelector("img");
+            if (img && img.loading === "lazy") img.loading = "eager";
+          }
+        });
+
+        const heroCap = document.getElementById("hero-stage-caption");
+        if (heroCap) {
+          const capKey = currentOS === "android" ? "home.hero_caption_android" : "home.hero_caption_ios";
+          heroCap.setAttribute("data-i18n", capKey);
+          const capText = tr(capKey);
+          if (capText) heroCap.textContent = capText;
+        }
+
+        const rowIos = document.getElementById("spec-row-ios");
+        const rowAnd = document.getElementById("spec-row-android");
+        if (rowIos && rowAnd) {
+          rowIos.classList.toggle("is-highlighted", currentOS === "ios");
+          rowAnd.classList.toggle("is-highlighted", currentOS === "android");
+        }
+      }
+
+      document.querySelectorAll("[data-os-switch]").forEach((btn) => {
+        btn.addEventListener("click", () => applyPlatformPreview(btn.dataset.osSwitch));
+      });
+
+      // Zero-initial-load 20s Product Film Modal
+      const filmModal = document.getElementById("film-modal");
+      const filmVideo = document.getElementById("film-video");
+      const filmClose = document.getElementById("film-modal-close");
+
+      function openFilmModal() {
+        if (!filmModal || !filmVideo) return;
+        const portrait = window.innerWidth < 640;
+        const orient = portrait ? "portrait" : "landscape";
+        const suffix = currentLang === "vi" ? "-vi" : "";
+        const src = `assets/video/senboard-v21-demo-${orient}${suffix}.mp4?${VIDEO_VER}`;
+        const poster = `assets/video/senboard-v21-poster-${orient}${suffix}.webp?${VIDEO_VER}`;
+        if (filmVideo.getAttribute("src") !== src) {
+          filmVideo.setAttribute("poster", poster);
+          filmVideo.setAttribute("src", src);
+          filmVideo.load();
+        }
+        if (typeof filmModal.showModal === "function") {
+          filmModal.showModal();
+        } else {
+          filmModal.setAttribute("open", "");
+        }
+        const playPromise = filmVideo.play();
+        if (playPromise && typeof playPromise.catch === "function") {
+          playPromise.catch(() => {});
+        }
+      }
+
+      function closeFilmModal() {
+        if (!filmModal || !filmVideo) return;
+        filmVideo.pause();
+        if (typeof filmModal.close === "function" && filmModal.open) {
+          filmModal.close();
+        } else {
+          filmModal.removeAttribute("open");
+        }
+      }
+
+      document.querySelectorAll("[data-open-film]").forEach((btn) => {
+        btn.addEventListener("click", openFilmModal);
+      });
+      if (filmClose) filmClose.addEventListener("click", closeFilmModal);
+      if (filmModal) {
+        filmModal.addEventListener("click", (ev) => {
+          if (ev.target === filmModal) closeFilmModal();
+        });
+        filmModal.addEventListener("cancel", () => {
+          if (filmVideo) filmVideo.pause();
+        });
+      }
+
+      function setSiteLang(lang, updateAddress) {
+        const normalized = window.SenBoardSite ? window.SenBoardSite.normalizeLang(lang) : lang;
+        currentLang = I18N[normalized] ? normalized : "en";
+        document.documentElement.lang = currentLang;
+        document.documentElement.dir = currentLang === "ar" ? "rtl" : "ltr";
+
+        const dict = I18N[currentLang] || I18N.en;
+        const resolvedTitle = dict.pageTitle || I18N.en.pageTitle;
+        const resolvedDesc = dict.metaDesc || I18N.en.metaDesc;
+        const resolvedOgTitle = dict.ogTitle || resolvedTitle;
+        const resolvedOgDesc = dict.ogDesc || resolvedDesc;
+        const canonicalHref = currentLang === "en" ? "https://senboard.app/" : `https://senboard.app/?lang=${currentLang}`;
+        const ogImageUrl = `https://senboard.app/assets/og-image-${currentLang}.png?${OG_VER}`;
+
+        if (resolvedTitle) document.title = resolvedTitle;
+        const metaDesc = document.querySelector('meta[name="description"]');
+        if (metaDesc && resolvedDesc) metaDesc.setAttribute("content", resolvedDesc);
+
+        const canonicalEl = document.getElementById("canonical-link") || document.querySelector('link[rel="canonical"]');
+        if (canonicalEl) canonicalEl.setAttribute("href", canonicalHref);
+
+        const setMetaProp = (selector, val) => {
+          const el = document.querySelector(selector);
+          if (el && val) el.setAttribute("content", val);
+        };
+        setMetaProp('meta[property="og:url"]', canonicalHref);
+        setMetaProp('meta[property="og:title"]', resolvedOgTitle);
+        setMetaProp('meta[property="og:description"]', resolvedOgDesc);
+        setMetaProp('meta[property="og:image"]', ogImageUrl);
+        setMetaProp('meta[name="twitter:title"]', resolvedOgTitle);
+        setMetaProp('meta[name="twitter:description"]', resolvedOgDesc);
+        setMetaProp('meta[name="twitter:image"]', ogImageUrl);
+
+        document.querySelectorAll("[data-i18n]").forEach((el) => {
+          const val = tr(el.getAttribute("data-i18n"));
+          if (val) el.textContent = val;
+        });
+
+        document.querySelectorAll("[data-label]").forEach((el) => {
+          const val = tr(el.getAttribute("data-label"));
+          if (val) el.setAttribute("aria-label", val);
+        });
+
+        applyLocalizedMedia(currentLang);
+        if (filmModal && filmVideo && !filmModal.open && filmVideo.getAttribute("src")) {
+          const wantSuffix = currentLang === "vi" ? "-vi" : "";
+          const curSrc = filmVideo.getAttribute("src") || "";
+          const hasVi = curSrc.includes("-vi.mp4");
+          if ((wantSuffix === "-vi") !== hasVi) {
+            filmVideo.pause();
+            filmVideo.removeAttribute("src");
+            filmVideo.load();
+          }
+        }
+
+        if (select && select.value !== currentLang) {
+          select.value = currentLang;
+        }
+        const meta = LANGS.find((l) => l.code === currentLang);
+        const codeEl = document.getElementById("site-lang-code");
+        if (codeEl) codeEl.textContent = meta ? meta.short : currentLang.toUpperCase();
+
+        if (window.SenBoardSite) {
+          window.SenBoardSite.rememberLanguage(currentLang, updateAddress);
+          window.SenBoardSite.updateLinks(currentLang);
+          window.SenBoardSite.syncLanguageOnlyElements(currentLang);
+        }
+      }
+
+      if (select) {
+        select.addEventListener("change", () => setSiteLang(select.value, true));
+      }
+
+      const bootLang = window.SenBoardSite ? window.SenBoardSite.initialLanguage() : "en";
+      applyPlatformPreview(currentOS);
+      setSiteLang(bootLang, false);
+    })();
+  </script>
 </body>
 </html>

@@ -1,0 +1,370 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://senboard.app/</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru"/>
+  </url>
+  <url>
+    <loc>https://senboard.app/?lang=vi</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.95</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru"/>
+  </url>
+  <url>
+    <loc>https://senboard.app/?lang=es</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru"/>
+  </url>
+  <url>
+    <loc>https://senboard.app/?lang=pt</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru"/>
+  </url>
+  <url>
+    <loc>https://senboard.app/?lang=fr</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru"/>
+  </url>
+  <url>
+    <loc>https://senboard.app/?lang=de</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru"/>
+  </url>
+  <url>
+    <loc>https://senboard.app/?lang=id</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru"/>
+  </url>
+  <url>
+    <loc>https://senboard.app/?lang=it</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru"/>
+  </url>
+  <url>
+    <loc>https://senboard.app/?lang=zh-hans</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru"/>
+  </url>
+  <url>
+    <loc>https://senboard.app/?lang=zh-hant</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru"/>
+  </url>
+  <url>
+    <loc>https://senboard.app/?lang=ja</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru"/>
+  </url>
+  <url>
+    <loc>https://senboard.app/?lang=ko</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru"/>
+  </url>
+  <url>
+    <loc>https://senboard.app/?lang=ar</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru"/>
+  </url>
+  <url>
+    <loc>https://senboard.app/?lang=th</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru"/>
+  </url>
+  <url>
+    <loc>https://senboard.app/?lang=ru</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://senboard.app/"/>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://senboard.app/?lang=vi"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://senboard.app/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://senboard.app/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://senboard.app/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://senboard.app/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="id" href="https://senboard.app/?lang=id"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://senboard.app/?lang=it"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://senboard.app/?lang=zh-hans"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://senboard.app/?lang=zh-hant"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://senboard.app/?lang=ja"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://senboard.app/?lang=ko"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://senboard.app/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="th" href="https://senboard.app/?lang=th"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://senboard.app/?lang=ru"/>
+  </url>
+  <url>
+    <loc>https://senboard.app/support</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://senboard.app/research</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://senboard.app/showcase</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.75</priority>
+  </url>
+  <url>
+    <loc>https://senboard.app/feedback</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://senboard.app/privacy</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://senboard.app/terms</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.4</priority>
+  </url>
+</urlset>

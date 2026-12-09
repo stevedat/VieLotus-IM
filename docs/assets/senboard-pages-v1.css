@@ -1,0 +1,51 @@
+:root {
+  --sb-ink: #142e2a;
+  --sb-accent: #0b4d43;
+  --sb-paper: #f8f7f2;
+  --sb-line: #d2dcd6;
+  --sb-muted: #48625b;
+  --sb-display: "Bricolage Grotesque", "Be Vietnam Pro", system-ui, sans-serif;
+  --sb-body: "Be Vietnam Pro", system-ui, sans-serif;
+}
+.sb-page * { box-sizing: border-box; }
+.sb-page [hidden] { display: none !important; }
+.sb-page { margin: 0; background: var(--sb-paper); color: var(--sb-ink); font: 1rem/1.65 var(--sb-body); }
+.sb-page a { color: var(--sb-accent); text-underline-offset: .19em; }
+.sb-page :focus-visible { outline: 3px solid var(--sb-accent); outline-offset: 3px; }
+.sb-wrap { width: min(100% - 2.5rem, 68rem); margin-inline: auto; }
+.sb-skip { position: fixed; z-index: 5; inset: .5rem auto auto .5rem; background: white; padding: .65rem; transform: translateY(-200%); }
+.sb-skip:focus { transform: none; }
+.sb-header { border-block-end: 1px solid var(--sb-line); }
+.sb-bar, .sb-footer .sb-wrap { display: flex; align-items: center; justify-content: space-between; gap: .4rem 1.25rem; flex-wrap: wrap; padding-block: .65rem; }
+.sb-brand, .sb-nav { display: flex; align-items: center; gap: .6rem; }
+.sb-brand { min-height: 44px; font: 800 1.3rem var(--sb-display); text-decoration: none; }
+.sb-brand img { border-radius: 8px; }
+.sb-nav { flex-wrap: wrap; gap: .15rem 1.15rem; }
+.sb-nav a { display: inline-flex; align-items: center; min-height: 44px; font-size: .875rem; text-decoration: none; }
+.sb-nav a:hover, .sb-nav a[aria-current] { text-decoration: underline; }
+.sb-locale { display: inline-flex; border: 1px solid var(--sb-line); border-radius: 999px; padding: 2px; }
+.sb-locale button { border: 0; border-radius: inherit; min-width: 44px; min-height: 44px; background: transparent; color: var(--sb-accent); font: 700 .78rem var(--sb-body); cursor: pointer; }
+.sb-locale button[aria-pressed="true"] { background: var(--sb-accent); color: white; }
+.sb-hero { padding-block: clamp(2.25rem, 7vw, 5rem) clamp(1.75rem, 4vw, 3rem); }
+.sb-hero h1, .sb-feedback h1 { margin: 0; font: 800 clamp(2.3rem, 6vw, 4.45rem)/1.06 var(--sb-display); letter-spacing: -.04em; text-wrap: balance; }
+.sb-hero p { max-width: 56ch; margin: .85rem 0 0; color: var(--sb-muted); }
+.sb-article { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: clamp(1.5rem, 5vw, 4rem); padding-block-end: 4rem; }
+.sb-toc { align-self: start; border-block-start: 1px solid var(--sb-line); padding-block-start: .85rem; }
+.sb-toc ul { list-style: none; padding: 0; margin: 0; }
+.sb-toc a { display: inline-flex; min-height: 44px; align-items: center; font-size: .9rem; }
+.sb-copy { min-width: 0; border: 1px solid var(--sb-line); border-radius: 1.35rem; background: #fff; padding: 0 clamp(1rem, 4vw, 2.65rem); }
+.sb-copy section { padding-block: 1.6rem; scroll-margin-top: 1rem; }
+.sb-copy section + section { border-block-start: 1px solid var(--sb-line); }
+.sb-copy h2 { font: 750 clamp(1.35rem, 3.2vw, 1.85rem)/1.24 var(--sb-display); letter-spacing: -.02em; margin: 0 0 .65rem; }
+.sb-copy p, .sb-copy ol { margin: 0; }
+.sb-copy p + p, .sb-copy li + li { margin-top: .65rem; }
+.sb-copy ol { padding-inline-start: 1.4rem; }
+.sb-copy code { overflow-wrap: anywhere; background: #edf3ef; border-radius: .3rem; padding: .1em .3em; }
+.sb-footer { border-block-start: 1px solid var(--sb-line); color: var(--sb-muted); font-size: .875rem; }
+.sb-feedback { width: min(100%, 43rem); margin-inline: auto; }
+.sb-feedback .sb-hero { padding-block-end: 1rem; }
+@media (max-width: 680px) {
+  .sb-article { grid-template-columns: minmax(0, 1fr); }
+  .sb-toc ul { display: flex; flex-wrap: wrap; column-gap: 1rem; }
+  .sb-header .sb-nav { justify-content: center; }
+}

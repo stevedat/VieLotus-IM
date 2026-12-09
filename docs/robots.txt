@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /download/
+Disallow: /google6775694ae4c6fd94.html
+
+Sitemap: https://senboard.app/sitemap.xml

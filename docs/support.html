@@ -1,19 +1,153 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Installation — VieLotusIM</title><style>body{max-width:760px;margin:3rem auto;padding:0 1.25rem;font:16px/1.55 system-ui,sans-serif}</style></head>
-<body>
-  <h1>Installation</h1>
-  <p>Download installers from the <a href="https://github.com/stevedat/VieLotus-IM/releases/latest">latest GitHub Release</a>. Check the release notes for supported versions and architectures.</p>
-  <h2>macOS</h2>
-  <p>Install <a href="https://github.com/stevedat/VieLotus-IM/releases/latest/download/VieLotusIM.pkg">VieLotusIM.pkg</a>. Then add Sen Việt in System Settings → Keyboard → Text Input → Edit.</p>
-  <h2>Windows</h2>
-  <p>Install via <a href="https://github.com/stevedat/VieLotus-IM/releases/latest/download/VieLotus-Store-Setup.exe">VieLotus-Store-Setup.exe</a> (Microsoft Corporation signed, x64 &amp; ARM64), offline Inno Setup installers (<a href="https://github.com/stevedat/VieLotus-IM/releases/latest/download/VieLotus-Setup-x64.exe">VieLotus-Setup-x64.exe</a> / <a href="https://github.com/stevedat/VieLotus-IM/releases/latest/download/VieLotus-Setup-arm64.exe">VieLotus-Setup-arm64.exe</a>, bundling ARM64X + 32-bit WOW64), or directly from the <a href="https://apps.microsoft.com/detail/9PF5K64GXXSH">Microsoft Store</a>. After opening Sen Việt once to register the TSF input processor, press <code>Win + Space</code> and choose Sen Việt.</p>
-  <h2>Linux</h2>
-  <p>Download the Debian package matching your architecture from Releases or use the <a href="https://launchpad.net/~stevedat/+archive/ubuntu/vielotus">Launchpad PPA</a> instructions. The repository also contains source build instructions.</p>
-  <h2>iOS and Android</h2>
-  <p>Install from the <a href="https://apps.apple.com/us/app/sen-vi%E1%BB%87t/id6821782799">App Store</a> or <a href="https://play.google.com/store/apps/details?id=org.vielotus.hardwarekeyboard">Google Play</a>. These application projects are maintained outside this repository.</p>
-  <h2>Report an issue</h2>
-  <p>Use <a href="https://github.com/stevedat/VieLotus-IM/issues">GitHub Issues</a> or the <a href="feedback.html">feedback form</a>. Review any text, diagnostics, or files before submitting.</p>
-  <p><a href="index.html">Project overview</a> · <a href="privacy.html">Privacy</a></p>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title data-title-vi="Cài đặt và hỗ trợ — SenBoard" data-title-en="Setup and support — SenBoard">Setup and support — SenBoard</title>
+  <meta name="description" content="Choose your device to install and enable the SenBoard keyboard on iPhone, iPad, Android, macOS, Windows, and Linux.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="apple-itunes-app" content="app-id=6821782799">
+  <link rel="canonical" href="https://senboard.app/support">
+  <meta property="og:site_name" content="SenBoard">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://senboard.app/support">
+  <meta property="og:title" content="Setup and support — SenBoard">
+  <meta property="og:description" content="Choose your device to install and enable the SenBoard keyboard on iPhone, iPad, Android, macOS, Windows, and Linux.">
+  <meta property="og:image" content="https://senboard.app/assets/og-image-en.png?v=4">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="SenBoard — Calm Keyboard Workspace with Inline Quick Notes, Living Reminders (0ms auto-hide), Private Clipboard Vault &amp; 15 offline languages.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Setup and support — SenBoard">
+  <meta name="twitter:description" content="Choose your device to install and enable the SenBoard keyboard on iPhone, iPad, Android, macOS, Windows, and Linux.">
+  <meta name="twitter:image" content="https://senboard.app/assets/og-image-en.png?v=4">
+  <meta name="twitter:image:alt" content="SenBoard — Born in Vietnam. Built for the world. Multilingual keyboard with Slide to Type and Fish-eye quick phrases.">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "name": "Setup and support — SenBoard",
+        "url": "https://senboard.app/support",
+        "description": "Step-by-step setup guide to install and enable SenBoard on iPhone, iPad, Android, macOS, Windows, and Linux."
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "SenBoard", "item": "https://senboard.app/" },
+          { "@type": "ListItem", "position": 2, "name": "Support", "item": "https://senboard.app/support" }
+        ]
+      }
+    ]
+  }
+  </script>
+  <meta name="theme-color" content="#0B4D43">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="icon" href="assets/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&display=swap">
+  <link rel="stylesheet" href="assets/senboard-pages-v2.css?v=3">
+</head>
+<body class="sb-page" data-sb-page="support">
+  <a class="sb-skip" href="#main"><span data-sub-i18n="skip" data-vi="Đến nội dung" data-en="Skip to content">Skip to content</span></a>
+  <header class="sb-header">
+    <div class="sb-wrap sb-bar">
+      <a class="sb-brand" href="/"><img src="assets/app-icon-512x512.png" alt="" width="32" height="32">SenBoard</a>
+      <nav class="sb-nav" aria-label="Navigation" data-vi-label="Điều hướng" data-en-label="Navigation">
+          <a href="/support" aria-current="page"><span data-sub-i18n="nav_support" data-vi="Hỗ trợ" data-en="Support">Support</span></a>
+          <a href="/feedback"><span data-sub-i18n="nav_feedback" data-vi="Góp ý" data-en="Feedback">Feedback</span></a>
+      </nav>
+      <div class="sb-locale" role="group" aria-label="Site language"></div>
+    </div>
+  </header>
+  <main class="sb-wrap" id="main" tabindex="-1">
+    <div class="sb-hero">
+      <h1><span data-sub-i18n="support_h1" data-vi="Cài đặt và hỗ trợ" data-en="Setup and support">Setup and support</span></h1>
+      <p><span data-sub-i18n="support_sub" data-vi="Chọn thiết bị của bạn để cài và bật bàn phím SenBoard." data-en="Choose your device to install and enable SenBoard.">Choose your device to install and enable SenBoard.</span></p>
+    </div>
+    <div class="sb-article">
+      <nav class="sb-toc" aria-label="On this page" data-vi-label="Mục lục" data-en-label="On this page">
+        <ul>
+          <li><a href="#iphone-ipad"><span data-sub-i18n="support_ios" data-vi="iPhone và iPad" data-en="iPhone and iPad">iPhone and iPad</span></a></li>
+          <li><a href="#android"><span data-sub-i18n="support_android" data-vi="Android" data-en="Android">Android</span></a></li>
+          <li><a href="#senflex-workspace"><span data-vi="Ghi chú, Nhắc việc &amp; Kho Clipboard" data-en="Notes, Reminders &amp; Clipboard Vault">Notes, Reminders &amp; Clipboard Vault</span></a></li>
+          <li><a href="#macos"><span data-sub-i18n="support_macos" data-vi="macOS 13 trở lên" data-en="macOS 13 or later">macOS 13 or later</span></a></li>
+          <li><a href="#windows"><span data-sub-i18n="support_windows" data-vi="Windows 10 và 11" data-en="Windows 10 and 11">Windows 10 and 11</span></a></li>
+          <li><a href="#linux"><span data-sub-i18n="support_linux" data-vi="Linux" data-en="Linux">Linux</span></a></li>
+          <li><a href="#contact"><span data-sub-i18n="support_help" data-vi="Bạn cần trợ giúp?" data-en="Need help?">Need help?</span></a></li>
+        </ul>
+      </nav>
+      <div class="sb-copy">
+        <section id="iphone-ipad">
+          <h2><span data-sub-i18n="support_ios" data-vi="iPhone và iPad" data-en="iPhone and iPad">iPhone and iPad</span></h2>
+          <div data-lang-content="vi" lang="vi" hidden><ol><li>Tải SenBoard trên <a href="https://apps.apple.com/app/id6821782799">App Store</a>.</li><li>Mở <strong>Cài đặt → Cài đặt chung → Bàn phím → Các bàn phím → Thêm bàn phím mới</strong> và chọn SenBoard.</li><li>Giữ phím quả địa cầu để đổi sang SenBoard. Bạn có thể gõ mà không cần bật Cho phép truy cập đầy đủ.</li></ol></div>
+          <div data-lang-content="en" lang="en"><ol><li>Get SenBoard from the <a href="https://apps.apple.com/app/id6821782799">App Store</a>.</li><li>Open <strong>Settings → General → Keyboard → Keyboards → Add New Keyboard</strong> and choose SenBoard.</li><li>Touch and hold the globe key to switch. You can type without enabling Allow Full Access.</li></ol></div>
+        </section>
+        <section id="android">
+          <h2><span data-sub-i18n="support_android" data-vi="Android" data-en="Android">Android</span></h2>
+          <div data-lang-content="vi" lang="vi" hidden><ol><li>Tải SenBoard trên <a href="https://play.google.com/store/apps/details?id=org.vielotus.hardwarekeyboard">Google Play</a>.</li><li>Mở ứng dụng, làm theo hướng dẫn để bật và chọn SenBoard trong cài đặt bàn phím của thiết bị.</li></ol></div>
+          <div data-lang-content="en" lang="en"><ol><li>Get SenBoard from <a href="https://play.google.com/store/apps/details?id=org.vielotus.hardwarekeyboard">Google Play</a>.</li><li>Open the app and follow the prompts to enable and select SenBoard in your device’s keyboard settings.</li></ol></div>
+        </section>
+        <section id="senflex-workspace">
+          <h2><span data-vi="Ghi chú, Nhắc việc &amp; Kho Clipboard" data-en="Notes, Reminders &amp; Clipboard Vault">Notes, Reminders &amp; Clipboard Vault</span></h2>
+          <div data-lang-content="vi" lang="vi" hidden>
+            <ol>
+              <li><strong>Ghi chú tức thì &amp; Hiệu ứng Nhắc:</strong> Chọn tab <em>Ghi chú</em> (tối đa 500 ký tự mỗi ghi chú) hoặc <em>Nhắc việc</em> ngay trên thanh công cụ bàn phím. Lời nhắc hỗ trợ tối đa 48 ký tự ở bản Free (80 ký tự khi mở khóa SenFlex trọn đời một lần) và tự động ẩn sau 0ms ngay khi bạn gõ.</li>
+              <li><strong>Kho Clipboard riêng tư (mặc định tắt):</strong> Bật trong Cài đặt SenBoard nếu cần dùng. Hệ thống tự chặn trường OTP và mật khẩu; chỉ mục đã ghim mới được xuất khi bạn chủ động sao lưu.</li>
+              <li><strong>Quyền truy cập đầy đủ trên iPhone/iPad:</strong> Gõ 15 ngôn ngữ và viết tay offline không cần bật quyền này. Các tính năng SenFlex (Ghi chú, Hiệu ứng Nhắc, Kho Clipboard, Photo Studio) chỉ dùng quyền để đồng bộ App Group cục bộ 100% trên thiết bị.</li>
+            </ol>
+          </div>
+          <div data-lang-content="en" lang="en">
+            <ol>
+              <li><strong>Inline Quick Notes &amp; Living Reminders:</strong> Open the <em>Notes</em> tab (up to 500 characters per note) or <em>Remind</em> directly on the keyboard toolbar. Living Reminders support up to 48 characters on Free (80 characters with the one-time SenFlex Lifetime unlock) and auto-hide in 0ms the instant you type.</li>
+              <li><strong>Private Clipboard Vault (off by default):</strong> Enable it inside SenBoard Settings only if needed. OTP and password fields are automatically shielded, and unpinned clips are never included in backups.</li>
+              <li><strong>Allow Full Access on iPhone/iPad:</strong> Core 15-language typing and offline handwriting run with Full Access OFF. Optional SenFlex workspace features use Full Access solely for 100% offline on-device App Group sync.</li>
+            </ol>
+          </div>
+        </section>
+        <section id="macos">
+          <h2><span data-sub-i18n="support_macos" data-vi="macOS 13 trở lên" data-en="macOS 13 or later">macOS 13 or later</span></h2>
+          <div data-lang-content="vi" lang="vi" hidden><ol><li>Mở <a href="https://senboard.app/download/macos">VieLotusIM.pkg</a> để cài đặt trên Apple Silicon hoặc Intel.</li><li>Mở <strong>Cài đặt hệ thống → Bàn phím → Nguồn đầu vào → Sửa</strong>, nhấn <strong>+</strong>, thêm SenBoard (mục Tiếng Việt), sau đó chọn hoặc thêm các ngôn ngữ gõ trong Cài đặt SenBoard.</li></ol></div>
+          <div data-lang-content="en" lang="en"><ol><li>Open <a href="https://senboard.app/download/macos">VieLotusIM.pkg</a> to install on Apple Silicon or Intel.</li><li>Open <strong>System Settings → Keyboard → Input Sources → Edit</strong>, click <strong>+</strong>, add SenBoard (listed under Vietnamese), then switch or add multilingual typing layouts in SenBoard Settings.</li></ol></div>
+        </section>
+        <section id="windows">
+          <h2><span data-sub-i18n="support_windows" data-vi="Windows 10 và 11" data-en="Windows 10 and 11">Windows 10 and 11</span></h2>
+          <div data-lang-content="vi" lang="vi" hidden><ol><li>Cài từ <a href="https://apps.microsoft.com/detail/9PF5K64GXXSH">Microsoft Store</a> hoặc tải bộ cài ngoại tuyến <a href="https://senboard.app/download/windows-x64">x64</a> hay <a href="https://senboard.app/download/windows-arm64">ARM64</a>.</li><li>Mở SenBoard từ menu Start lần đầu, sau đó nhấn <kbd>Win</kbd> + <kbd>Space</kbd> để chọn kiểu gõ Telex hoặc VNI.</li></ol></div>
+          <div data-lang-content="en" lang="en"><ol><li>Install from the <a href="https://apps.microsoft.com/detail/9PF5K64GXXSH">Microsoft Store</a> or use an offline installer for <a href="https://senboard.app/download/windows-x64">x64</a> or <a href="https://senboard.app/download/windows-arm64">ARM64</a>.</li><li>Open SenBoard from the Start menu, then press <kbd>Win</kbd> + <kbd>Space</kbd> to select Telex or VNI.</li></ol></div>
+        </section>
+        <section id="linux">
+          <h2><span data-sub-i18n="support_linux" data-vi="Linux" data-en="Linux">Linux</span></h2>
+          <div data-lang-content="vi" lang="vi" hidden><ol><li>Trên Debian hoặc Ubuntu, tải gói <code>.deb</code> đúng kiến trúc (<a href="https://senboard.app/download/linux-amd64">amd64</a> · <a href="https://senboard.app/download/linux-arm64">arm64</a>) và cài bằng <code>sudo apt install ./tên-gói.deb</code>. Bạn cũng có thể dùng <a href="https://senboard.app/install.sh">script cài đặt</a>.</li><li>Script thử kích hoạt SenBoard trong phiên hiện tại. Khi cài bằng gói .deb, chọn SenBoard trong IBus hoặc Fcitx5. Nếu chưa thấy nguồn gõ, chạy <code>vielotus --doctor</code>. Trên GNOME Wayland, đăng xuất và đăng nhập lại để làm mới danh sách nếu cần.</li></ol></div>
+          <div data-lang-content="en" lang="en"><ol><li>On Debian or Ubuntu, download the <code>.deb</code> for your architecture (<a href="https://senboard.app/download/linux-amd64">amd64</a> · <a href="https://senboard.app/download/linux-arm64">arm64</a>) and run <code>sudo apt install ./package-name.deb</code>. You can also use the <a href="https://senboard.app/install.sh">installation script</a>.</li><li>The script attempts to activate SenBoard in the current session. If you used the .deb package, select SenBoard in IBus or Fcitx5. If it is missing, run <code>vielotus --doctor</code>. On GNOME Wayland, sign out and back in to refresh the list if needed.</li></ol></div>
+        </section>
+        <section id="contact">
+          <h2><span data-sub-i18n="support_help" data-vi="Bạn cần trợ giúp?" data-en="Need help?">Need help?</span></h2>
+          <div data-lang-content="vi" lang="vi" hidden><p><a href="/feedback">Gửi góp ý</a> kèm nền tảng, phiên bản và các bước gặp lỗi, hoặc <a href="https://senboard.app/download/checksums">kiểm tra SHA‑256</a> của bộ cài desktop.</p></div>
+          <div data-lang-content="en" lang="en"><p><a href="/feedback">Send feedback</a> with your platform, version and steps to reproduce, or <a href="https://senboard.app/download/checksums">check the SHA‑256</a> of your desktop installer.</p></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <footer class="sb-footer">
+    <div class="sb-wrap">
+      <span>© 2026 SenBoard</span>
+      <nav class="sb-nav" aria-label="Footer links" data-vi-label="Liên kết cuối trang" data-en-label="Footer links">
+          <a href="/support" aria-current="page"><span data-sub-i18n="nav_support" data-vi="Hỗ trợ" data-en="Support">Support</span></a>
+          <a href="/feedback"><span data-sub-i18n="nav_feedback" data-vi="Góp ý" data-en="Feedback">Feedback</span></a>
+          <a href="/privacy"><span data-sub-i18n="nav_privacy" data-vi="Quyền riêng tư" data-en="Privacy">Privacy</span></a>
+          <a href="/terms"><span data-sub-i18n="nav_terms" data-vi="Điều khoản" data-en="Terms">Terms</span></a>
+      </nav>
+    </div>
+  </footer>
+  <script src="assets/senboard-i18n-v1.js?v=14"></script>
+  <script src="assets/senboard-pages-v2.js?v=14"></script>
 </body>
 </html>

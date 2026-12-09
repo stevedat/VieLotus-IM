@@ -1,17 +1,123 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Privacy — VieLotusIM</title><style>body{max-width:760px;margin:3rem auto;padding:0 1.25rem;font:16px/1.55 system-ui,sans-serif}</style></head>
-<body>
-  <h1>Privacy</h1>
-  <p>This notice covers source and services linked from this repository. It does not describe the separately distributed iOS and Android apps.</p>
-  <h2>Typing and settings</h2>
-  <p>The input engine processes text locally. The macOS app stores user settings locally. The source logger is debug-only and records event codes, lengths, and offsets rather than typed text. The online WebAssembly playground (<code>/try/</code>) runs entirely inside your browser and does not send keystrokes over the network. Review the specific build you install; this source description does not verify every third-party package or build.</p>
-  <h2>Updater</h2>
-  <p>The macOS updater contacts GitHub Releases when a user opens update settings or requests a check. It downloads an installer only after the user starts an update. GitHub receives the request and its standard connection data.</p>
-  <h2>Feedback</h2>
-  <p>The website feedback form sends submitted reports to its configured API. The included server function can store report type, platform and version details, typed keys, actual and expected output, target app, message, optional email, and request user-agent in Cloudflare D1. When configured, attachments are stored in Cloudflare R2; Turnstile may be used for spam checks. The repository does not specify a retention period.</p>
-  <p>The macOS app does not submit feedback in the background. If the user chooses GitHub, email, or Zalo actions, the report can include the entered keys and outputs, app/version/OS details, selected diagnostic settings, macros count and app overrides. GitHub/email drafts may put report content in a URL; the app also copies the report to the clipboard. Review it before proceeding.</p>
-  <h2>Contact</h2>
-  <p><a href="https://github.com/stevedat/VieLotus-IM/issues">GitHub Issues</a> · <a href="index.html">Project overview</a></p>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title data-title-vi="Chính sách quyền riêng tư — SenBoard" data-title-en="Privacy policy — SenBoard">Privacy policy — SenBoard</title>
+  <meta name="description" content="How SenBoard and the feedback form handle your data — 100% offline typing, zero keystroke logging, and local-only storage.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="apple-itunes-app" content="app-id=6821782799">
+  <link rel="canonical" href="https://senboard.app/privacy">
+  <meta property="og:site_name" content="SenBoard">
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://senboard.app/privacy">
+  <meta property="og:title" content="Privacy policy — SenBoard">
+  <meta property="og:description" content="How SenBoard and the feedback form handle your data — 100% offline typing, zero keystroke logging, and local-only storage.">
+  <meta property="og:image" content="https://senboard.app/assets/og-image-en.png?v=4">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="SenBoard — Calm Keyboard Workspace with Inline Quick Notes, Living Reminders (0ms auto-hide), Private Clipboard Vault &amp; 15 offline languages.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Privacy policy — SenBoard">
+  <meta name="twitter:description" content="How SenBoard and the feedback form handle your data — 100% offline typing, zero keystroke logging, and local-only storage.">
+  <meta name="twitter:image" content="https://senboard.app/assets/og-image-en.png?v=4">
+  <meta name="twitter:image:alt" content="SenBoard — Born in Vietnam. Built for the world. Multilingual keyboard with Slide to Type and Fish-eye quick phrases.">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "name": "Privacy policy — SenBoard",
+        "url": "https://senboard.app/privacy",
+        "description": "How SenBoard and the feedback form handle your data."
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "SenBoard", "item": "https://senboard.app/" },
+          { "@type": "ListItem", "position": 2, "name": "Privacy policy", "item": "https://senboard.app/privacy" }
+        ]
+      }
+    ]
+  }
+  </script>
+  <meta name="theme-color" content="#0B4D43">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="icon" href="assets/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&display=swap">
+  <link rel="stylesheet" href="assets/senboard-pages-v2.css?v=3">
+</head>
+<body class="sb-page" data-sb-page="privacy">
+  <a class="sb-skip" href="#main"><span data-sub-i18n="skip" data-vi="Đến nội dung" data-en="Skip to content">Skip to content</span></a>
+  <header class="sb-header">
+    <div class="sb-wrap sb-bar">
+      <a class="sb-brand" href="/"><img src="assets/app-icon-512x512.png" alt="" width="32" height="32">SenBoard</a>
+      <nav class="sb-nav" aria-label="Navigation" data-vi-label="Điều hướng" data-en-label="Navigation">
+          <a href="/support"><span data-sub-i18n="nav_support" data-vi="Hỗ trợ" data-en="Support">Support</span></a>
+          <a href="/feedback"><span data-sub-i18n="nav_feedback" data-vi="Góp ý" data-en="Feedback">Feedback</span></a>
+      </nav>
+      <div class="sb-locale" role="group" aria-label="Site language"></div>
+    </div>
+  </header>
+  <main class="sb-wrap" id="main" tabindex="-1">
+    <div class="sb-hero">
+      <h1><span data-sub-i18n="privacy_h1" data-vi="Chính sách quyền riêng tư" data-en="Privacy policy">Privacy policy</span></h1>
+      <p><span data-sub-i18n="privacy_sub" data-vi="Cách bàn phím và biểu mẫu góp ý xử lý dữ liệu." data-en="How the keyboard and feedback form handle data.">How the keyboard and feedback form handle data.</span></p>
+    </div>
+    <div class="sb-article">
+      <nav class="sb-toc" aria-label="On this page" data-vi-label="Mục lục" data-en-label="On this page">
+        <ul>
+          <li><a href="#keyboard"><span data-vi="Nhập liệu trên thiết bị" data-en="On-device typing">On-device typing</span></a></li>
+          <li><a href="#settings"><span data-vi="Cài đặt và bản sao lưu" data-en="Settings and backups">Settings and backups</span></a></li>
+          <li><a href="#feedback"><span data-vi="Dữ liệu khi gửi góp ý" data-en="Data submitted with feedback">Data submitted with feedback</span></a></li>
+          <li><a href="#contact"><span data-vi="Liên hệ" data-en="Contact">Contact</span></a></li>
+        </ul>
+      </nav>
+      <div class="sb-copy">
+        <section id="keyboard">
+          <h2><span data-vi="Nhập liệu trên thiết bị" data-en="On-device typing">On-device typing</span></h2>
+          <div data-lang-content="vi" lang="vi" hidden><p>SenBoard xử lý dấu, gợi ý từ và gõ tắt ngay trên thiết bị. Bàn phím không ghi nhật ký nội dung bạn gõ hay gửi nội dung đó đến máy chủ. Trên iPhone và iPad, bản Free hoạt động trọn vẹn khi tắt Cho phép truy cập đầy đủ; các tính năng SenFlex tùy chọn (Ghi chú, Nhắc việc đa mục, Clipboard Vault mặc định tắt) chỉ dùng quyền này để đồng bộ dữ liệu cục bộ qua App Group trên thiết bị (vẫn ngoại tuyến 100%, bàn phím iOS chỉ đọc Clipboard khi bạn tự bấm để xem trước trước khi dán hoặc lưu, tự chặn trường OTP và mật khẩu, còn mục chưa ghim hết hạn sẽ được dọn khi mở Kho).</p><p>Trên Android, ứng dụng bàn phím SenBoard chính không khai báo quyền <code>INTERNET</code>; các mô hình viết tay 15 ngôn ngữ và từ điển CJK tùy chọn nằm riêng trong gói bổ trợ SenBoard Handwriting Pack hoạt động hoàn toàn ngoại tuyến.</p></div>
+          <div data-lang-content="en" lang="en"><p>SenBoard handles diacritics, suggestions and text shortcuts on your device. The keyboard does not log or send the text you type to a server. On iPhone and iPad, the Free tier runs completely with Allow Full Access off; optional SenFlex features (Notes, Multi-Reminders, and default-OFF Clipboard Vault) use Full Access solely for on-device App Group sync—remaining 100% offline, with iOS clipboard reads triggered only by your explicit tap into a preview before pasting or saving, automatic OTP and password field shielding, and expired unpinned clips purged when the Vault is accessed.</p><p>On Android, the main SenBoard keyboard declares zero <code>INTERNET</code> permissions; optional 15-language handwriting models and CJK lexicons ship separately in the offline SenBoard Handwriting Pack companion APK.</p></div>
+        </section>
+        <section id="settings">
+          <h2><span data-vi="Cài đặt và bản sao lưu" data-en="Settings and backups">Settings and backups</span></h2>
+          <div data-lang-content="vi" lang="vi" hidden><p>Tuỳ chọn kiểu gõ, ghi chú, nhắc việc và mục gõ tắt được lưu trên thiết bị. Các mục Clipboard tạm thời không bao giờ được tự đưa vào bản sao lưu; chỉ các mục đã ghim mới được xuất khi bạn chủ động bật tuỳ chọn sao lưu.</p></div>
+          <div data-lang-content="en" lang="en"><p>Typing preferences, notes, reminders, and text shortcuts are stored on your device. Unpinned Clipboard Vault entries are never included in backups; pinned clips are exported only when you explicitly turn that option on.</p></div>
+        </section>
+        <section id="feedback">
+          <h2><span data-vi="Dữ liệu khi gửi góp ý" data-en="Data submitted with feedback">Data submitted with feedback</span></h2>
+          <div data-lang-content="vi" lang="vi" hidden><p>Khi bạn dùng <a href="/feedback">biểu mẫu góp ý</a>, SenBoard lưu nội dung bạn gửi, email và tệp đính kèm nếu có, cùng thông tin kỹ thuật như nền tảng, phiên bản (nếu có) và thông tin trình duyệt. Thông tin này dùng để tìm hiểu lỗi và phản hồi khi cần.</p><p>Trang web giới thiệu <code>senboard.app</code> sử dụng số liệu truy cập tổng hợp ở chế độ không lưu cookie (không cookie quảng cáo, không theo dõi cá nhân hóa). Bản thân ứng dụng bàn phím SenBoard vẫn hoạt động 100% ngoại tuyến.</p><p>Hãy bỏ mật khẩu, thông tin cá nhân và nội dung riêng tư khỏi ví dụ hoặc ảnh chụp trước khi gửi.</p></div>
+          <div data-lang-content="en" lang="en"><p>When you use the <a href="/feedback">feedback form</a>, SenBoard stores what you submit, including any email address and attachments, along with technical details such as platform, version if available, and browser information. These details help investigate reports and reply when needed.</p><p>The marketing website <code>senboard.app</code> uses cookie-free aggregate traffic measurement (no advertising cookies, no cross-site tracking). The SenBoard keyboard app itself stays 100% offline with zero telemetry.</p><p>Remove passwords, personal details and private content from examples or screenshots before submitting.</p></div>
+        </section>
+        <section id="contact">
+          <h2><span data-vi="Liên hệ" data-en="Contact">Contact</span></h2>
+          <div data-lang-content="vi" lang="vi" hidden><p>Gửi câu hỏi về quyền riêng tư qua <a href="/feedback">biểu mẫu liên hệ</a>.</p></div>
+          <div data-lang-content="en" lang="en"><p>Send privacy questions through the <a href="/feedback">contact form</a>.</p></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <footer class="sb-footer">
+    <div class="sb-wrap">
+      <span>© 2026 SenBoard</span>
+      <nav class="sb-nav" aria-label="Footer links" data-vi-label="Liên kết cuối trang" data-en-label="Footer links">
+          <a href="/support"><span data-sub-i18n="nav_support" data-vi="Hỗ trợ" data-en="Support">Support</span></a>
+          <a href="/feedback"><span data-sub-i18n="nav_feedback" data-vi="Góp ý" data-en="Feedback">Feedback</span></a>
+          <a href="/privacy" aria-current="page"><span data-sub-i18n="nav_privacy" data-vi="Quyền riêng tư" data-en="Privacy">Privacy</span></a>
+          <a href="/terms"><span data-sub-i18n="nav_terms" data-vi="Điều khoản" data-en="Terms">Terms</span></a>
+      </nav>
+    </div>
+  </footer>
+  <script src="assets/senboard-i18n-v1.js?v=14"></script>
+  <script src="assets/senboard-pages-v2.js?v=14"></script>
 </body>
 </html>

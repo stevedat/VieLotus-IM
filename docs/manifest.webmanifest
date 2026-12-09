@@ -1,0 +1,26 @@
+{
+  "id": "/",
+  "name": "SenBoard — Calm Keyboard Workspace",
+  "short_name": "SenBoard",
+  "description": "Notes, Reminders & 15-Language Offline Keyboard. Inline Quick Notes (500 chars), Living Reminders (0ms auto-hide), OTP-shielded Clipboard Vault, 5-slot predictions & 15 offline languages across iOS, Android, macOS, Windows & Linux.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F8F7F2",
+  "theme_color": "#0B4D43",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

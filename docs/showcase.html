@@ -1,15 +1,1591 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>VieLotusIM playground</title>
-  <style>body{max-width:680px;margin:4rem auto;padding:0 1.25rem;font:16px/1.55 system-ui,sans-serif}</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>SenBoard — Interactive Multilingual Keyboard Demos</title>
+  <meta name="description" content="Try SenBoard live across native mobile keyboard layouts — part of SenBoard's 15-language global suite with 2D Fish-eye quick phrases, Slide to Type, offline handwriting, and “000” numpad.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="apple-itunes-app" content="app-id=6821782799">
+
+  <link rel="canonical" href="https://senboard.app/showcase">
+  <meta property="og:site_name" content="SenBoard">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://senboard.app/showcase">
+  <meta property="og:title" content="SenBoard — Interactive 15-Language Keyboard Demos">
+  <meta property="og:description" content="Try live typing, 2D Fish-eye quick phrases, and Slide to Type across native SenBoard mobile layouts (15 languages · 6 scripts offline).">
+  <meta property="og:image" content="https://senboard.app/assets/og-image-en.png?v=4">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="SenBoard — Calm Keyboard Workspace with Inline Quick Notes, Living Reminders (0ms auto-hide), Private Clipboard Vault &amp; 15 offline languages.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="SenBoard — Interactive 15-Language Keyboard Demos">
+  <meta name="twitter:description" content="Try live typing, 2D Fish-eye quick phrases, and Slide to Type across native SenBoard mobile layouts (15 languages · 6 scripts offline).">
+  <meta name="twitter:image" content="https://senboard.app/assets/og-image-en.png?v=4">
+  <meta name="twitter:image:alt" content="SenBoard — Born in Vietnam. Built for the world. Multilingual keyboard with Slide to Type and Fish-eye quick phrases.">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "name": "SenBoard Interactive Multilingual Keyboard Demo",
+        "url": "https://senboard.app/showcase",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Web"
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "SenBoard", "item": "https://senboard.app/" },
+          { "@type": "ListItem", "position": 2, "name": "Showcase", "item": "https://senboard.app/showcase" }
+        ]
+      }
+    ]
+  }
+  </script>
+  <meta name="theme-color" content="#0B4D43">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="icon" href="assets/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+
+  <style>
+    :root {
+      --bg-void: #060D0C;
+      --bg-deep: #091513;
+      --bg-surface: #0E1D1B;
+      --border-subtle: rgba(167, 231, 200, 0.12);
+      --border-strong: rgba(167, 231, 200, 0.28);
+      --border-dim: rgba(255, 255, 255, 0.08);
+      --brand-teal: #0B4D43;
+      --brand-teal-deep: #073A35;
+      --brand-mint: #A7E7C8;
+      --brand-mint-bright: #C6F3DC;
+      --text-primary: #F8F7F2;
+      --text-secondary: rgba(248, 247, 242, 0.72);
+      --text-muted: rgba(248, 247, 242, 0.48);
+      --font-display: 'Plus Jakarta Sans', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-body: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      --radius-md: 16px;
+      --radius-lg: 24px;
+      --radius-pill: 999px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    [hidden] { display: none !important; }
+    html {
+      background: var(--bg-void);
+      color: var(--text-primary);
+      font-family: var(--font-body);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(ellipse 70% 50% at 75% 8%, rgba(11, 77, 67, 0.36), transparent 65%),
+        var(--bg-void);
+      overflow-x: hidden;
+    }
+    a { color: inherit; text-decoration: none; }
+    button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+    a:focus-visible, button:focus-visible, select:focus-visible {
+      outline: 2px solid var(--brand-mint);
+      outline-offset: 2px;
+      border-radius: 8px;
+    }
+
+    .wrap {
+      width: 100%;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 max(18px, env(safe-area-inset-left));
+    }
+
+    /* Header */
+    .site-nav {
+      position: sticky;
+      top: 0;
+      z-index: 80;
+      height: 70px;
+      background: rgba(6, 13, 12, 0.92);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--border-dim);
+    }
+    .nav-inner {
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .nav-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 17.5px;
+      letter-spacing: -0.02em;
+    }
+    .nav-brand img { width: 30px; height: 30px; border-radius: 8px; display: block; }
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
+    .nav-back {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      padding: 6px 10px;
+      border-radius: var(--radius-pill);
+      transition: color .15s ease, background .15s ease;
+    }
+    .nav-back:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.06); }
+
+    .lang-select-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 11px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-dim);
+      color: var(--text-primary);
+      font-family: var(--font-display);
+      font-size: 12.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .lang-select-wrap:hover, .lang-select-wrap:focus-within {
+      border-color: rgba(167, 231, 200, 0.42);
+      background: rgba(167, 231, 200, 0.10);
+    }
+    .lang-select-icon { width: 14px; height: 14px; color: var(--brand-mint); pointer-events: none; flex: 0 0 14px; }
+    .lang-select-caret { width: 11px; height: 11px; color: var(--brand-mint); pointer-events: none; flex: 0 0 11px; }
+    .lang-select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; color-scheme: dark; }
+    .lang-select option { background: #0E1D1B; color: #F8F7F2; }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 9px 18px;
+      border-radius: var(--radius-pill);
+      background: var(--brand-mint);
+      color: var(--brand-teal-deep);
+      font-family: var(--font-display);
+      font-size: 13.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      transition: background .15s ease;
+    }
+    .btn-primary:hover { background: var(--brand-mint-bright); }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 9px 18px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--text-primary);
+      font-family: var(--font-display);
+      font-size: 13.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: background .15s ease, border-color .15s ease;
+    }
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.11); border-color: rgba(167, 231, 200, 0.32); }
+
+    /* Intro */
+    .demo-head {
+      text-align: center;
+      padding: 36px 0 26px;
+    }
+    .demo-eyebrow {
+      display: inline-block;
+      font-family: var(--font-display);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--brand-mint);
+      margin-bottom: 10px;
+    }
+    .demo-head h1 {
+      font-family: var(--font-display);
+      font-size: clamp(28px, 4.4vw, 46px);
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+      margin-bottom: 10px;
+    }
+    .demo-head p {
+      color: var(--text-secondary);
+      font-size: 15.5px;
+      max-width: 58ch;
+      margin: 0 auto;
+    }
+
+    /* Unified Demo Shell */
+    .studio-card {
+      border-radius: var(--radius-lg);
+      background: var(--bg-deep);
+      border: 1px solid var(--border-strong);
+      overflow: hidden;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+      margin-bottom: 42px;
+    }
+
+    .studio-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 20px;
+      background: rgba(255, 255, 255, 0.025);
+      border-bottom: 1px solid var(--border-dim);
+    }
+
+    .act-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .act-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 15px;
+      border-radius: var(--radius-pill);
+      font-family: var(--font-display);
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      border: 1px solid transparent;
+      white-space: nowrap;
+      transition: all .15s ease;
+    }
+    .act-tab:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.06); }
+    .act-tab.active {
+      background: var(--brand-mint);
+      color: var(--brand-teal-deep);
+    }
+
+    .lang-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border-dim);
+      background: rgba(6, 13, 12, 0.55);
+      align-items: center;
+      justify-content: space-between;
+    }
+    .lang-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .kb-lang-btn {
+      padding: 6px 12px;
+      border-radius: var(--radius-pill);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid transparent;
+      white-space: nowrap;
+      transition: all .15s ease;
+    }
+    .kb-lang-btn:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.09); }
+    .kb-lang-btn.active {
+      background: rgba(167, 231, 200, 0.16);
+      border-color: rgba(167, 231, 200, 0.45);
+      color: var(--brand-mint);
+    }
+    .layout-tag {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--brand-mint);
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      background: rgba(11, 77, 67, 0.45);
+      border: 1px solid var(--border-subtle);
+      white-space: nowrap;
+    }
+
+    /* Stage Body: 2-Column (Phone Frame + Controls/Info) */
+    .studio-body {
+      display: grid;
+      grid-template-columns: minmax(0, 410px) minmax(0, 1fr);
+      gap: 28px;
+      padding: 28px 24px;
+      align-items: start;
+    }
+
+    .phone-frame {
+      width: 100%;
+      max-width: 410px;
+      margin: 0 auto;
+      border-radius: 30px;
+      padding: 12px;
+      background: linear-gradient(180deg, #132724 0%, #0A1715 100%);
+      border: 1.5px solid rgba(167, 231, 200, 0.24);
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.55);
+    }
+    .phone-notch {
+      width: 84px;
+      height: 18px;
+      border-radius: 999px;
+      background: #050B0A;
+      margin: 0 auto 10px;
+    }
+    .phone-chat {
+      background: rgba(6, 13, 12, 0.72);
+      border: 1px solid var(--border-dim);
+      border-radius: 18px;
+      padding: 14px;
+      min-height: 158px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .chat-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .chat-raw {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--brand-mint);
+      opacity: 0.85;
+      min-height: 16px;
+    }
+    .chat-bubble {
+      align-self: flex-end;
+      max-width: 94%;
+      padding: 10px 14px;
+      border-radius: 16px 16px 4px 16px;
+      background: linear-gradient(135deg, #0D5E51 0%, #0B4D43 100%);
+      border: 1px solid rgba(167, 231, 200, 0.25);
+      color: var(--text-primary);
+      font-family: var(--font-display);
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 1.38;
+      word-break: break-word;
+      min-height: 44px;
+    }
+    .caret {
+      display: inline-block;
+      width: 2px;
+      height: 1em;
+      background: var(--brand-mint);
+      vertical-align: -0.14em;
+      margin-left: 2px;
+      animation: blink 1.05s steps(1) infinite;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    /* Shared Keyboard Strip inside Phone */
+    .phone-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+      min-height: 32px;
+    }
+    .sug-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .sug-pill {
+      padding: 5px 11px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-dim);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      transition: all .14s ease;
+    }
+    .sug-pill.primary {
+      background: rgba(11, 77, 67, 0.65);
+      border-color: rgba(167, 231, 200, 0.35);
+      color: var(--brand-mint);
+    }
+    .sug-pill:hover { color: var(--text-primary); background: rgba(167, 231, 200, 0.16); }
+
+    .dia-row { display: flex; gap: 4px; flex-wrap: wrap; }
+    .dia-chip {
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: rgba(167, 231, 200, 0.08);
+      border: 1px solid rgba(167, 231, 200, 0.16);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .dia-chip:hover { background: rgba(167, 231, 200, 0.22); }
+
+    .kb-deck-wrap {
+      position: relative;
+      border-radius: 16px;
+      background: rgba(4, 9, 8, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      padding: 9px 7px;
+      min-height: 214px;
+      user-select: none;
+    }
+    .kb-deck { display: flex; flex-direction: column; gap: 6px; }
+    .kb-row { display: flex; justify-content: center; gap: 4px; }
+    .kb-key {
+      flex: 1 1 0;
+      height: 41px;
+      border-radius: 8px;
+      background: linear-gradient(180deg, #192E2B 0%, #122220 100%);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+      color: var(--text-primary);
+      font-family: var(--font-display);
+      font-size: 14px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      transition: transform .08s ease, background .12s ease, color .12s ease;
+    }
+    .kb-key:hover { border-color: rgba(167, 231, 200, 0.35); }
+    .kb-key.pressed {
+      transform: translateY(2px);
+      background: var(--brand-mint);
+      color: var(--brand-teal-deep);
+      border-color: var(--brand-mint);
+      box-shadow: 0 0 16px rgba(167, 231, 200, 0.45);
+    }
+    .kb-key.special { flex: 1.35 1 0; background: rgba(255, 255, 255, 0.07); color: var(--text-secondary); font-size: 12px; }
+    .kb-key.space {
+      flex: 4.5 1 0;
+      font-size: 12px;
+      color: var(--brand-mint);
+      background: linear-gradient(180deg, rgba(11, 77, 67, 0.55) 0%, rgba(7, 58, 53, 0.72) 100%);
+      border-color: rgba(167, 231, 200, 0.24);
+    }
+    .kb-key.enter { flex: 1.65 1 0; background: var(--brand-teal); border-color: rgba(167, 231, 200, 0.3); font-size: 13px; }
+    .kb-sub { position: absolute; top: 2px; right: 4px; font-size: 8.5px; color: rgba(167, 231, 200, 0.58); }
+
+    /* Act 2: 360° Fish-Eye Quick Phrase Cloud inside Phone */
+    .fisheye-cloud {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-rows: repeat(3, 1fr);
+      place-items: center;
+      gap: 8px;
+      padding: 14px 10px;
+      height: 214px;
+      border-radius: 14px;
+      background:
+        radial-gradient(circle at 50% 50%, rgba(167, 231, 200, 0.12), transparent 68%),
+        rgba(4, 9, 8, 0.85);
+      border: 1px solid rgba(167, 231, 200, 0.14);
+      overflow: hidden;
+      touch-action: none;
+    }
+    .cloud-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      max-width: 100%;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(167, 231, 200, 0.14);
+      color: rgba(248, 247, 242, 0.56);
+      font-family: var(--font-display);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: font-size .15s ease, padding .15s ease, background .14s ease, color .14s ease, border-color .14s ease, box-shadow .14s ease;
+    }
+    .cloud-pill[data-tier="1"] {
+      padding: 7px 12px;
+      font-size: 12.5px;
+      background: rgba(255, 255, 255, 0.09);
+      border-color: rgba(167, 231, 200, 0.24);
+      color: rgba(248, 247, 242, 0.86);
+    }
+    .cloud-pill.is-focus {
+      padding: 9px 15px;
+      font-size: 14px;
+      font-weight: 700;
+      background: var(--brand-mint);
+      border-color: var(--brand-mint);
+      color: var(--brand-teal-deep);
+      box-shadow: 0 8px 22px rgba(167, 231, 200, 0.34);
+      z-index: 20;
+    }
+
+    /* Act 3: Swipe SVG Trail + Quick Settings Bar */
+    .swipe-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .qs-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .qs-btn {
+      position: relative;
+      display: inline-block;
+      padding: 6px 38px 6px 11px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-dim);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      transition: all .15s ease;
+    }
+    .qs-btn[aria-pressed="true"] {
+      background: rgba(11, 77, 67, 0.5);
+      border-color: rgba(167, 231, 200, 0.42);
+      color: var(--brand-mint);
+    }
+    .qs-track {
+      position: absolute;
+      right: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 24px;
+      height: 14px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.2);
+      transition: background .16s ease;
+    }
+    .qs-track::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform .16s ease;
+    }
+    .qs-btn[aria-pressed="true"] .qs-track { background: var(--brand-mint); }
+    .qs-btn[aria-pressed="true"] .qs-track::after { transform: translateX(10px); background: var(--brand-teal-deep); }
+
+    .phone-home {
+      width: 108px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.22);
+      margin: 10px auto 2px;
+    }
+
+    /* Right Info Panel */
+    .info-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      padding-top: 6px;
+    }
+    .info-panel h2 {
+      font-family: var(--font-display);
+      font-size: clamp(22px, 2.8vw, 30px);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.18;
+    }
+    .info-panel p {
+      color: var(--text-secondary);
+      font-size: 15px;
+      line-height: 1.62;
+    }
+    .info-box {
+      padding: 16px 18px;
+      border-radius: var(--radius-md);
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border-dim);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .info-box-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+    .info-box-val {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--brand-mint);
+    }
+    .info-box-main {
+      font-family: var(--font-display);
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .info-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+    /* Bottom Mobile CTA */
+    .bottom-cta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 24px 28px;
+      border-radius: var(--radius-lg);
+      background: rgba(11, 77, 67, 0.24);
+      border: 1px solid var(--border-strong);
+      margin-bottom: 48px;
+    }
+    .bottom-cta h3 { font-family: var(--font-display); font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+    .bottom-cta p { font-size: 14px; color: var(--text-secondary); }
+    .bottom-cta-btns { display: flex; flex-wrap: wrap; gap: 10px; }
+
+    @media (max-width: 860px) {
+      .studio-body { grid-template-columns: 1fr; padding: 20px 16px; }
+      .nav-back { display: none; }
+    }
+    @media (max-width: 480px) {
+      .kb-key { height: 38px; font-size: 13px; }
+      .kb-sub { display: none; }
+      .studio-toolbar, .lang-bar { padding: 12px 14px; }
+      .bottom-cta { padding: 20px 18px; }
+    }
+  </style>
 </head>
 <body>
-  <h1>VieLotusIM</h1>
-  <p>Static UI mockups have been replaced by a live browser playground compiled directly from the C++20 engine source (<code>Sources/VieLotusCoreWindows</code>) to freestanding WebAssembly:</p>
-  <p><a href="try/">Open WebAssembly playground (try/)</a></p>
-  <p><a href="index.html">Project overview</a> · <a href="research.html">Benchmark details</a> · <a href="https://github.com/stevedat/VieLotus-IM">Source repository</a></p>
+  <header class="site-nav">
+    <div class="wrap nav-inner">
+      <a href="/" class="nav-brand">
+        <img src="assets/app-icon-512x512.png" alt="SenBoard">
+        <span>SenBoard</span>
+      </a>
+      <div class="nav-actions">
+        <a href="/" class="nav-back" data-demo-i18n="back">← Back to SenBoard</a>
+        <div class="lang-select-wrap">
+          <svg class="lang-select-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="2" y1="12" x2="22" y2="12"></line>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+          </svg>
+          <span id="site-lang-code" aria-hidden="true">EN</span>
+          <svg class="lang-select-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+          <select id="site-lang-select" class="lang-select" aria-label="Site language" onchange="setSiteLang(this.value, true)">
+            <option value="en">English</option>
+            <option value="vi">Tiếng Việt</option>
+            <option value="es">Español</option>
+            <option value="pt">Português</option>
+            <option value="fr">Français</option>
+            <option value="de">Deutsch</option>
+            <option value="id">Bahasa Indonesia</option>
+            <option value="it">Italiano</option>
+            <option value="zh-hans">简体中文</option>
+            <option value="zh-hant">繁體中文</option>
+            <option value="ja">日本語</option>
+            <option value="ko">한국어</option>
+            <option value="ar">العربية</option>
+            <option value="th">ไทย</option>
+            <option value="ru">Русский</option>
+          </select>
+        </div>
+        <a href="/#download" class="btn-primary" data-demo-i18n="cta">Get the app</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="demo-head">
+      <span class="demo-eyebrow" data-demo-i18n="eyebrow">Interactive mobile playground</span>
+      <h1 data-demo-i18n="h1">Try SenBoard languages live</h1>
+      <p data-demo-i18n="sub">Explore native layouts (QWERTY, AZERTY, QWERTZ), smart autocorrect, 360° Fish-eye quick phrases, and one-handed swipe typing across every language supported on iOS and Android.</p>
+    </section>
+
+    <section class="studio-card" aria-label="Keyboard Demos">
+      <div class="studio-toolbar">
+        <div class="act-tabs" role="tablist">
+          <button type="button" class="act-tab active" data-act="typing" role="tab" aria-selected="true" onclick="selectAct('typing')" data-demo-i18n="tab_typing">Multilingual Typing</button>
+          <button type="button" class="act-tab" data-act="fisheye" role="tab" aria-selected="false" onclick="selectAct('fisheye')" data-demo-i18n="tab_fisheye">Fish-eye Phrases</button>
+          <button type="button" class="act-tab" data-act="swipe" role="tab" aria-selected="false" onclick="selectAct('swipe')" data-demo-i18n="tab_swipe">Swipe &amp; Quick Settings</button>
+        </div>
+        <button type="button" class="btn-secondary" style="padding:7px 14px; font-size:12.5px;" onclick="replayCurrentAct()" data-demo-i18n="replay">↺ Replay demo</button>
+      </div>
+
+      <div class="lang-bar">
+        <div class="lang-pills" id="kb-lang-pills" role="group" aria-label="Choose keyboard language">
+          <button type="button" class="kb-lang-btn active" data-kb="en" onclick="selectKbLang('en')">English</button>
+          <button type="button" class="kb-lang-btn" data-kb="es" onclick="selectKbLang('es')">Español</button>
+          <button type="button" class="kb-lang-btn" data-kb="pt" onclick="selectKbLang('pt')">Português</button>
+          <button type="button" class="kb-lang-btn" data-kb="fr" onclick="selectKbLang('fr')">Français</button>
+          <button type="button" class="kb-lang-btn" data-kb="de" onclick="selectKbLang('de')">Deutsch</button>
+          <button type="button" class="kb-lang-btn" data-kb="id" onclick="selectKbLang('id')">Indonesia</button>
+          <button type="button" class="kb-lang-btn" data-kb="it" onclick="selectKbLang('it')">Italiano</button>
+          <button type="button" class="kb-lang-btn" data-kb="vi" onclick="selectKbLang('vi')">Tiếng Việt</button>
+        </div>
+        <span class="layout-tag" id="demo-layout-tag">QWERTY</span>
+      </div>
+
+      <div class="studio-body">
+        <!-- Phone Preview Column -->
+        <div class="phone-frame">
+          <div class="phone-notch" aria-hidden="true"></div>
+          <div class="phone-chat">
+            <div class="chat-meta">
+              <span id="chat-lang-name">English</span>
+              <span data-demo-i18n="offline_badge">100% on-device</span>
+            </div>
+            <div class="chat-raw" id="chat-raw"></div>
+            <div class="chat-bubble" aria-live="polite">
+              <span id="chat-output"></span><span class="caret" aria-hidden="true"></span>
+            </div>
+          </div>
+
+          <!-- Quick Settings Strip (Act 3) -->
+          <div class="qs-strip" id="qs-strip" hidden>
+            <button type="button" class="qs-btn" data-qs="sound" aria-pressed="true"><span data-demo-i18n="qs_sound">Sound</span><span class="qs-track" aria-hidden="true"></span></button>
+            <button type="button" class="qs-btn" data-qs="haptics" aria-pressed="true"><span data-demo-i18n="qs_haptics">Haptics</span><span class="qs-track" aria-hidden="true"></span></button>
+            <button type="button" class="qs-btn" data-qs="autofix" aria-pressed="true"><span data-demo-i18n="qs_autofix">Auto-fix</span><span class="qs-track" aria-hidden="true"></span></button>
+            <button type="button" class="qs-btn" data-qs="swipe" aria-pressed="true"><span data-demo-i18n="qs_swipe">Swipe</span><span class="qs-track" aria-hidden="true"></span></button>
+          </div>
+
+          <!-- Suggestions & Diacritics Bar (Act 1 & 3) -->
+          <div class="phone-bar" id="phone-bar">
+            <div class="sug-row" id="demo-suggestions"></div>
+            <div class="dia-row" id="demo-diacritics"></div>
+          </div>
+
+          <!-- Keyboard Deck (Act 1 & 3) -->
+          <div class="kb-deck-wrap" id="kb-deck-wrap">
+            <svg class="swipe-svg" id="swipe-svg" aria-hidden="true" hidden>
+              <polyline id="swipe-glow" fill="none" stroke="rgba(167,231,200,0.34)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"></polyline>
+              <polyline id="swipe-line" fill="none" stroke="#A7E7C8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></polyline>
+            </svg>
+            <div class="kb-deck" id="demo-keyboard"></div>
+          </div>
+
+          <!-- Fish-eye Cloud Deck (Act 2) -->
+          <div class="fisheye-cloud" id="fisheye-cloud" hidden></div>
+
+          <div class="phone-home" aria-hidden="true"></div>
+        </div>
+
+        <!-- Right Interactive Guide Column -->
+        <div class="info-panel">
+          <h2 id="info-title">Native multilingual typing &amp; auto-fix</h2>
+          <p id="info-desc">Tap any language above to switch between true QWERTY, AZERTY, and QWERTZ layouts. Click keys, long-press diacritic chips, or predicted words to test typing live.</p>
+
+          <div class="info-box">
+            <div class="info-box-row">
+              <span id="box-label" data-demo-i18n="box_active">Active demo</span>
+              <span class="info-box-val" id="box-metric">QWERTY</span>
+            </div>
+            <div class="info-box-main" id="box-preview">Type naturally — swipe or tap a phrase.</div>
+          </div>
+
+          <div class="info-actions">
+            <button type="button" class="btn-primary" onclick="replayCurrentAct()" data-demo-i18n="replay">↺ Replay demo</button>
+            <button type="button" class="btn-secondary" onclick="clearChat()" data-demo-i18n="clear">Clear text</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="bottom-cta">
+      <div>
+        <h3 data-demo-i18n="bottom_title">Get the multilingual keyboard on your phone</h3>
+        <p data-demo-i18n="bottom_sub">100% offline on iPhone, iPad, and Android — zero cloud tracking.</p>
+      </div>
+      <div class="bottom-cta-btns">
+        <a href="https://apps.apple.com/app/id6821782799" target="_blank" rel="noopener noreferrer" class="btn-primary" data-demo-i18n="ios_btn">Download on App Store</a>
+        <a href="https://play.google.com/store/apps/details?id=org.vielotus.hardwarekeyboard" target="_blank" rel="noopener noreferrer" class="btn-secondary" data-demo-i18n="and_btn">Get it on Google Play</a>
+      </div>
+    </section>
+  </main>
+
+  <script src="assets/senboard-i18n-v1.js?v=14"></script>
+  <script src="assets/senboard-pages-v2.js?v=14"></script>
+  <script>
+    const DEMO_UI = {
+      en: {
+        pageTitle: "SenBoard — Interactive Multilingual Keyboard Demos",
+        back: "← Back to SenBoard",
+        cta: "Get the app",
+        eyebrow: "Interactive mobile playground",
+        h1: "Try SenBoard languages live",
+        sub: "Explore native layouts (QWERTY, AZERTY, QWERTZ), smart autocorrect, 360° Fish-eye quick phrases, and one-handed swipe typing across every language supported on iOS and Android.",
+        tab_typing: "Multilingual Typing",
+        tab_fisheye: "Fish-eye Phrases",
+        tab_swipe: "Swipe & Quick Settings",
+        replay: "↺ Replay demo",
+        clear: "Clear text",
+        offline_badge: "100% on-device",
+        qs_sound: "Sound",
+        qs_haptics: "Haptics",
+        qs_autofix: "Auto-fix",
+        qs_swipe: "Swipe",
+        box_active: "Active demo",
+        bottom_title: "Get the multilingual keyboard on your phone",
+        bottom_sub: "100% offline on iPhone, iPad, and Android — zero cloud tracking.",
+        ios_btn: "Download on App Store",
+        and_btn: "Get it on Google Play",
+        act_typing_h2: "Native multilingual layouts & smart accents",
+        act_typing_p: "Switch instantly between QWERTY, AZERTY, QWERTZ, and Telex/VNI. Watch everyday typos and missing accents fix themselves — or tap keys and diacritic chips yourself.",
+        act_fisheye_h2: "360° Fish-eye quick phrase cloud",
+        act_fisheye_p: "Move your pointer or drag your finger across the cloud to feel the Fish-eye optical lens magnify phrases near you. Tap any pill to insert it straight into your message.",
+        act_swipe_h2: "One-handed swipe & on-keyboard settings",
+        act_swipe_p: "Watch SenBoard decode a continuous glide path across native layouts, and toggle Sound, Haptics, Auto-fix, or Swipe right above your keys."
+      },
+      es: {
+        pageTitle: "SenBoard — Demos interactivas en 15 idiomas",
+        back: "← Volver a SenBoard",
+        cta: "Descargar app",
+        eyebrow: "Zona interactiva móvil",
+        h1: "Prueba SenBoard multilingüe (15 idiomas) en vivo",
+        sub: "Explora diseños nativos (QWERTY, AZERTY, QWERTZ y 15 idiomas en móvil), autocorrección local, frases Fish-eye 360° y escritura deslizando en iOS y Android.",
+        tab_typing: "Escritura multilingüe",
+        tab_fisheye: "Frases Fish-eye",
+        tab_swipe: "Deslizar y Ajustes",
+        replay: "↺ Repetir demo",
+        clear: "Borrar texto",
+        offline_badge: "100 % en el dispositivo",
+        qs_sound: "Sonido",
+        qs_haptics: "Vibración",
+        qs_autofix: "Autocorregir",
+        qs_swipe: "Deslizar",
+        box_active: "Demo activa",
+        bottom_title: "Lleva el teclado de 15 idiomas a tu móvil",
+        bottom_sub: "100 % sin conexión en iPhone, iPad y Android — sin rastreo en la nube.",
+        ios_btn: "Descargar en App Store",
+        and_btn: "Disponible en Google Play",
+        act_typing_h2: "Diseños nativos y tildes precisas en 15 idiomas",
+        act_typing_p: "Cambia entre QWERTY, AZERTY, QWERTZ y Telex/VNI. Observa cómo se corrigen tildes y erratas, o toca las teclas tú mismo.",
+        act_fisheye_h2: "Nube de frases rápidas Fish-eye 360°",
+        act_fisheye_p: "Mueve el cursor o desliza el dedo sobre la nube: la lente Fish-eye amplía la frase bajo tu dedo. Toca cualquier píldora para enviarla.",
+        act_swipe_h2: "Desliza con una mano y ajusta al instante",
+        act_swipe_p: "Observa el trazo de deslizamiento sobre cada diseño nativo y activa o desactiva sonido, vibración, autocorrección y deslizar sobre el teclado."
+      },
+      pt: {
+        pageTitle: "SenBoard — Demos interativas em 15 idiomas",
+        back: "← Voltar ao SenBoard",
+        cta: "Baixar app",
+        eyebrow: "Área interativa móvel",
+        h1: "Experimente o SenBoard multilíngue (15 idiomas) ao vivo",
+        sub: "Teste layouts nativos (QWERTY, AZERTY, QWERTZ e 15 idiomas no app), correção automática local, frases Fish-eye 360° e digitação por deslize no iOS e Android.",
+        tab_typing: "Digitação multilíngue",
+        tab_fisheye: "Frases Fish-eye",
+        tab_swipe: "Deslize e Ajustes",
+        replay: "↺ Repetir demo",
+        clear: "Limpar texto",
+        offline_badge: "100% no dispositivo",
+        qs_sound: "Som",
+        qs_haptics: "Vibração",
+        qs_autofix: "Autocorreção",
+        qs_swipe: "Deslize",
+        box_active: "Demo ativa",
+        bottom_title: "Baixe o teclado de 15 idiomas no celular",
+        bottom_sub: "100% offline no iPhone, iPad e Android — zero rastreamento na nuvem.",
+        ios_btn: "Baixar na App Store",
+        and_btn: "Baixar no Google Play",
+        act_typing_h2: "Layouts nativos e acentos em 15 idiomas",
+        act_typing_p: "Alterne entre QWERTY, AZERTY, QWERTZ e Telex/VNI. Veja erros e acentos sendo corrigidos na hora ou toque nas teclas para testar.",
+        act_fisheye_h2: "Nuvem de frases rápidas Fish-eye 360°",
+        act_fisheye_p: "Passe o ponteiro ou o dedo pela nuvem para ver a lente Fish-eye ampliar a frase em foco. Toque para inserir na mensagem.",
+        act_swipe_h2: "Deslize com uma mão e ajustes rápidos",
+        act_swipe_p: "Veja o caminho de deslize nos layouts nativos e alterne Som, Vibração, Autocorreção ou Deslize direto no teclado."
+      },
+      fr: {
+        pageTitle: "SenBoard — Démos interactives en 15 langues",
+        back: "← Retour à SenBoard",
+        cta: "Obtenir l’app",
+        eyebrow: "Atelier mobile interactif",
+        h1: "Essayez SenBoard multilingue (15 langues) en direct",
+        sub: "Explorez les dispositions natives (AZERTY, QWERTY, QWERTZ et 15 langues hors ligne), la correction locale, les phrases Fish-eye 360° et la saisie par glissement sur iOS et Android.",
+        tab_typing: "Frappe multilingue",
+        tab_fisheye: "Phrases Fish-eye",
+        tab_swipe: "Glissement et Réglages",
+        replay: "↺ Rejouer",
+        clear: "Effacer",
+        offline_badge: "100 % sur l’appareil",
+        qs_sound: "Son",
+        qs_haptics: "Vibration",
+        qs_autofix: "Correction",
+        qs_swipe: "Glisser",
+        box_active: "Démo active",
+        bottom_title: "Installez le clavier 15 langues sur votre mobile",
+        bottom_sub: "100 % hors ligne sur iPhone, iPad et Android — zéro suivi cloud.",
+        ios_btn: "Télécharger sur l’App Store",
+        and_btn: "Disponible sur Google Play",
+        act_typing_h2: "Dispositions natives et accents dans 15 langues",
+        act_typing_p: "Passez d’AZERTY à QWERTY, QWERTZ ou Telex/VNI. Voyez les accents se corriger en direct ou tapez directement sur le clavier.",
+        act_fisheye_h2: "Nuage de phrases rapides Fish-eye 360°",
+        act_fisheye_p: "Survolez ou glissez sur le nuage : la loupe Fish-eye agrandit les phrases proches de votre doigt. Touchez pour l’insérer.",
+        act_swipe_h2: "Glissement à une main et réglages rapides",
+        act_swipe_p: "Observez le tracé continu sur chaque clavier natif et basculez Son, Vibration, Correction ou Glisser au-dessus des touches."
+      },
+      de: {
+        pageTitle: "SenBoard — Interaktive 15-Sprachen-Demos",
+        back: "← Zurück zu SenBoard",
+        cta: "App laden",
+        eyebrow: "Interaktiver Mobil-Test",
+        h1: "Teste SenBoard mehrsprachig (15 Sprachen) live",
+        sub: "Probiere echte Layouts (QWERTZ, QWERTY, AZERTY & 15 Sprachen in der App), lokale Autokorrektur, 360°-Fish-eye-Textbausteine und Wisch-Eingabe für iOS und Android aus.",
+        tab_typing: "Mehrsprachiges Tippen",
+        tab_fisheye: "Fish-eye-Sätze",
+        tab_swipe: "Wischen & Regler",
+        replay: "↺ Nochmal",
+        clear: "Leeren",
+        offline_badge: "100 % lokal",
+        qs_sound: "Ton",
+        qs_haptics: "Vibration",
+        qs_autofix: "Korrektur",
+        qs_swipe: "Wischen",
+        box_active: "Aktive Demo",
+        bottom_title: "Hol dir die 15-Sprachen-Tastatur fürs Handy",
+        bottom_sub: "100 % offline auf iPhone, iPad und Android — ohne Cloud-Tracking.",
+        ios_btn: "Im App Store laden",
+        and_btn: "Bei Google Play laden",
+        act_typing_h2: "Native Layouts & Umlaute in 15 Sprachen",
+        act_typing_p: "Wechsle zwischen echtem QWERTZ, QWERTY, AZERTY und Telex/VNI. Sieh zu, wie Umlaute und Tippfehler korrigiert werden, oder tippe selbst.",
+        act_fisheye_h2: "360°-Fish-eye-Wolke für Textbausteine",
+        act_fisheye_p: "Bewege Maus oder Finger über die Wolke — die Fish-eye-Lupe vergrößert den Satz unter dir. Ein Tipp fügt ihn direkt ein.",
+        act_swipe_h2: "Einhändiges Wischen & Schnelleinstellungen",
+        act_swipe_p: "Sieh dir den Wischpfad auf jedem Layout an und schalte Ton, Vibration, Korrektur oder Wischen direkt über den Tasten um."
+      },
+      id: {
+        pageTitle: "SenBoard — Demo Interaktif 15 Bahasa",
+        back: "← Kembali ke SenBoard",
+        cta: "Unduh aplikasi",
+        eyebrow: "Arena coba ponsel interaktif",
+        h1: "Coba SenBoard multibahasa (15 bahasa) secara langsung",
+        sub: "Jelajahi tata letak asli (QWERTY, AZERTY, QWERTZ & 15 bahasa di ponsel), koreksi otomatis lokal, frasa cepat Fish-eye 360°, dan ketik geser untuk iOS dan Android.",
+        tab_typing: "Ketik Multibahasa",
+        tab_fisheye: "Frasa Fish-eye",
+        tab_swipe: "Geser & Pengaturan",
+        replay: "↺ Ulangi demo",
+        clear: "Hapus teks",
+        offline_badge: "100% di perangkat",
+        qs_sound: "Suara",
+        qs_haptics: "Getaran",
+        qs_autofix: "Koreksi",
+        qs_swipe: "Geser",
+        box_active: "Demo aktif",
+        bottom_title: "Pasang papan ketik 15 bahasa di ponsel Anda",
+        bottom_sub: "100% offline di iPhone, iPad, dan Android — tanpa pelacakan cloud.",
+        ios_btn: "Unduh di App Store",
+        and_btn: "Dapatkan di Google Play",
+        act_typing_h2: "Tata letak asli & koreksi cerdas 15 bahasa",
+        act_typing_p: "Pindah cepat antara QWERTY, AZERTY, QWERTZ, dan Telex/VNI. Lihat salah ketik dan aksen diperbaiki langsung, atau ketuk tombol sendiri.",
+        act_fisheye_h2: "Awan frasa cepat Fish-eye 360°",
+        act_fisheye_p: "Gerakkan kursor atau jari di atas awan — lensa Fish-eye memperbesar frasa di dekat jari Anda. Ketuk untuk menyisipkan.",
+        act_swipe_h2: "Ketik geser satu tangan & pengaturan cepat",
+        act_swipe_p: "Lihat jalur geser pada setiap tata letak asli dan atur Suara, Getaran, Koreksi, atau Geser tepat di atas tombol."
+      },
+      it: {
+        pageTitle: "SenBoard — Demo interattive in 15 lingue",
+        back: "← Torna a SenBoard",
+        cta: "Scarica l’app",
+        eyebrow: "Area mobile interattiva",
+        h1: "Prova dal vivo SenBoard multilingue (15 lingue)",
+        sub: "Esplora layout nativi (QWERTY, AZERTY, QWERTZ e 15 lingue offline), correzione locale, frasi rapide Fish-eye 360° e scrittura a scorrimento su iOS e Android.",
+        tab_typing: "Scrittura multilingue",
+        tab_fisheye: "Frasi Fish-eye",
+        tab_swipe: "Scorrimento e Regole",
+        replay: "↺ Riproduci",
+        clear: "Pulisci",
+        offline_badge: "100% sul dispositivo",
+        qs_sound: "Suono",
+        qs_haptics: "Vibrazione",
+        qs_autofix: "Correzione",
+        qs_swipe: "Scorrimento",
+        box_active: "Demo attiva",
+        bottom_title: "Scarica la tastiera in 15 lingue sul telefono",
+        bottom_sub: "100% offline su iPhone, iPad e Android — zero tracciamento cloud.",
+        ios_btn: "Scarica su App Store",
+        and_btn: "Scarica su Google Play",
+        act_typing_h2: "Layout nativi e accenti in 15 lingue",
+        act_typing_p: "Passa tra QWERTY, AZERTY, QWERTZ e Telex/VNI. Guarda accenti e refusi sistemarsi al volo o tocca i tasti in prima persona.",
+        act_fisheye_h2: "Nuvola frasi rapide Fish-eye 360°",
+        act_fisheye_p: "Muovi il puntatore o il dito sulla nuvola: la lente Fish-eye ingrandisce le frasi vicine. Tocca una pillola per inserirla.",
+        act_swipe_h2: "Scorrimento a una mano e impostazioni rapide",
+        act_swipe_p: "Osserva il percorso di scorrimento sui layout nativi e regola Suono, Vibrazione, Correzione o Scorrimento sopra i tasti."
+      },
+      vi: {
+        pageTitle: "SenBoard — Mô phỏng bàn phím đa ngôn ngữ tương tác",
+        back: "← Về trang SenBoard",
+        cta: "Tải ứng dụng",
+        eyebrow: "Phòng thử nghiệm di động tương tác",
+        h1: "Trải nghiệm trực tiếp bàn phím đa ngôn ngữ SenBoard",
+        sub: "Thử ngay bố cục bản địa (QWERTY, AZERTY, QWERTZ), tự sửa dấu cục bộ, đám mây mẫu câu Fish-eye 360° và vuốt gõ một tay trên iOS và Android.",
+        tab_typing: "Gõ đa ngôn ngữ",
+        tab_fisheye: "Mẫu câu Fish-eye",
+        tab_swipe: "Vuốt gõ & Cài đặt nhanh",
+        replay: "↺ Phát lại",
+        clear: "Xóa chữ",
+        offline_badge: "100% trên thiết bị",
+        qs_sound: "Âm phím",
+        qs_haptics: "Rung phím",
+        qs_autofix: "Tự sửa",
+        qs_swipe: "Vuốt gõ",
+        box_active: "Mô phỏng đang chạy",
+        bottom_title: "Tải bàn phím đa ngôn ngữ cho điện thoại",
+        bottom_sub: "100% ngoại tuyến trên iPhone, iPad và Android — không theo dõi đám mây.",
+        ios_btn: "Tải trên App Store",
+        and_btn: "Tải trên Google Play",
+        act_typing_h2: "Bố cục bản địa & tự sửa dấu đa ngôn ngữ",
+        act_typing_p: "Đổi tức thì giữa QWERTY, AZERTY, QWERTZ và Telex/VNI. Xem tự sửa chính tả, thêm dấu hoặc bấm trực tiếp từng phím để gõ thử.",
+        act_fisheye_h2: "Đám mây mẫu câu nhanh Fish-eye 360°",
+        act_fisheye_p: "Rê chuột hoặc lướt ngón tay qua đám mây — thấu kính Fish-eye tự phóng đại mẫu câu gần tâm nhất. Chạm để chèn ngay vào khung chat.",
+        act_swipe_h2: "Vuốt gõ một tay & chỉnh nhanh trên bàn phím",
+        act_swipe_p: "Xem đường lướt vuốt gõ trên từng bố cục bản địa và bấm gạt Âm phím, Rung phím, Tự sửa hay Vuốt gõ ngay phía trên phím."
+      }
+    };
+
+    const DEMO_UI_EXTRAS = {
+      "zh-hans": { pageTitle: "SenBoard — 多语言键盘交互演示", back: "← 返回 SenBoard", cta: "获取应用", eyebrow: "移动端交互实验室", h1: "在线体验 15 种语言键盘", sub: "无需联网或安装，直接在浏览器体验多语言布局、2D Fish-Eye 快捷短语与单手滑行输入。", ios_btn: "App Store 下载", and_btn: "Google Play 获取" },
+      "zh-hant": { pageTitle: "SenBoard — 多語言鍵盤互動預覽", back: "← 返回 SenBoard", cta: "取得應用", eyebrow: "行動端互動實驗室", h1: "線上體驗 15 種語言鍵盤", sub: "直接在瀏覽器體驗多語言佈局、2D Fish-Eye 快捷短語與單手滑行輸入。", ios_btn: "App Store 下載", and_btn: "Google Play 取得" },
+      ja: { pageTitle: "SenBoard — 多言語キーボードデモ", back: "← SenBoard に戻る", cta: "アプリを入手", eyebrow: "モバイル対話デモ", h1: "SenBoard の多言語入力を今すぐ体験", sub: "15言語レイアウト、2D Fish-Eye 定型文、スワイプ入力とクイック設定をブラウザ上で試せます。", ios_btn: "App Store でダウンロード", and_btn: "Google Play で入手" },
+      ko: { pageTitle: "SenBoard — 다국어 키보드 데모", back: "← SenBoard로 돌아가기", cta: "앱 받기", eyebrow: "모바일 인터랙티브 데모", h1: "SenBoard 15개 언어를 직접 체험해 보세요", sub: "15개 언어 레이아웃, 2D Fish-Eye 빠른 문구, 스와이프 입력 및 빠른 설정을 브라우저에서 바로 확인하세요.", ios_btn: "App Store에서 다운로드", and_btn: "Google Play에서 받기" },
+      ar: { pageTitle: "SenBoard — تجربة لوحة المفاتيح متعددة اللغات", back: "العودة إلى SenBoard →", cta: "احصل على التطبيق", eyebrow: "ساحة تجربة تفاعلية", h1: "جرّب لغات SenBoard الـ15 مباشرة", sub: "تعرّف على التخطيطات الأصلية وعدسة Fish-Eye ثنائية الأبعاد والكتابة بالتمرير دون اتصال.", ios_btn: "التنزيل من App Store", and_btn: "احصل عليه من Google Play" },
+      th: { pageTitle: "SenBoard — ทดลองแป้นพิมพ์หลายภาษา", back: "← กลับสู่ SenBoard", cta: "รับแอปเลย", eyebrow: "สนามทดลองแบบโต้ตอบ", h1: "ทดลองพิมพ์ 15 ภาษาบน SenBoard", sub: "ลองสลับแป้นพิมพ์ 15 ภาษา ข้อความด่วน Fish-Eye 2D และการปัดพิมพ์ได้ทันทีบนเบราว์เซอร์", ios_btn: "ดาวน์โหลดบน App Store", and_btn: "ดาวน์โหลดบน Google Play" },
+      ru: { pageTitle: "SenBoard — интерактивное демо клавиатуры", back: "← Назад к SenBoard", cta: "Скачать", eyebrow: "Интерактивная демонстрация", h1: "Попробуйте 15 языков SenBoard вживую", sub: "Нативные раскладки, 2D-линза Fish-Eye, свайп-ввод и быстрые настройки прямо в браузере.", ios_btn: "Загрузить в App Store", and_btn: "Доступно в Google Play" }
+    };
+    Object.keys(DEMO_UI_EXTRAS).forEach((k) => { DEMO_UI[k] = Object.assign({}, DEMO_UI.en, DEMO_UI_EXTRAS[k]); });
+
+    const KB = {
+      en: {
+        name: "English",
+        layout: "QWERTY",
+        rows: [["q","w","e","r","t","y","u","i","o","p"],["a","s","d","f","g","h","j","k","l"],["z","x","c","v","b","n","m"]],
+        sub: { e: "é", a: "à" },
+        dia: ["’","—","…","é","ñ"],
+        sug: ["naturally", "tomorrow", "privately"],
+        raw: "Auto-fix: natrually → naturally",
+        frames: ["T","Type ","Type natrually","Type naturally","Type naturally — swipe or tap a phrase."],
+        swipeWord: "hello",
+        swipeKeys: ["h","e","l","o"],
+        phrases: [
+          { short: "Thanks!", full: "Thanks for letting me know!" },
+          { short: "On my way", full: "On my way — be there in 10 mins." },
+          { short: "Call later", full: "Can I call you back in a bit?" },
+          { short: "Sounds good", full: "Sounds good, see you tomorrow!" },
+          { short: "Sent file", full: "Just sent the file over to you." },
+          { short: "In a meeting", full: "In a meeting right now, will reply soon." },
+          { short: "Good morning", full: "Good morning! Hope your day goes smoothly." },
+          { short: "Address", full: "Let me send you the exact address." },
+          { short: "No problem", full: "No problem at all — happy to help!" }
+        ]
+      },
+      es: {
+        name: "Español",
+        layout: "QWERTY · ñ",
+        rows: [["q","w","e","r","t","y","u","i","o","p"],["a","s","d","f","g","h","j","k","l","ñ"],["z","x","c","v","b","n","m"]],
+        sub: { a: "á", e: "é", n: "ñ" },
+        dia: ["á","é","í","ó","ú","ü","ñ","¿","¡"],
+        sug: ["mañana", "aquí", "gracias"],
+        raw: "manana estare aqui → mañana estaré aquí",
+        frames: ["¿M","¿Manana","¿Mañana ","¿Mañana estare","¿Mañana estaré ","¿Mañana estaré aquí?"],
+        swipeWord: "mañana",
+        swipeKeys: ["m","a","ñ","a","n","a"],
+        phrases: [
+          { short: "Gracias", full: "¡Muchas gracias por avisarme!" },
+          { short: "En camino", full: "Ya voy de camino, llego en 10 min." },
+          { short: "Luego hablo", full: "Te respondo esta tarde sin falta." },
+          { short: "¡Perfecto!", full: "¡Perfecto, nos vemos mañana!" },
+          { short: "En reunión", full: "Estoy en reunión, te escribo luego." },
+          { short: "Buenos días", full: "¡Buenos días! Que tengas gran día." },
+          { short: "Enviado", full: "Acabo de enviarte el archivo." },
+          { short: "Ubicación", full: "Ahora te paso la dirección exacta." },
+          { short: "Sin problema", full: "Sin problema, con mucho gusto." }
+        ]
+      },
+      pt: {
+        name: "Português",
+        layout: "QWERTY · ã ç",
+        rows: [["q","w","e","r","t","y","u","i","o","p"],["a","s","d","f","g","h","j","k","l"],["z","x","c","v","b","n","m"]],
+        sub: { a: "ã", c: "ç", o: "õ" },
+        dia: ["ã","õ","ç","â","ê","ô","á"],
+        sug: ["amanhã", "possível", "obrigado"],
+        raw: "nao e possivel → não é possível",
+        frames: ["N","Nao","Não ","Não é possivel","Não é possível ","Não é possível hoje, até amanhã!"],
+        swipeWord: "obrigado",
+        swipeKeys: ["o","b","r","i","g","a","d","o"],
+        phrases: [
+          { short: "Obrigado!", full: "Muito obrigado por avisar!" },
+          { short: "A caminho", full: "Estou a caminho — chego em 10 min." },
+          { short: "Mais tarde", full: "Te respondo hoje à tarde." },
+          { short: "Combinado", full: "Combinado, até amanhã!" },
+          { short: "Em reunião", full: "Estou em reunião agora, já retorno." },
+          { short: "Bom dia", full: "Bom dia! Ótimo trabalho hoje." },
+          { short: "Enviei", full: "Acabei de enviar o arquivo." },
+          { short: "Endereço", full: "Vou te mandar o endereço certinho." },
+          { short: "Tudo certo", full: "Tudo certo por aqui, pode deixar!" }
+        ]
+      },
+      fr: {
+        name: "Français",
+        layout: "AZERTY",
+        rows: [["a","z","e","r","t","y","u","i","o","p"],["q","s","d","f","g","h","j","k","l","m"],["w","x","c","v","b","n"]],
+        sub: { e: "é", c: "ç", a: "à" },
+        dia: ["à","é","è","ê","ç","œ"],
+        sug: ["bien", "demain", "merci"],
+        raw: "AZERTY · ca va tres → ça va très",
+        frames: ["C","Ca","Ça ","Ça va tres","Ça va très bien,","Ça va très bien, à demain !"],
+        swipeWord: "bonjour",
+        swipeKeys: ["b","o","n","j","o","u","r"],
+        phrases: [
+          { short: "Merci !", full: "Merci beaucoup pour l’info !" },
+          { short: "J’arrive", full: "J’arrive dans 10 minutes." },
+          { short: "Plus tard", full: "Je te réponds cet après-midi." },
+          { short: "À demain", full: "Parfait, on se voit demain !" },
+          { short: "En réunion", full: "Je suis en réunion, je te rappelle." },
+          { short: "Bonjour", full: "Bonjour ! Belle journée à toi." },
+          { short: "Envoyé", full: "Je viens d’envoyer le fichier." },
+          { short: "Adresse", full: "Je t’envoie l’adresse tout de suite." },
+          { short: "Avec plaisir", full: "Pas de souci, avec plaisir !" }
+        ]
+      },
+      de: {
+        name: "Deutsch",
+        layout: "QWERTZ",
+        rows: [["q","w","e","r","t","z","u","i","o","p"],["a","s","d","f","g","h","j","k","l"],["y","x","c","v","b","n","m"]],
+        sub: { a: "ä", o: "ö", u: "ü", s: "ß" },
+        dia: ["ä","ö","ü","ß"],
+        sug: ["Grüße", "schön", "morgen"],
+        raw: "QWERTZ · mochte schone → möchte schöne",
+        frames: ["I","Ich mochte","Ich möchte ","Ich möchte schone","Ich möchte schöne ","Ich möchte schöne Grüße senden!"],
+        swipeWord: "schöne",
+        swipeKeys: ["s","c","h","o","n","e"],
+        phrases: [
+          { short: "Danke!", full: "Vielen Dank für die Nachricht!" },
+          { short: "Unterwegs", full: "Bin unterwegs — in 10 Minuten da." },
+          { short: "Später", full: "Ich melde mich heute Nachmittag." },
+          { short: "Bis morgen", full: "Klingt super, bis morgen!" },
+          { short: "Im Termin", full: "Bin gerade im Termin, melde mich." },
+          { short: "Guten Morgen", full: "Guten Morgen! Schönen Start heute." },
+          { short: "Gesendet", full: "Die Datei habe ich gerade geschickt." },
+          { short: "Adresse", full: "Ich schicke dir gleich die Adresse." },
+          { short: "Kein Problem", full: "Kein Problem, sehr gerne!" }
+        ]
+      },
+      id: {
+        name: "Bahasa Indonesia",
+        layout: "QWERTY",
+        rows: [["q","w","e","r","t","y","u","i","o","p"],["a","s","d","f","g","h","j","k","l"],["z","x","c","v","b","n","m"]],
+        sub: { e: "é" },
+        dia: ["é","è","—"],
+        sug: ["kasih", "banyak", "besok"],
+        raw: "Auto-fix: terimakasih → terima kasih",
+        frames: ["T","Terimakasih","Terima kasih ","Terima kasih banyak,","Terima kasih banyak, sampai besok!"],
+        swipeWord: "terima",
+        swipeKeys: ["t","e","r","i","m","a"],
+        phrases: [
+          { short: "Terima kasih", full: "Terima kasih banyak sudah mengabari!" },
+          { short: "Di jalan", full: "Saya sedang di jalan, 10 menit lagi." },
+          { short: "Nanti balas", full: "Nanti sore saya balas ya." },
+          { short: "Sampai besok", full: "Siap, sampai jumpa besok!" },
+          { short: "Lagi rapat", full: "Sedang rapat, nanti saya hubungi." },
+          { short: "Selamat pagi", full: "Selamat pagi! Semoga lancar hari ini." },
+          { short: "Terkirim", full: "Filenya baru saja saya kirim." },
+          { short: "Alamat", full: "Sebentar ya, saya kirim alamatnya." },
+          { short: "Sama-sama", full: "Sama-sama, senang bisa membantu!" }
+        ]
+      },
+      it: {
+        name: "Italiano",
+        layout: "QWERTY",
+        rows: [["q","w","e","r","t","y","u","i","o","p"],["a","s","d","f","g","h","j","k","l"],["z","x","c","v","b","n","m"]],
+        sub: { a: "à", e: "è", o: "ò" },
+        dia: ["à","è","é","ì","ò","ù"],
+        sug: ["perché", "così", "domani"],
+        raw: "perche e cosi → perché è così",
+        frames: ["P","Perche","Perché ","Perché è cosi","Perché è così ","Perché è così semplice!"],
+        swipeWord: "grazie",
+        swipeKeys: ["g","r","a","z","i","e"],
+        phrases: [
+          { short: "Grazie!", full: "Grazie mille per avermi avvisato!" },
+          { short: "Arrivo", full: "Sto arrivando — ci sono tra 10 min." },
+          { short: "Più tardi", full: "Ti rispondo oggi pomeriggio." },
+          { short: "A domani", full: "Perfetto, ci vediamo domani!" },
+          { short: "In riunione", full: "Sono in riunione, ti scrivo dopo." },
+          { short: "Buongiorno", full: "Buongiorno! Buona giornata." },
+          { short: "Inviato", full: "Ti ho appena inviato il file." },
+          { short: "Indirizzo", full: "Ti mando subito l’indirizzo." },
+          { short: "Nessun problema", full: "Nessun problema, figurati!" }
+        ]
+      },
+      vi: {
+        name: "Tiếng Việt",
+        layout: "QWERTY · Telex / VNI",
+        rows: [["q","w","e","r","t","y","u","i","o","p"],["a","s","d","f","g","h","j","k","l"],["z","x","c","v","b","n","m"]],
+        sub: { a: "ă", d: "đ", e: "ê", o: "ô", u: "ư" },
+        dia: ["ă","â","đ","ê","ô","ơ","ư"],
+        sug: ["sáng", "đèn", "nhé"],
+        raw: "Telex: Chao buoi sang, turn on ddenf nhes!",
+        frames: ["C","Chào ","Chào buổi sáng, ","Chào buổi sáng, tủn","Chào buổi sáng, turn","Chào buổi sáng, turn on đèn nhé!"],
+        swipeWord: "chào",
+        swipeKeys: ["c","h","a","o"],
+        phrases: [
+          { short: "Cảm ơn!", full: "Cảm ơn bạn đã báo nhé!" },
+          { short: "Đang tới", full: "Mình đang tới — 10 phút nữa nhé." },
+          { short: "Trả lời sau", full: "Mình sẽ trả lời bạn chiều nay." },
+          { short: "Hẹn mai", full: "Chốt vậy nhé, hẹn gặp bạn ngày mai!" },
+          { short: "Đang họp", full: "Mình đang họp, xong sẽ gọi lại ngay." },
+          { short: "Chào buổi sáng", full: "Chào buổi sáng! Chúc ngày mới suôn sẻ." },
+          { short: "Đã gửi file", full: "Mình vừa gửi file cho bạn rồi nhé." },
+          { short: "Địa chỉ", full: "Để mình gửi địa chỉ chính xác ngay." },
+          { short: "Không có gì", full: "Không có gì đâu, rất vui được hỗ trợ!" }
+        ]
+      }
+    };
+
+    const CLOUD_POS = [
+      [18, 22], [50, 18], [82, 23],
+      [19, 50], [50, 50], [81, 50],
+      [20, 78], [50, 82], [80, 78]
+    ];
+
+    let siteLang = "en";
+    let kbLang = "en";
+    let activeAct = "typing";
+    let animTimer = null;
+    let customText = null;
+    let focusCloudIdx = 4;
+
+    function stopAnim() {
+      if (animTimer) { clearTimeout(animTimer); animTimer = null; }
+    }
+
+    function setSiteLang(code, updateAddress = true) {
+      const norm = window.SenBoardSite.normalizeLang(code) || "en";
+      siteLang = DEMO_UI[norm] ? norm : "en";
+      document.documentElement.lang = siteLang;
+      document.documentElement.dir = siteLang === "ar" ? "rtl" : "ltr";
+      const d = DEMO_UI[siteLang];
+      document.title = d.pageTitle;
+      document.querySelectorAll("[data-demo-i18n]").forEach(el => {
+        const k = el.getAttribute("data-demo-i18n");
+        if (d[k]) el.textContent = d[k];
+      });
+      document.getElementById("site-lang-select").value = siteLang;
+      const langMeta = (window.SENBOARD_LANGS || []).find(l => l.code === siteLang);
+      document.getElementById("site-lang-code").textContent = langMeta ? langMeta.short : siteLang.toUpperCase();
+      window.SenBoardSite.rememberLanguage(siteLang, updateAddress);
+      window.SenBoardSite.updateLinks(siteLang);
+      selectKbLang(siteLang, false);
+      updateActCopy();
+    }
+
+    function updateActCopy() {
+      const d = DEMO_UI[siteLang];
+      document.getElementById("info-title").textContent = d["act_" + activeAct + "_h2"];
+      document.getElementById("info-desc").textContent = d["act_" + activeAct + "_p"];
+    }
+
+    function selectAct(act) {
+      stopAnim();
+      activeAct = act;
+      document.querySelectorAll(".act-tab").forEach(btn => {
+        const on = btn.dataset.act === act;
+        btn.classList.toggle("active", on);
+        btn.setAttribute("aria-selected", String(on));
+      });
+      document.getElementById("qs-strip").hidden = act !== "swipe";
+      document.getElementById("phone-bar").hidden = act === "fisheye";
+      document.getElementById("kb-deck-wrap").hidden = act === "fisheye";
+      document.getElementById("fisheye-cloud").hidden = act !== "fisheye";
+      document.getElementById("swipe-svg").hidden = act !== "swipe";
+      updateActCopy();
+      renderCurrentAct(true);
+    }
+
+    function selectKbLang(code, replay = true) {
+      if (!KB[code]) return;
+      kbLang = code;
+      customText = null;
+      document.querySelectorAll("#kb-lang-pills .kb-lang-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.kb === code);
+      });
+      const spec = KB[kbLang];
+      document.getElementById("demo-layout-tag").textContent = spec.layout;
+      document.getElementById("chat-lang-name").textContent = spec.name;
+      renderKeyboard();
+      renderFisheyeCloud();
+      renderCurrentAct(replay);
+    }
+
+    function renderKeyboard() {
+      const spec = KB[kbLang];
+      const kb = document.getElementById("demo-keyboard");
+      kb.innerHTML = "";
+      spec.rows.forEach((row, rIdx) => {
+        const r = document.createElement("div");
+        r.className = "kb-row";
+        if (rIdx === 2) {
+          const sh = document.createElement("button");
+          sh.type = "button"; sh.className = "kb-key special"; sh.textContent = "⇧";
+          sh.onclick = () => pulseKey(sh);
+          r.appendChild(sh);
+        }
+        row.forEach(ch => {
+          const k = document.createElement("button");
+          k.type = "button"; k.className = "kb-key"; k.dataset.key = ch.toLowerCase();
+          k.textContent = ch;
+          if (spec.sub && spec.sub[ch]) {
+            const s = document.createElement("span"); s.className = "kb-sub"; s.textContent = spec.sub[ch];
+            k.appendChild(s);
+          }
+          k.onclick = () => { pulseKey(k); appendText(ch); };
+          r.appendChild(k);
+        });
+        if (rIdx === 2) {
+          const bk = document.createElement("button");
+          bk.type = "button"; bk.className = "kb-key special"; bk.textContent = "⌫";
+          bk.onclick = () => { pulseKey(bk); backspace(); };
+          r.appendChild(bk);
+        }
+        kb.appendChild(r);
+      });
+      const bot = document.createElement("div");
+      bot.className = "kb-row";
+      const n = document.createElement("button"); n.type = "button"; n.className = "kb-key special"; n.textContent = "123"; n.onclick = () => pulseKey(n);
+      const sp = document.createElement("button"); sp.type = "button"; sp.className = "kb-key space"; sp.dataset.key = " "; sp.textContent = "SenBoard · " + spec.name; sp.onclick = () => { pulseKey(sp); appendText(" "); };
+      const ret = document.createElement("button"); ret.type = "button"; ret.className = "kb-key enter"; ret.textContent = "↵"; ret.onclick = () => { pulseKey(ret); replayCurrentAct(); };
+      bot.append(n, sp, ret);
+      kb.appendChild(bot);
+
+      const sugWrap = document.getElementById("demo-suggestions");
+      sugWrap.innerHTML = "";
+      spec.sug.forEach((w, i) => {
+        const p = document.createElement("button");
+        p.type = "button"; p.className = "sug-pill" + (i === 0 ? " primary" : ""); p.textContent = w;
+        p.onclick = () => appendText((customText ? " " : "") + w);
+        sugWrap.appendChild(p);
+      });
+      const diaWrap = document.getElementById("demo-diacritics");
+      diaWrap.innerHTML = "";
+      spec.dia.forEach(d => {
+        const c = document.createElement("button");
+        c.type = "button"; c.className = "dia-chip"; c.textContent = d;
+        c.onclick = () => appendText(d);
+        diaWrap.appendChild(c);
+      });
+    }
+
+    function renderFisheyeCloud() {
+      const cloud = document.getElementById("fisheye-cloud");
+      const spec = KB[kbLang];
+      cloud.innerHTML = "";
+      spec.phrases.forEach((item, idx) => {
+        const [px, py] = CLOUD_POS[idx];
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "cloud-pill";
+        btn.textContent = item.short;
+        btn.dataset.idx = String(idx);
+        btn.onclick = () => {
+          focusCloudIdx = idx;
+          applyFisheyeAt(px, py);
+          document.getElementById("chat-output").textContent = item.full;
+          document.getElementById("box-preview").textContent = item.full;
+          document.getElementById("box-metric").textContent = "1.18× Fish-eye";
+        };
+        cloud.appendChild(btn);
+      });
+      applyFisheyeAt(50, 50);
+    }
+
+    function applyFisheyeAt(xPct, yPct) {
+      const cloud = document.getElementById("fisheye-cloud");
+      const pills = [...cloud.querySelectorAll(".cloud-pill")];
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      pills.forEach((el, idx) => {
+        const [px, py] = CLOUD_POS[idx];
+        const dist = Math.hypot(px - xPct, py - yPct);
+        if (dist < bestDist) { bestDist = dist; bestIdx = idx; }
+        el.dataset.tier = dist < 38 ? "1" : "2";
+        el.classList.toggle("is-focus", false);
+      });
+      if (pills[bestIdx]) {
+        pills[bestIdx].dataset.tier = "0";
+        pills[bestIdx].classList.add("is-focus");
+        const phrase = KB[kbLang].phrases[bestIdx];
+        document.getElementById("box-preview").textContent = phrase.full;
+        document.getElementById("box-metric").textContent = "1.25× · " + phrase.short;
+      }
+    }
+
+    function renderSwipeTrail() {
+      const spec = KB[kbLang];
+      const svg = document.getElementById("swipe-svg");
+      const wrap = document.getElementById("kb-deck-wrap");
+      const glow = document.getElementById("swipe-glow");
+      const line = document.getElementById("swipe-line");
+      const wRect = wrap.getBoundingClientRect();
+      if (!wRect.width) return;
+      const pts = [];
+      spec.swipeKeys.forEach(k => {
+        const el = document.querySelector('#demo-keyboard .kb-key[data-key="' + CSS.escape(k) + '"]');
+        if (el) {
+          const r = el.getBoundingClientRect();
+          pts.push([Math.round(r.left - wRect.left + r.width / 2), Math.round(r.top - wRect.top + r.height / 2)]);
+        }
+      });
+      glow.setAttribute("points", "");
+      line.setAttribute("points", "");
+      let stepIdx = 0;
+      function drawNext() {
+        if (stepIdx >= pts.length) {
+          document.getElementById("chat-output").textContent = spec.swipeWord;
+          document.getElementById("box-preview").textContent = spec.swipeKeys.join(" → ") + " → " + spec.swipeWord;
+          return;
+        }
+        const slice = pts.slice(0, stepIdx + 1).map(p => p.join(",")).join(" ");
+        glow.setAttribute("points", slice);
+        line.setAttribute("points", slice);
+        const k = spec.swipeKeys[stepIdx];
+        const el = document.querySelector('#demo-keyboard .kb-key[data-key="' + CSS.escape(k) + '"]');
+        if (el) pulseKey(el);
+        stepIdx += 1;
+        animTimer = setTimeout(drawNext, 190);
+      }
+      drawNext();
+    }
+
+    function renderCurrentAct(replay) {
+      stopAnim();
+      const spec = KB[kbLang];
+      const rawEl = document.getElementById("chat-raw");
+      const outEl = document.getElementById("chat-output");
+      const metricEl = document.getElementById("box-metric");
+      const prevEl = document.getElementById("box-preview");
+
+      if (activeAct === "typing") {
+        rawEl.textContent = spec.raw;
+        metricEl.textContent = spec.layout;
+        prevEl.textContent = spec.frames[spec.frames.length - 1];
+        if (!replay) {
+          outEl.textContent = spec.frames[spec.frames.length - 1];
+          return;
+        }
+        let i = 0;
+        outEl.textContent = "";
+        function step() {
+          if (i >= spec.frames.length) return;
+          const f = spec.frames[i++];
+          outEl.textContent = f;
+          const lc = f.slice(-1).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+          const keyEl = document.querySelector('#demo-keyboard .kb-key[data-key="' + CSS.escape(lc) + '"]');
+          if (keyEl) pulseKey(keyEl);
+          animTimer = setTimeout(step, 260);
+        }
+        step();
+      } else if (activeAct === "fisheye") {
+        const p = spec.phrases[focusCloudIdx] || spec.phrases[0];
+        rawEl.textContent = "Fish-eye 360° · " + spec.name;
+        outEl.textContent = p.full;
+        applyFisheyeAt(50, 50);
+      } else if (activeAct === "swipe") {
+        rawEl.textContent = "Swipe: " + spec.swipeKeys.join(" → ");
+        outEl.textContent = spec.swipeWord;
+        metricEl.textContent = "Swipe · " + spec.layout;
+        prevEl.textContent = spec.swipeKeys.join(" → ") + " → " + spec.swipeWord;
+        requestAnimationFrame(() => renderSwipeTrail());
+      }
+    }
+
+    function replayCurrentAct() {
+      customText = null;
+      renderCurrentAct(true);
+    }
+
+    function clearChat() {
+      stopAnim();
+      customText = "";
+      document.getElementById("chat-output").textContent = "";
+    }
+
+    function pulseKey(el) {
+      el.classList.add("pressed");
+      setTimeout(() => el.classList.remove("pressed"), 140);
+    }
+
+    function appendText(ch) {
+      stopAnim();
+      if (customText === null) customText = "";
+      customText = (customText + ch).slice(-72);
+      document.getElementById("chat-output").textContent = customText;
+    }
+
+    function backspace() {
+      stopAnim();
+      if (customText === null) customText = document.getElementById("chat-output").textContent || "";
+      customText = customText.slice(0, -1);
+      document.getElementById("chat-output").textContent = customText;
+    }
+
+    (function init() {
+      const cloud = document.getElementById("fisheye-cloud");
+      const handleMove = (clientX, clientY) => {
+        const r = cloud.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const xPct = Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100));
+        const yPct = Math.max(0, Math.min(100, ((clientY - r.top) / r.height) * 100));
+        applyFisheyeAt(xPct, yPct);
+      };
+      cloud.addEventListener("pointermove", e => handleMove(e.clientX, e.clientY));
+      cloud.addEventListener("pointerleave", () => applyFisheyeAt(50, 50));
+
+      document.querySelectorAll(".qs-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const next = btn.getAttribute("aria-pressed") !== "true";
+          btn.setAttribute("aria-pressed", String(next));
+          if (btn.dataset.qs === "swipe") {
+            document.getElementById("swipe-svg").hidden = !next;
+          }
+        });
+      });
+
+      const initialLang = window.SenBoardSite.initialLanguage();
+      setSiteLang(initialLang, false);
+    })();
+  </script>
 </body>
 </html>

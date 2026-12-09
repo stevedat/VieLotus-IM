@@ -1,0 +1,5 @@
+*.md
+functions/
+upstream/
+FAST_TYPING_CPU_COMPARISON.json
+.DS_Store
