@@ -20,10 +20,20 @@ Kho này có engine Swift và lớp InputMethodKit cho macOS, cùng engine C++20
 | --- | --- | --- |
 | macOS | Engine Swift và lớp InputMethodKit | [Bản phát hành mới nhất](https://github.com/stevedat/VieLotus-IM/releases/latest) · `brew install --cask stevedat/tap/vielotusim` |
 | Windows | Engine C++20 và lớp TSF | [Bản phát hành mới nhất](https://github.com/stevedat/VieLotus-IM/releases/latest) · [Microsoft Store](https://apps.microsoft.com/detail/9PF5K64GXXSH) |
-| Linux | Engine C++20, IBus/Fcitx5 và gói Debian | [Cài trên Ubuntu/Debian/Arch](docs/INSTALL_LINUX.vi.md) · [Bản phát hành mới nhất](https://github.com/stevedat/VieLotus-IM/releases/latest) |
+| Linux | Engine C++20, IBus/Fcitx5 và gói Debian | [Cài trên Linux](docs/INSTALL_LINUX.vi.md) · [Bản phát hành mới nhất](https://github.com/stevedat/VieLotus-IM/releases/latest) |
 | Web (WASM) | SDK C++20 `wasm32` độc lập ([`CrossPlatform/wasm-sdk`](CrossPlatform/wasm-sdk/)) | [Gõ thử trực tuyến](https://stevedat.github.io/VieLotus-IM/try/) |
 | iOS/iPadOS | Không có mã nguồn ứng dụng trong kho | [App Store](https://apps.apple.com/us/app/sen-vi%E1%BB%87t/id6821782799) |
 | Android | Không có mã nguồn ứng dụng trong kho | [Google Play](https://play.google.com/store/apps/details?id=org.vielotus.hardwarekeyboard) |
+
+## Tiến độ phân phối mã nguồn mở
+
+| Hệ sinh thái | Trạng thái hiện tại | Kênh phân phối & theo dõi |
+| :--- | :--- | :--- |
+| **Debian** | Đã vào `testing` (`forky`, `2.0.8-1`) & `unstable` (`sid`, `2.0.13-1`); đã sẵn sàng `2.1.0-1` | [Debian Tracker](https://tracker.debian.org/pkg/vielotus) · [ITP #1152533](https://bugs.debian.org/1152533) |
+| **Ubuntu** | Đã vào kho chính thức `tenacious` (26.10: `2.0.8-1` Release, `2.0.13-1` Proposed) + PPA cho bản LTS | [Ubuntu Archive](https://launchpad.net/ubuntu/+source/vielotus) · [PPA](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus) · [`language-selector` LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) |
+| **Fedora** | Đã gửi duyệt gói chính thức (`NEW`); Copr hoạt động (`F43–F45` & `Rawhide`, `x86_64`/`aarch64`) | [Bugzilla #2595314](https://bugzilla.redhat.com/show_bug.cgi?id=2595314) · [Copr `stevedat/vielotus`](https://copr.fedorainfracloud.org/coprs/stevedat/vielotus/) |
+| **Arch Linux** | `PKGBUILD` biên dịch từ mã nguồn đã kiểm chứng trên CI (`makepkg` + KDE/GNOME Wayland) | [`CrossPlatform/packaging/arch`](CrossPlatform/packaging/arch/) |
+| **macOS (Homebrew)** | Cask ký số Developer ID & Apple Notarized đang hoạt động (`v2.1.0`) | [`stevedat/homebrew-tap`](https://github.com/stevedat/homebrew-tap) (`brew install --cask stevedat/tap/vielotusim`) |
 
 ## Biên dịch và kiểm chứng
 

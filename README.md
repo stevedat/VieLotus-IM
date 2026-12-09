@@ -20,10 +20,20 @@ This repository contains the Swift engine and macOS InputMethodKit shell, plus t
 | --- | --- | --- |
 | macOS | Swift engine and InputMethodKit shell | [Latest release](https://github.com/stevedat/VieLotus-IM/releases/latest) · `brew install --cask stevedat/tap/vielotusim` |
 | Windows | C++20 engine and TSF shell | [Latest release](https://github.com/stevedat/VieLotus-IM/releases/latest) · [Microsoft Store](https://apps.microsoft.com/detail/9PF5K64GXXSH) |
-| Linux | C++20 engine, IBus/Fcitx5 adapters, Debian packaging | [Install on Ubuntu/Debian/Arch](docs/INSTALL_LINUX.md) · [Latest release](https://github.com/stevedat/VieLotus-IM/releases/latest) |
+| Linux | C++20 engine, IBus/Fcitx5 adapters, Debian packaging | [Install on Linux](docs/INSTALL_LINUX.md) · [Latest release](https://github.com/stevedat/VieLotus-IM/releases/latest) |
 | Web (WASM) | Freestanding C++20 `wasm32` SDK ([`CrossPlatform/wasm-sdk`](CrossPlatform/wasm-sdk/)) | [Try online](https://stevedat.github.io/VieLotus-IM/try/) |
 | iOS/iPadOS | App source is not included | [App Store](https://apps.apple.com/us/app/sen-vi%E1%BB%87t/id6821782799) |
 | Android | App source is not included | [Google Play](https://play.google.com/store/apps/details?id=org.vielotus.hardwarekeyboard) |
+
+## Open-source distribution milestones
+
+| Ecosystem | Current status | Channel & tracking |
+| :--- | :--- | :--- |
+| **Debian** | In `testing` (`forky`, `2.0.8-1`) & `unstable` (`sid`, `2.0.13-1`); `2.1.0-1` staged | [Debian Tracker](https://tracker.debian.org/pkg/vielotus) · [ITP #1152533](https://bugs.debian.org/1152533) |
+| **Ubuntu** | In `tenacious` (26.10) archive (`2.0.8-1` Release, `2.0.13-1` Proposed) + LTS PPA | [Ubuntu Archive](https://launchpad.net/ubuntu/+source/vielotus) · [PPA](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus) · [`language-selector` LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) |
+| **Fedora** | Official package review submitted (`NEW`); Copr active (`F43–F45` & `Rawhide`, `x86_64`/`aarch64`) | [Bugzilla #2595314](https://bugzilla.redhat.com/show_bug.cgi?id=2595314) · [Copr `stevedat/vielotus`](https://copr.fedorainfracloud.org/coprs/stevedat/vielotus/) |
+| **Arch Linux** | Source `PKGBUILD` verified in CI (`makepkg` + KDE/GNOME Wayland checks) | [`CrossPlatform/packaging/arch`](CrossPlatform/packaging/arch/) |
+| **macOS (Homebrew)** | Notarized Developer ID cask live (`v2.1.0`) | [`stevedat/homebrew-tap`](https://github.com/stevedat/homebrew-tap) (`brew install --cask stevedat/tap/vielotusim`) |
 
 ## Build and verify
 
