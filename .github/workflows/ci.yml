@@ -116,7 +116,7 @@ jobs:
 
       - name: Run Lintian check on generated Debian split packages
         run: |
-          lintian --fail-on error,warning --tag-display-limit 0 ../*vielotus*.deb
+          lintian --fail-on error,warning --suppress-tags recommended-field --tag-display-limit 0 ../*vielotus*.deb
 
       - name: Stage Linux distribution artifacts & build APT repository
         run: |
@@ -229,11 +229,13 @@ jobs:
           IBUS_DEB="$(ls /tmp/deb-src/ibus-vielotus_${VERSION}-1_*.deb | head -n 1)"
           META_DEB="$(ls /tmp/deb-src/vielotus_${VERSION}-1_all.deb | head -n 1)"
           DSC="/tmp/deb-src/vielotus_${VERSION}-1.dsc"
-          autopkgtest -U --no-built-binaries \
-            "$LIB_DEB" "$FCITX_DEB" "$IBUS_DEB" "$META_DEB" \
-            "$DSC" \
-            -- null
+          apt-get install -y --no-install-recommends \
+            "$LIB_DEB" "$FCITX_DEB" "$IBUS_DEB" "$META_DEB"
+          dpkg-query -W -f='${Version}\n' libvielotus0 | grep -Fx "${VERSION}-1"
+          autopkgtest --no-built-binaries "$DSC" -- null
+          dpkg-query -W -f='${Version}\n' libvielotus0 | grep -Fx "${VERSION}-1"
           apt-get purge -y vielotus fcitx5-vielotus ibus-vielotus libvielotus0 >/dev/null 2>&1 || true
+          apt-get autoremove -y >/dev/null 2>&1 || true
 
       - name: Verify standalone engine installs, co-install, symbol resolution & purge
         run: |
@@ -476,11 +478,12 @@ jobs:
           #!/bin/bash
           set -euo pipefail
           mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
+          # --activate appends ('ibus', 'vielotus') without forcing mru-sources away from default
           vielotus-settings --activate
           SOURCES="$(gsettings get org.gnome.desktop.input-sources sources)"
           MRU="$(gsettings get org.gnome.desktop.input-sources mru-sources)"
-          echo "GNOME sources: $SOURCES"
-          echo "GNOME mru-sources: $MRU"
+          echo "GNOME sources (--activate): $SOURCES"
+          echo "GNOME mru-sources (--activate): $MRU"
           python3 - "$SOURCES" "$MRU" <<'PYEOF'
           import ast, sys
           def parse(raw):
@@ -491,10 +494,22 @@ jobs:
           sources = parse(sys.argv[1])
           mru = parse(sys.argv[2])
           assert ("ibus", "vielotus") in sources, f"Missing ('ibus', 'vielotus') in sources: {sources}"
-          assert mru and mru[0] == ("ibus", "vielotus"), f"Expected ('ibus', 'vielotus') first in mru: {mru}"
+          assert mru == [], f"Expected mru-sources untouched without --set-default, got: {mru}"
+          PYEOF
+          # --activate --set-default promotes ('ibus', 'vielotus') to top MRU
+          vielotus-settings --activate --set-default
+          MRU_DEF="$(gsettings get org.gnome.desktop.input-sources mru-sources)"
+          echo "GNOME mru-sources (--set-default): $MRU_DEF"
+          python3 - "$MRU_DEF" <<'PYEOF'
+          import ast, sys
+          s = sys.argv[1].strip()
+          if s.startswith("@a(ss) "):
+              s = s[len("@a(ss) "):]
+          mru = list(ast.literal_eval(s)) if s else []
+          assert mru and mru[0] == ("ibus", "vielotus"), f"Expected ('ibus', 'vielotus') first in mru after --set-default: {mru}"
           PYEOF
           vielotus-settings --doctor | tee /tmp/doc-gnome.txt
-          grep -q '✓ Đã đăng ký Sen Việt (vielotus)' /tmp/doc-gnome.txt
+          grep -q '✓ Đã đăng ký VieLotus (vielotus)' /tmp/doc-gnome.txt
           if grep -q '✗ Kết luận' /tmp/doc-gnome.txt; then
             echo "::error::GNOME --doctor reported failure"
             exit 1

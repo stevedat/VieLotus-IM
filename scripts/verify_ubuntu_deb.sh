@@ -235,8 +235,8 @@ if ! kill -0 "${IBUS_VL_PID}" 2>/dev/null; then
 fi
 IBUS_ENGINES="$(ibus list-engine)"
 grep -E "vielotus" <<<"${IBUS_ENGINES}"
-grep -E "vielotus - .*Sen Vi.*Telex" <<<"${IBUS_ENGINES}" >/dev/null
-grep -E "vielotus-vni - .*Sen Vi.*VNI" <<<"${IBUS_ENGINES}" >/dev/null
+grep -E "vielotus - .*(VieLotus|Sen Vi).*Telex" <<<"${IBUS_ENGINES}" >/dev/null
+grep -E "vielotus-vni - .*(VieLotus|Sen Vi).*VNI" <<<"${IBUS_ENGINES}" >/dev/null
 
 /usr/bin/vielotus-settings --vni
 sleep 1
@@ -274,7 +274,7 @@ assert "vielotus-telex" in group_items or "vielotus-vni" in group_items
 addon_cfg = ctrl.GetConfig("fcitx://config/addon/vielotus")
 cfg_values = {str(k): str(v) for k, v in addon_cfg[0].items()}
 print("  Loaded Fcitx5 vielotus.so live config:", cfg_values)
-for key in ("GrammarProfile", "SmartBilingual", "ModernOrthography", "QuickTelex", "RelaxedCoda", "MacroEnabled", "DeveloperMode", "PreeditUnderline"):
+for key in ("GrammarProfile", "SmartBilingual", "ModernOrthography", "QuickTelex", "ExtendedTelexW", "RelaxedCoda", "MacroEnabled", "DeveloperMode", "DirectBsBackend", "DirectBsDelayUs"):
     assert key in cfg_values, f"Missing {key} in live vielotus.so config"
 FCITX_PYEOF
 
