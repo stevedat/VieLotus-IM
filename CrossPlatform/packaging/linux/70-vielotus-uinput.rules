@@ -1,0 +1,3 @@
+# Allow active desktop users to create virtual keyboards via /dev/uinput for VieLotus (VieLotusIM)
+# (Tier-2 backspace/commit fallback when Wayland/GTK4/Chrome clients lack reliable surrounding text).
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(ibus-vielotus VERSION 2.0.11 LANGUAGES C)
+project(ibus-vielotus VERSION 2.0.13 LANGUAGES C)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(IBUS REQUIRED ibus-1.0>=1.5.0)
@@ -42,6 +42,7 @@ include_directories(
     ${IBUS_INCLUDE_DIRS}
     ${GLIB_INCLUDE_DIRS}
     ${VIELOTUS_CAPI_INCLUDE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/../capi-native/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../common
 )
 
@@ -61,6 +62,7 @@ target_compile_options(ibus-engine-vielotus PRIVATE
     -Wall
     -Wextra
 )
+
 # Configure component XML (default to /usr/lib/ibus on Debian/Ubuntu or CMAKE_INSTALL_FULL_LIBEXECDIR)
 if(NOT DEFINED LIBEXECDIR)
     if(EXISTS "/usr/lib/ibus")

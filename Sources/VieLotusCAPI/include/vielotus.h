@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial */
+/* Copyright (c) 2026 Trần Phát Đạt (Steve Dat) */
 #ifndef VIELOTUS_H
 #define VIELOTUS_H
 
@@ -72,7 +74,9 @@ void vielotus_reset_default_macros(void);
 /// Enables or disables smart bilingual auto-restore.
 void vielotus_set_smart_bilingual(vielotus_session_t session, bool enabled);
 
-/// Enables or disables modern diacritic orthography (òa/òe vs oà/oè).
+/// Sets Vietnamese tone placement for open oa/oe/uy diphthongs:
+/// true = modern (oà/oè/uý: hoà, khoẻ, tuý; default),
+/// false = traditional (òa/òe/úy: hòa, khỏe, túy).
 void vielotus_set_modern_orthography(vielotus_session_t session, bool enabled);
 
 /// Enables or disables Quick Telex onset shorthand (cc=ch, gg=gi, qq=qu).

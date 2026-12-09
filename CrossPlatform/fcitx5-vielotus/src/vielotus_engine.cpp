@@ -1,16 +1,30 @@
+/*
+ * VieLotusIM (Sen Việt) — Fcitx5 Zero-Underline Direct-Commit Engine
+ * Copyright (c) 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
+ * SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+ *
+ * Commits Vietnamese & 7 global Latin languages directly via C-ABI (vielotus.h)
+ * and shared direct-commit core (vielotus_direct_commit.h) without linking or
+ * invoking any Fcitx5 input panel / client composition underline APIs.
+ */
+
 #include "vielotus_engine.h"
+
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <fcitx-config/iniparser.h>
 #include <fcitx-utils/capabilityflags.h>
+#include <fcitx-utils/key.h>
 #include <fcitx-utils/keysym.h>
 #include <fcitx-utils/misc.h>
-#include <fcitx-utils/textformatflags.h>
-#include <fcitx-utils/utf8.h>
-#include <fcitx/addonmanager.h>
-#include <fcitx/inputcontextmanager.h>
-#include <fcitx/inputpanel.h>
 #include <fcitx/statusarea.h>
 #include <fcitx/userinterfacemanager.h>
 
@@ -18,1008 +32,1539 @@ namespace fcitx {
 
 namespace {
 
-constexpr const char* kSystemTypingModesPath =
+constexpr const char *kSystemTypingModesPath =
     "/usr/share/fcitx5/vielotus/typing-modes.yml";
 
-void replayRawKeys(vielotus_session_t session, const char* rawKeys) {
-    vielotus_reset_session(session);
-    for (size_t i = 0; rawKeys[i] != '\0'; i++) {
-        vielotus_feed_char(session, static_cast<uint32_t>(static_cast<unsigned char>(rawKeys[i])));
+std::string resolveSettingsBinaryPath() {
+    if (::access("/usr/bin/vielotus-settings", X_OK) == 0) {
+        return "/usr/bin/vielotus-settings";
     }
+    if (::access("/usr/local/bin/vielotus-settings", X_OK) == 0) {
+        return "/usr/local/bin/vielotus-settings";
+    }
+    return {};
 }
 
-bool isModifierKeyForMethod(bool isVni, uint32_t sym) {
-    if (isVni) {
-        return sym >= '0' && sym <= '9';
+bool hasFcitx5ConfigTool() {
+    if (::access("/usr/bin/fcitx5-configtool", X_OK) == 0 ||
+        ::access("/usr/local/bin/fcitx5-configtool", X_OK) == 0) {
+        return true;
     }
-    char lower = vl_ascii_tolower(static_cast<char>(sym));
-    return lower == 's' || lower == 'f' || lower == 'r' || lower == 'x' || lower == 'j' ||
-           lower == 'w' || lower == 'a' || lower == 'e' || lower == 'o' || lower == 'd' || lower == 'z';
-}
-
-uint32_t decodeUtf8At(const std::string& s, size_t pos, size_t* outLen) {
-    if (pos >= s.size()) {
-        if (outLen) *outLen = 0;
-        return 0;
+    const char *pathEnv = std::getenv("PATH");
+    if (!pathEnv || !*pathEnv) {
+        return false;
     }
-    const unsigned char b0 = static_cast<unsigned char>(s[pos]);
-    if (b0 < 0x80) {
-        if (outLen) *outLen = 1;
-        return b0;
+    std::string dirs(pathEnv);
+    size_t start = 0;
+    while (start <= dirs.size()) {
+        size_t end = dirs.find(':', start);
+        if (end == std::string::npos) {
+            end = dirs.size();
+        }
+        if (end > start) {
+            std::string cand = dirs.substr(start, end - start) + "/fcitx5-configtool";
+            if (::access(cand.c_str(), X_OK) == 0) {
+                return true;
+            }
+        }
+        start = end + 1;
     }
-    if ((b0 & 0xE0) == 0xC0 && pos + 1 < s.size()) {
-        if (outLen) *outLen = 2;
-        return ((static_cast<uint32_t>(b0 & 0x1F) << 6) |
-                static_cast<uint32_t>(static_cast<unsigned char>(s[pos + 1]) & 0x3F));
-    }
-    if ((b0 & 0xF0) == 0xE0 && pos + 2 < s.size()) {
-        if (outLen) *outLen = 3;
-        return ((static_cast<uint32_t>(b0 & 0x0F) << 12) |
-                (static_cast<uint32_t>(static_cast<unsigned char>(s[pos + 1]) & 0x3F) << 6) |
-                static_cast<uint32_t>(static_cast<unsigned char>(s[pos + 2]) & 0x3F));
-    }
-    if ((b0 & 0xF8) == 0xF0 && pos + 3 < s.size()) {
-        if (outLen) *outLen = 4;
-        return ((static_cast<uint32_t>(b0 & 0x07) << 18) |
-                (static_cast<uint32_t>(static_cast<unsigned char>(s[pos + 1]) & 0x3F) << 12) |
-                (static_cast<uint32_t>(static_cast<unsigned char>(s[pos + 2]) & 0x3F) << 6) |
-                static_cast<uint32_t>(static_cast<unsigned char>(s[pos + 3]) & 0x3F));
-    }
-    if (outLen) *outLen = 1;
-    return b0;
-}
-
-size_t prevUtf8Pos(const std::string& s, size_t pos) {
-    if (pos == 0) return 0;
-    size_t p = pos - 1;
-    while (p > 0 && (static_cast<unsigned char>(s[p]) & 0xC0) == 0x80) {
-        --p;
-    }
-    return p;
-}
-
-bool isWordLetterCodepoint(uint32_t cp) {
-    if ((cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z')) return true;
-    if (cp >= 0x00C0 && cp <= 0x024F && cp != 0x00D7 && cp != 0x00F7) return true;
-    if (cp >= 0x1E00 && cp <= 0x1EFF) return true;
     return false;
+}
+
+bool isVniEntryName(const std::string &name) {
+    return name.find("vni") != std::string::npos ||
+           name.find("VNI") != std::string::npos;
+}
+
+uint16_t rawCodeToEvdev(int rawCode) {
+    if (rawCode >= 8 && rawCode <= 135) {
+        return static_cast<uint16_t>(rawCode - 8);
+    }
+    return 0u;
+}
+
+int evdevToRawCode(uint16_t evdevCode) {
+    if (evdevCode >= 1u && evdevCode <= 127u) {
+        return static_cast<int>(evdevCode) + 8;
+    }
+    return 0;
+}
+
+std::string resolveFcitxConfFilePath() {
+    const char *xdg = std::getenv("XDG_CONFIG_HOME");
+    if (xdg && xdg[0] == '/') {
+        return std::string(xdg) + "/fcitx5/conf/vielotus.conf";
+    }
+    const char *home = std::getenv("HOME");
+    if (home && home[0] == '/') {
+        return std::string(home) + "/.config/fcitx5/conf/vielotus.conf";
+    }
+    return {};
+}
+
+VieLotusBsBackend toFcitxBsBackend(vl_bs_backend_t b) {
+    switch (b) {
+        case VL_BS_UINPUT:
+            return VieLotusBsBackend::Uinput;
+        case VL_BS_AUTO:
+            return VieLotusBsBackend::Auto;
+        case VL_BS_FORWARD:
+        default:
+            return VieLotusBsBackend::Forward;
+    }
+}
+
+vl_bs_backend_t fromFcitxBsBackend(VieLotusBsBackend b) {
+    switch (b) {
+        case VieLotusBsBackend::Uinput:
+            return VL_BS_UINPUT;
+        case VieLotusBsBackend::Auto:
+            return VL_BS_AUTO;
+        case VieLotusBsBackend::Forward:
+        default:
+            return VL_BS_FORWARD;
+    }
+}
+
+uint32_t clampBsDelayUs(int rawDelayUs) {
+    if (rawDelayUs < 0) {
+        return 0u;
+    }
+    if (rawDelayUs > static_cast<int>(VL_MAX_BS_DELAY_US)) {
+        return VL_MAX_BS_DELAY_US;
+    }
+    return static_cast<uint32_t>(rawDelayUs);
+}
+
+std::string extractBoundedWindowBeforeCursor(const char *txt, uint32_t cursorPos) {
+    if (!txt || cursorPos == 0) {
+        return {};
+    }
+    const size_t totalCp = vl_utf8_codepoint_count(txt);
+    if (static_cast<size_t>(cursorPos) > totalCp) {
+        return {};
+    }
+    const char *end = vl_utf8_offset_ptr(txt, static_cast<size_t>(cursorPos));
+    const char *start = txt;
+    size_t bytes = static_cast<size_t>(end - start);
+    if (bytes > 256u) {
+        start = end - 256u;
+        while (start < end && ((static_cast<unsigned char>(*start) & 0xC0u) == 0x80u)) {
+            ++start;
+        }
+        bytes = static_cast<size_t>(end - start);
+    }
+    return std::string(start, bytes);
 }
 
 } // namespace
 
-VieLotusState::VieLotusState(VieLotusEngine* engine, InputContext* ic)
+// ============================================================================
+// VieLotusState
+// ============================================================================
+
+VieLotusState::VieLotusState(VieLotusEngine *engine, InputContext *ic)
     : engine_(engine), ic_(ic) {
-    vl_dev_code_reset(&devCodeState_);
-    session_ = vielotus_create_session();
-    vielotus_set_input_method(session_, VIELOTUS_INPUT_TELEX);
-    if (engine_) {
-        applyConfig(engine_->config());
-    } else {
-        vielotus_set_grammar_profile(session_, VIELOTUS_GRAMMAR_CLASSIC);
-        vielotus_set_smart_bilingual(session_, true);
-        vielotus_set_modern_orthography(session_, true);
-        vielotus_set_quick_telex(session_, false);
-        vielotus_set_relaxed_coda(session_, false);
-        vielotus_set_macro_enabled(session_, false);
-    }
+    std::memset(&surCache_, 0, sizeof(surCache_));
+    std::memset(&surGuard_, 0, sizeof(surGuard_));
+    std::memset(&tier1Probe_, 0, sizeof(tier1Probe_));
+    std::memset(&queue_, 0, sizeof(queue_));
+
+    vl_direct_core_init(&core_, vielotus_create_session());
+    applyConfig(false, false);
 }
 
 VieLotusState::~VieLotusState() {
-    if (session_) {
-        vielotus_destroy_session(session_);
-        session_ = nullptr;
+    syntheticBsGuardUntilUs_ = 0;
+    flushPendingNow(false);
+    vl_key_queue_clear(&queue_);
+    vl_sur_cache_clear(&surCache_);
+    vl_sur_guard_clear(&surGuard_);
+    vl_tier1_probe_clear(&tier1Probe_);
+    if (core_.session) {
+        vielotus_destroy_session(core_.session);
+        core_.session = nullptr;
     }
 }
 
-void VieLotusState::applyConfig(const VieLotusConfig& config) {
-    if (!session_) {
+void VieLotusState::sinkCommitBridge(void *ctx, const char *utf8) {
+    static_cast<VieLotusState *>(ctx)->sinkCommit(utf8);
+}
+
+void VieLotusState::sinkDeleteAndCommitBridge(
+    void *ctx,
+    int bs,
+    const char *utf8,
+    const char *prevShadow
+) {
+    static_cast<VieLotusState *>(ctx)->sinkDeleteAndCommit(bs, utf8, prevShadow);
+}
+
+std::string VieLotusState::labCtxTag() const {
+    const uint64_t caps = ic_ ? ic_->capabilityFlags().toInteger() : 0ull;
+    const vl_env_config_t &cfg = engine_->envConfig();
+    const char *mode = "z-fwd";
+    if (hasUsableSurrounding() &&
+        !tier1Probe_.failed &&
+        !surGuard_.transient_sink &&
+        cfg.direct_bs_backend == VL_BS_AUTO) {
+        mode = "z-t1";
+    } else if (cfg.direct_bs_backend == VL_BS_UINPUT &&
+               engine_->uinput()->initialized) {
+        mode = "z-uinput";
+    }
+    char buf[96];
+    const std::string prog = ic_ ? ic_->program() : std::string();
+    if (!prog.empty()) {
+        std::snprintf(buf, sizeof(buf), "%.48s/%s", prog.c_str(), mode);
+    } else {
+        std::snprintf(buf, sizeof(buf), "cap=0x%llx/%s",
+                      static_cast<unsigned long long>(caps), mode);
+    }
+    return std::string(buf);
+}
+
+bool VieLotusState::hasInFlightUinput(int64_t nowUs, uint32_t *outWaitMs) const {
+    bool inFlight = false;
+    uint32_t waitMs = 0;
+    if (expectedUinputBsPress_ > 0 || expectedUinputBsRelease_ > 0) {
+        inFlight = true;
+        waitMs = 50u;
+    }
+    if (expectedUinputFwdKeyval_ != 0 && nowUs < expectedUinputFwdUntilUs_) {
+        inFlight = true;
+        const uint32_t remMs = static_cast<uint32_t>(
+            (expectedUinputFwdUntilUs_ - nowUs + 999LL) / 1000LL
+        );
+        if (remMs > waitMs) {
+            waitMs = remMs;
+        }
+    }
+    if (outWaitMs) {
+        *outWaitMs = waitMs;
+    }
+    return inFlight;
+}
+
+bool VieLotusState::isClientSensitive() const {
+    if (!ic_) {
+        return false;
+    }
+    const CapabilityFlags caps = ic_->capabilityFlags();
+    return caps.testAny(CapabilityFlags{CapabilityFlag::Password, CapabilityFlag::Sensitive});
+}
+
+bool VieLotusState::hasUsableSurrounding() const {
+    if (!ic_) {
+        return false;
+    }
+    const CapabilityFlags caps = ic_->capabilityFlags();
+    if (!caps.test(CapabilityFlag::SurroundingText) ||
+        caps.test(CapabilityFlag::Terminal)) {
+        return false;
+    }
+    if (core_.is_sensitive_field ||
+        core_.active_presentation_mode == VL_PRESENTATION_PASSTHROUGH) {
+        return false;
+    }
+    if (surGuard_.transient_sink || !surCache_.valid) {
+        return false;
+    }
+    return true;
+}
+
+vl_presentation_mode_t VieLotusState::resolvePresentationMode() const {
+    if (!ic_) {
+        return VL_PRESENTATION_AUTOMATIC;
+    }
+    return engine_->resolveClientMode(ic_->program());
+}
+
+void VieLotusState::cancelTimer() {
+    timerMode_ = PendingTimerMode::None;
+    if (pendingTimer_) {
+        pendingTimer_->setEnabled(false);
+    }
+}
+
+void VieLotusState::armTimer(PendingTimerMode mode, uint32_t delayMs) {
+    timerMode_ = mode;
+    const uint32_t effMs = delayMs > 0 ? delayMs : 1u;
+    const uint64_t fireUs =
+        fcitx::now(CLOCK_MONOTONIC) + static_cast<uint64_t>(effMs) * 1000ULL;
+    if (!pendingTimer_) {
+        pendingTimer_ = engine_->instance()->eventLoop().addTimeEvent(
+            CLOCK_MONOTONIC,
+            fireUs,
+            0,
+            [this](EventSourceTime *src, uint64_t) {
+                return handleTimerFired(src);
+            }
+        );
+        if (pendingTimer_) {
+            pendingTimer_->setOneShot();
+            pendingTimer_->setEnabled(true);
+        }
+    } else {
+        pendingTimer_->setTime(fireUs);
+        pendingTimer_->setOneShot();
+        pendingTimer_->setEnabled(true);
+    }
+}
+
+bool VieLotusState::handleTimerFired(EventSourceTime *src) {
+    const PendingTimerMode firedMode = timerMode_;
+    timerMode_ = PendingTimerMode::None;
+    if (src) {
+        src->setEnabled(false);
+    }
+    if (firedMode == PendingTimerMode::BsWarmup) {
+        onPendingBsTimeout();
+    } else if (firedMode == PendingTimerMode::Commit) {
+        onPendingCommitTimeout();
+    }
+    return timerMode_ != PendingTimerMode::None;
+}
+
+void VieLotusState::applyConfig(bool isVni, bool forceResetIfModeChanged) {
+    const bool wasVni = core_.is_vni;
+    core_.is_vni = isVni;
+    engine_->applyGlobalSettingsToSession(core_.session, isVni);
+    const vl_env_config_t &cfg = engine_->envConfig();
+    core_.typing_lang = vl_typing_lang_to_id(cfg.typing_language);
+    core_.developer_mode = cfg.developer_mode;
+    if (!core_.developer_mode) {
+        vl_dev_code_reset(&core_.dev_code);
+    }
+    if (cfg.direct_bs_backend != lastAppliedBackend_) {
+        vl_tier1_probe_clear(&tier1Probe_);
+        lastAppliedBackend_ = cfg.direct_bs_backend;
+    }
+    if (forceResetIfModeChanged && initialized_ && wasVni != isVni) {
+        clearTransientState(true);
+    }
+    initialized_ = true;
+    appliedConfigGen_ = engine_->configGeneration();
+}
+
+void VieLotusState::syncConfigAndStatusIfStale(bool isVni, bool updatePresentationMode) {
+    const uint64_t gen = engine_->configGeneration();
+    if (appliedConfigGen_ != gen) {
+        applyConfig(isVni, core_.is_vni != isVni);
+        if (updatePresentationMode) {
+            core_.active_presentation_mode = resolvePresentationMode();
+        }
+    } else if (core_.is_vni != isVni) {
+        applyConfig(isVni, true);
+    }
+    if (appliedStatusGen_ != gen && ic_) {
+        engine_->attachStatusActions(ic_);
+        ic_->updateUserInterface(UserInterfaceComponent::StatusArea);
+    }
+}
+
+void VieLotusState::emitCommitText(const char *utf8) {
+    if (!ic_ || !utf8 || !*utf8) {
         return;
     }
-    vielotus_set_grammar_profile(
-        session_,
-        *config.grammarProfile == VieLotusGrammarMode::Classic
-            ? VIELOTUS_GRAMMAR_CLASSIC
-            : VIELOTUS_GRAMMAR_SEN_FLEX);
-    vielotus_set_smart_bilingual(session_, *config.smartBilingual);
-    vielotus_set_modern_orthography(session_, *config.modernOrthography);
-    vielotus_set_quick_telex(session_, *config.quickTelex);
-    vielotus_set_relaxed_coda(session_, *config.relaxedCoda);
-    vielotus_set_macro_enabled(session_, *config.macroEnabled);
-    if (!*config.developerMode) {
-        vl_dev_code_reset(&devCodeState_);
-    }
+    ic_->commitString(utf8);
+    const int64_t nowUs = vl_monotonic_us();
+    lastCommitTextUs_ = nowUs;
+    surGuard_.expect_updates = true;
+    surGuard_.last_key_time_us = nowUs;
 }
 
-void VieLotusState::setInputMethod(int32_t method) {
-    if (session_ && inputMethod_ != method) {
-        if (vielotus_is_composing(session_)) {
-            commitComposing(nullptr);
+void VieLotusState::flushPendingNow(bool commitTextIfAny) {
+    cancelTimer();
+    const bool bsNotSentYet = (pendingBsCount_ > 0);
+    pendingBsCount_ = 0;
+    pendingBsAfterDelayMs_ = 0;
+    expectedUinputBsPress_ = 0;
+    expectedUinputBsRelease_ = 0;
+    pendingUinputTotalBs_ = 0;
+    expectedUinputFwdKeyval_ = 0;
+    expectedUinputFwdUntilUs_ = 0;
+
+    if (hasPendingCommit_) {
+        std::string pendingCopy = std::move(pendingCommit_);
+        pendingCommit_.clear();
+        hasPendingCommit_ = false;
+        if (commitTextIfAny && !bsNotSentYet && !pendingCopy.empty()) {
+            emitCommitText(pendingCopy.c_str());
         }
-        inputMethod_ = method;
-        vielotus_set_input_method(session_,
-                                  static_cast<vielotus_input_method_t>(method));
-        reset();
+    }
+    engine_->ensureUinputReadyIfConfigured();
+}
+
+void VieLotusState::sinkCommit(const char *utf8) {
+    if (!utf8 || !*utf8) {
+        return;
+    }
+    if (hasPendingCommit_) {
+        pendingCommit_ += utf8;
+        return;
+    }
+    emitCommitText(utf8);
+}
+
+void VieLotusState::scheduleDelayedCommit(const char *utf8, uint32_t delayMs) {
+    pendingCommit_ = utf8 ? utf8 : "";
+    hasPendingCommit_ = true;
+    armTimer(PendingTimerMode::Commit, delayMs);
+}
+
+void VieLotusState::emitForwardedKey(vl_queued_key_t qk) {
+    if (!ic_) {
+        return;
+    }
+    const vl_env_config_t &cfg = engine_->envConfig();
+    const uint16_t evdevCode = vl_uinput_map_keysym_to_evdev(qk.keysym, qk.evdev_keycode);
+    const int64_t nowUs = vl_monotonic_us();
+
+    if (cfg.direct_bs_backend == VL_BS_UINPUT &&
+        evdevCode > 0 &&
+        !qk.shortcut_mod &&
+        vl_uinput_ensure_open(engine_->uinput()) &&
+        vl_uinput_remaining_warmup_ms(engine_->uinput(), nowUs) == 0) {
+        const bool withShift = qk.shift_mod || (qk.keysym == VL_KEY_ISO_LEFT_TAB);
+        expectedUinputFwdKeyval_ = qk.keysym;
+        expectedUinputFwdUntilUs_ = nowUs + VL_UINPUT_FWD_GUARD_US;
+        vl_uinput_send_key_code(engine_->uinput(), evdevCode, 1, withShift);
+        return;
+    }
+
+    const int rawCode = evdevToRawCode(qk.evdev_keycode);
+    const Key fwdKey(static_cast<KeySym>(qk.keysym), KeyStates(qk.raw_state), rawCode);
+    ic_->forwardKey(fwdKey, false);
+    ic_->forwardKey(fwdKey, true);
+}
+
+void VieLotusState::emitBackspacesAndScheduleCommit(int totalBs, uint32_t scaledDelayMs) {
+    if (!ic_) {
+        return;
+    }
+    const vl_env_config_t &cfg = engine_->envConfig();
+    const int64_t nowUs = vl_monotonic_us();
+
+    if (cfg.direct_bs_backend == VL_BS_UINPUT) {
+        if (vl_uinput_ensure_open(engine_->uinput())) {
+            const uint32_t warmupMs =
+                vl_uinput_remaining_warmup_ms(engine_->uinput(), nowUs);
+            if (warmupMs > 0) {
+                pendingBsCount_ = totalBs;
+                pendingBsAfterDelayMs_ = scaledDelayMs;
+                syntheticBsGuardUntilUs_ =
+                    nowUs + static_cast<int64_t>(warmupMs + VL_UINPUT_ECHO_SAFETY_MS + VL_SYNTHETIC_BS_RESET_GUARD_EXTRA_MS) * 1000LL;
+                armTimer(PendingTimerMode::BsWarmup, warmupMs);
+                return;
+            }
+            if (vl_uinput_send_key_code(engine_->uinput(), VL_KEY_EVDEV_BACKSPACE, totalBs, false)) {
+                expectedUinputBsPress_ = totalBs;
+                expectedUinputBsRelease_ = totalBs;
+                pendingUinputTotalBs_ = totalBs;
+                const uint32_t safetyMs = scaledDelayMs > VL_UINPUT_ECHO_SAFETY_MS
+                    ? scaledDelayMs
+                    : VL_UINPUT_ECHO_SAFETY_MS;
+                syntheticBsGuardUntilUs_ =
+                    nowUs + static_cast<int64_t>(safetyMs + VL_SYNTHETIC_BS_RESET_GUARD_EXTRA_MS) * 1000LL;
+                armTimer(PendingTimerMode::Commit, safetyMs);
+                return;
+            }
+        }
+    }
+
+    syntheticBsGuardUntilUs_ =
+        nowUs + static_cast<int64_t>(scaledDelayMs + VL_SYNTHETIC_BS_RESET_GUARD_EXTRA_MS) * 1000LL;
+    const Key bsKey(FcitxKey_BackSpace, KeyStates(), evdevToRawCode(VL_BS_KEYCODE_EVDEV));
+    for (int i = 0; i < totalBs; ++i) {
+        ic_->forwardKey(bsKey, false);
+        ic_->forwardKey(bsKey, true);
+    }
+
+    if (scaledDelayMs == 0 && queue_.len == 0) {
+        std::string txt = std::move(pendingCommit_);
+        pendingCommit_.clear();
+        hasPendingCommit_ = false;
+        if (!txt.empty()) {
+            emitCommitText(txt.c_str());
+        }
+    } else {
+        const uint32_t delay = scaledDelayMs > 0 ? scaledDelayMs : 1u;
+        armTimer(PendingTimerMode::Commit, delay);
     }
 }
 
-void VieLotusState::updatePreedit() {
-    auto& inputPanel = ic_->inputPanel();
+bool VieLotusState::onPendingBsTimeout() {
+    const int totalBs = pendingBsCount_;
+    const uint32_t afterMs = pendingBsAfterDelayMs_;
+    pendingBsCount_ = 0;
+    pendingBsAfterDelayMs_ = 0;
 
-    if (session_ && vielotus_is_composing(session_)) {
-        const char* composing = vielotus_get_composing_text(session_);
-        std::string preeditStr = composing ? composing : "";
-        if (!preeditStr.empty()) {
-            preeditVisible_ = true;
-            inputPanel.reset();
-            const bool useClientPreedit =
-                ic_->capabilityFlags().test(CapabilityFlag::Preedit);
+    if (totalBs > 0) {
+        emitBackspacesAndScheduleCommit(totalBs, afterMs);
+        return false;
+    }
+    return onPendingCommitTimeout();
+}
 
-            bool showUnderline = engine_ ? *engine_->config().preeditUnderline : false;
-            if (engine_) {
-                const vl_presentation_mode_t pmode = engine_->resolvePresentationMode(ic_);
-                if (pmode == VL_PRESENTATION_MARKED_TEXT) {
-                    showUnderline = true;
-                } else if (pmode == VL_PRESENTATION_DIRECT_REPLACEMENT) {
-                    showUnderline = false;
-                }
+void VieLotusState::scheduleTier2BsAndCommit(int totalBs, const char *text, bool spaceClear) {
+    cancelTimer();
+    pendingBsCount_ = 0;
+    pendingBsAfterDelayMs_ = 0;
+    expectedUinputBsPress_ = 0;
+    expectedUinputBsRelease_ = 0;
+    pendingUinputTotalBs_ = 0;
+    tier1Probe_.probe_pending = false;
+
+    if (spaceClear) {
+        totalBs += 1;
+        emitCommitText(" ");
+    }
+
+    const uint32_t scaledDelayMs =
+        vl_compute_post_bs_delay_ms(engine_->envConfig().direct_bs_delay_us, totalBs);
+    const int64_t nowUs = vl_monotonic_us();
+    const uint32_t preWaitMs =
+        vl_compute_pre_bs_wait_ms(lastCommitTextUs_, nowUs, spaceClear);
+
+    pendingCommit_ = text ? text : "";
+    hasPendingCommit_ = true;
+
+    if (preWaitMs > 0) {
+        pendingBsCount_ = totalBs;
+        pendingBsAfterDelayMs_ = scaledDelayMs;
+        syntheticBsGuardUntilUs_ =
+            nowUs + static_cast<int64_t>(preWaitMs + scaledDelayMs + VL_SYNTHETIC_BS_RESET_GUARD_EXTRA_MS) * 1000LL;
+        armTimer(PendingTimerMode::BsWarmup, preWaitMs);
+        return;
+    }
+
+    emitBackspacesAndScheduleCommit(totalBs, scaledDelayMs);
+}
+
+void VieLotusState::sinkDeleteAndCommit(int bs, const char *utf8, const char *prevShadow) {
+    if (!ic_) {
+        return;
+    }
+    const char *text = utf8 ? utf8 : "";
+    const char *matchShadow = (prevShadow && *prevShadow) ? prevShadow : nullptr;
+
+    if (bs <= 0) {
+        if (*text) {
+            sinkCommit(text);
+        }
+        return;
+    }
+
+    const bool canSur = hasUsableSurrounding();
+    bool needsSpaceClear = false;
+
+    if (canSur && matchShadow) {
+        const char *surStr = surCache_.text;
+        const uint32_t cursorPos = surCache_.cursor_pos;
+        const uint32_t anchorPos = surCache_.anchor_pos;
+
+        needsSpaceClear = vl_sur_guard_needs_space_clear(
+            &surGuard_, surStr, cursorPos, anchorPos, matchShadow, bs
+        );
+
+        if (!needsSpaceClear &&
+            !tier1Probe_.failed &&
+            engine_->envConfig().direct_bs_backend == VL_BS_AUTO &&
+            surStr && cursorPos == anchorPos &&
+            vl_surrounding_matches_tail(surStr, cursorPos, matchShadow, bs)) {
+            vl_tier1_probe_arm(
+                &tier1Probe_,
+                matchShadow,
+                bs,
+                text,
+                core_.shadow,
+                vl_monotonic_us(),
+                surCache_.seq
+            );
+            ic_->deleteSurroundingText(-bs, static_cast<unsigned int>(bs));
+            if (*text) {
+                emitCommitText(text);
             }
-            TextFormatFlags formatFlags =
-                showUnderline ? TextFormatFlag::Underline : TextFormatFlag::NoFlag;
-            Text preedit(preeditStr, formatFlags);
-            preedit.setCursor(static_cast<int>(preeditStr.size()));
-            if (useClientPreedit) {
-                inputPanel.setClientPreedit(preedit);
-            } else {
-                inputPanel.setPreedit(preedit);
-            }
-            ic_->updatePreedit();
-            ic_->updateUserInterface(UserInterfaceComponent::InputPanel);
             return;
         }
     }
-    if (preeditVisible_) {
-        preeditVisible_ = false;
-        inputPanel.reset();
-        ic_->updatePreedit();
-        ic_->updateUserInterface(UserInterfaceComponent::InputPanel);
-    }
+
+    scheduleTier2BsAndCommit(bs, text, needsSpaceClear);
 }
 
-void VieLotusState::commitComposing(const char* trailingAscii) {
-    size_t compCpBefore = 0;
-    int32_t surrDel = 0;
-    if (session_ && vielotus_is_composing(session_)) {
-        compCpBefore = vl_utf8_codepoint_count(vielotus_get_composing_text(session_));
-    }
-    std::string out;
-    bool canDeleteSurrounding = false;
-    if (session_ && vielotus_is_composing(session_)) {
-        const bool trailingIsVniDigit = (inputMethod_ == VIELOTUS_INPUT_VNI) && trailingAscii &&
-            trailingAscii[0] >= '0' && trailingAscii[0] <= '9' && trailingAscii[1] == '\0';
-        if (trailingAscii && trailingAscii[0] != '\0' && trailingAscii[1] == '\0' && !trailingIsVniDigit) {
-            uint32_t cp = static_cast<uint32_t>(static_cast<unsigned char>(trailingAscii[0]));
-            vielotus_feed_char(session_, cp);
-        } else {
-            vielotus_commit_word(session_);
-        }
-        int32_t totalBs = vielotus_get_last_backspaces(session_);
-        const bool isOverride = vielotus_get_last_is_override(session_);
-        /* Only delete surrounding text when totalBs > compCpBefore from a multi-word collocation
-         * (where committed contains a space). Single-word macro expansions keep totalBs == compCpBefore. */
-        if (totalBs > static_cast<int32_t>(compCpBefore) && compCpBefore > 0) {
-            surrDel = totalBs - static_cast<int32_t>(compCpBefore);
-            if (surrDel > 0 && ic_ &&
-                ic_->capabilityFlags().test(CapabilityFlag::SurroundingText) &&
-                ic_->surroundingText().isValid()) {
-                const std::string& surrStr = ic_->surroundingText().text();
-                const size_t totalSurrChars = vl_utf8_codepoint_count(surrStr.c_str());
-                size_t curPos = ic_->surroundingText().cursor();
-                if (curPos > totalSurrChars) {
-                    curPos = totalSurrChars;
-                }
-                canDeleteSurrounding = (curPos >= static_cast<size_t>(surrDel));
+bool VieLotusState::onPendingCommitTimeout() {
+    pendingBsCount_ = 0;
+    pendingBsAfterDelayMs_ = 0;
+    expectedUinputBsPress_ = 0;
+    expectedUinputBsRelease_ = 0;
+    pendingUinputTotalBs_ = 0;
+
+    std::string initial = std::move(pendingCommit_);
+    pendingCommit_.clear();
+    hasPendingCommit_ = false;
+
+    vl_drain_result_t res;
+    vl_drain_batch_step(&core_, &queue_, initial.c_str(), &res);
+
+    if (res.has_reschedule_bs) {
+        sinkDeleteAndCommit(res.reschedule_bs, res.reschedule_text, nullptr);
+    } else {
+        if (res.commit_len > 0) {
+            emitCommitText(res.commit_out);
+            const int64_t guardEnd =
+                vl_monotonic_us() + static_cast<int64_t>(VL_SYNTHETIC_BS_RESET_GUARD_EXTRA_MS) * 1000LL;
+            if (guardEnd > syntheticBsGuardUntilUs_) {
+                syntheticBsGuardUntilUs_ = guardEnd;
             }
         }
-        (void)isOverride;
-        const char* committed = vielotus_get_last_text(session_);
-        if (committed && committed[0] != '\0') {
-            if (surrDel > 0 && !canDeleteSurrounding) {
-                committed = vl_utf8_after_first_space(committed);
-            }
-            if (committed && committed[0] != '\0') {
-                out.append(committed);
-            }
+        if (res.has_forward_key) {
+            emitForwardedKey(res.forward_key);
+        }
+        if (res.need_post_commit_tick) {
+            scheduleDelayedCommit("", VL_POST_COMMIT_FORWARD_DELAY_MS);
         }
     }
-    if (trailingAscii && trailingAscii[0] != '\0') {
-        out.append(trailingAscii);
-    }
-
-    /* Always clear preedit BEFORE committing text so Wayland text-input-v3 / Chromium
-     * clients never keep a stale preedit when Enter or focus transitions run. */
-    if (preeditVisible_) {
-        preeditVisible_ = false;
-        ic_->inputPanel().reset();
-        ic_->updatePreedit();
-        ic_->updateUserInterface(UserInterfaceComponent::InputPanel);
-    }
-
-    if (!out.empty()) {
-        if (surrDel > 0 && canDeleteSurrounding) {
-            ic_->deleteSurroundingText(-surrDel, static_cast<unsigned int>(surrDel));
-        }
-        ic_->commitString(out);
-    }
-
-    replayedAfterBackspace_ = false;
-    if (session_ && vielotus_is_composing(session_)) {
-        vielotus_reset_session(session_);
-    }
-}
-
-void VieLotusState::resetWord() {
-    replayedAfterBackspace_ = false;
-    if (session_) {
-        vielotus_reset_session(session_);
-    }
-    if (preeditVisible_) {
-        preeditVisible_ = false;
-        ic_->inputPanel().reset();
-        ic_->updatePreedit();
-        ic_->updateUserInterface(UserInterfaceComponent::InputPanel);
-    }
-}
-
-void VieLotusState::reset() {
-    vl_dev_code_reset(&devCodeState_);
-    resetWord();
-    if (session_) {
-        vielotus_append_context(session_, "");
-    }
-}
-
-void VieLotusState::syncArmedWordFromText(
-    const std::string& textStr,
-    size_t cursorCp,
-    size_t anchorCp
-) {
-    (void)anchorCp;
-    if (!session_ || !ic_ || ic_->capabilityFlags().test(CapabilityFlag::Password)) {
-        return;
-    }
-    if (textStr.empty() || cursorCp == 0) {
-        vielotus_append_context(session_, "");
-        return;
-    }
-    const size_t bytePos = fcitx::utf8::ncharByteLength(textStr.begin(), cursorCp);
-    if (bytePos > textStr.size()) {
-        return;
-    }
-    size_t winStart = 0;
-    if (bytePos > 256) {
-        winStart = bytePos - 256;
-        while (winStart < bytePos &&
-               (static_cast<unsigned char>(textStr[winStart]) & 0xC0) == 0x80) {
-            ++winStart;
-        }
-    }
-    std::string prefix = textStr.substr(winStart, bytePos - winStart);
-    vielotus_sync_armed_word(session_, prefix.c_str());
-}
-
-bool VieLotusState::prepareWordStartFromSurrounding(uint32_t sym, uint64_t t0Us) {
-    (void)t0Us;
-    if (!session_ || !ic_ ||
-        ic_->capabilityFlags().test(CapabilityFlag::Password) ||
-        !ic_->capabilityFlags().test(CapabilityFlag::SurroundingText) ||
-        !ic_->surroundingText().isValid()) {
-        return false;
-    }
-
-    const std::string& textStr = ic_->surroundingText().text();
-    if (textStr.empty()) {
-        return false;
-    }
-    const size_t totalChars = vl_utf8_codepoint_count(textStr.c_str());
-    size_t cursorPos = ic_->surroundingText().cursor();
-    size_t anchorPos = ic_->surroundingText().anchor();
-    if (cursorPos > totalChars) cursorPos = totalChars;
-    if (anchorPos > totalChars) anchorPos = totalChars;
-
-    // Case 1: Active selection [selStart .. selEnd) — delete immediately before preedit starts
-    if (cursorPos != anchorPos) {
-        const size_t selStart = (cursorPos < anchorPos) ? cursorPos : anchorPos;
-        const size_t selEnd = (cursorPos > anchorPos) ? cursorPos : anchorPos;
-        const unsigned int selLen = static_cast<unsigned int>(selEnd - selStart);
-        const int relOffset = static_cast<int>(selStart) - static_cast<int>(cursorPos);
-
-        const size_t startByte = fcitx::utf8::ncharByteLength(textStr.begin(), selStart);
-        const size_t endByte = fcitx::utf8::ncharByteLength(textStr.begin(), selEnd);
-        bool adjWordChar = false;
-        if (startByte > 0 && startByte <= textStr.size()) {
-            size_t prevB = prevUtf8Pos(textStr, startByte);
-            if (isWordLetterCodepoint(decodeUtf8At(textStr, prevB, nullptr))) {
-                adjWordChar = true;
-            }
-        }
-        if (endByte < textStr.size()) {
-            if (isWordLetterCodepoint(decodeUtf8At(textStr, endByte, nullptr))) {
-                adjWordChar = true;
-            }
-        }
-        ic_->deleteSurroundingText(relOffset, selLen);
-        syncArmedWordFromText(textStr, selStart, selStart);
-        if (adjWordChar || vl_has_non_ascii(textStr.c_str())) {
-            vielotus_append_context(session_, "ự");
-        }
-        return false;
-    }
-
-    // Sync preceding sentence context once at the start of a word
-    syncArmedWordFromText(textStr, cursorPos, anchorPos);
-
-    // Case 2: No selection — inspect contiguous word letters around cursorPos
-    const size_t cursorByte = fcitx::utf8::ncharByteLength(textStr.begin(), cursorPos);
-    if (cursorByte > textStr.size()) {
-        return false;
-    }
-    size_t wordStartByte = cursorByte;
-    size_t leftChars = 0;
-    while (wordStartByte > 0 && leftChars < 20) {
-        const size_t prevB = prevUtf8Pos(textStr, wordStartByte);
-        if (!isWordLetterCodepoint(decodeUtf8At(textStr, prevB, nullptr))) {
-            break;
-        }
-        wordStartByte = prevB;
-        ++leftChars;
-    }
-    size_t wordEndByte = cursorByte;
-    size_t rightChars = 0;
-    while (wordEndByte < textStr.size() && rightChars < 20) {
-        size_t clen = 0;
-        const uint32_t cp = decodeUtf8At(textStr, wordEndByte, &clen);
-        if (clen == 0 || !isWordLetterCodepoint(cp)) {
-            break;
-        }
-        wordEndByte += clen;
-        ++rightChars;
-    }
-
-    const size_t totalWordCp = leftChars + rightChars;
-    const size_t wordBytes = wordEndByte - wordStartByte;
-    if (totalWordCp >= 1 && totalWordCp <= 15 && wordBytes > 0 && wordBytes < 128) {
-        std::string fullWord = textStr.substr(wordStartByte, wordBytes);
-        const bool isVni = (inputMethod_ == VIELOTUS_INPUT_VNI);
-        if (!isModifierKeyForMethod(isVni, sym)) {
-            if (vl_has_non_ascii(fullWord.c_str()) || vl_has_non_ascii(textStr.c_str())) {
-                vielotus_append_context(session_, "ự");
-            }
-            return false;
-        }
-
-        char canonRaw[256] = {0};
-        vl_raw_keys_for_utf8(fullWord.c_str(), isVni, canonRaw, sizeof(canonRaw));
-        if (canonRaw[0] != '\0') {
-            vielotus_reset_session(session_);
-            if (vl_has_non_ascii(fullWord.c_str()) || vl_has_non_ascii(textStr.c_str())) {
-                vielotus_append_context(session_, "ự");
-            }
-            for (size_t i = 0; canonRaw[i] != '\0'; i++) {
-                vielotus_feed_char(session_, static_cast<uint32_t>(static_cast<unsigned char>(canonRaw[i])));
-            }
-            const char* reconstructed = vielotus_get_composing_text(session_);
-            if (vielotus_is_composing(session_) &&
-                reconstructed && fullWord == reconstructed) {
-                vielotus_feed_char(session_, sym);
-                const char* afterComp = vielotus_get_composing_text(session_);
-                if (vielotus_is_composing(session_) &&
-                    afterComp &&
-                    vl_utf8_codepoint_count(afterComp) == totalWordCp &&
-                    fullWord != afterComp &&
-                    vl_has_non_ascii(afterComp) &&
-                    cursorPos >= leftChars &&
-                    (cursorPos - leftChars + totalWordCp) <= totalChars) {
-                    ic_->deleteSurroundingText(-static_cast<int>(leftChars),
-                                               static_cast<unsigned int>(totalWordCp));
-                    updatePreedit();
-                    return true;
-                }
-            }
-            vielotus_reset_session(session_);
-            syncArmedWordFromText(textStr, cursorPos, anchorPos);
-            if (vl_has_non_ascii(fullWord.c_str()) || vl_has_non_ascii(textStr.c_str())) {
-                vielotus_append_context(session_, "ự");
-            }
-        }
-    }
+    engine_->ensureUinputReadyIfConfigured();
     return false;
 }
 
-void VieLotusState::keyEvent(KeyEvent& keyEvent) {
-    if (keyEvent.isRelease()) {
+void VieLotusState::maybeHealFailedTier1(
+    const char *surStr,
+    uint32_t cursorPos,
+    uint32_t anchorPos,
+    uint64_t surSeq
+) {
+    bool needsHeal = false;
+    const bool tripped = vl_tier1_probe_observe(
+        &tier1Probe_, surStr, cursorPos, anchorPos, vl_monotonic_us(), surSeq, &needsHeal
+    );
+    if (!tripped) {
         return;
     }
-
-    // Per-app passthrough rule from typing-modes.yml (e.g. Remote Desktop / VM clients)
-    if (engine_ && engine_->resolvePresentationMode(ic_) == VL_PRESENTATION_PASSTHROUGH) {
-        if (vielotus_is_composing(session_)) {
-            reset();
-        }
-        return;
-    }
-
-    // Password / PIN / sensitive field protection
-    if (ic_ && ic_->capabilityFlags().test(CapabilityFlag::Password)) {
-        if (vielotus_is_composing(session_)) {
-            reset();
-        }
-        return;
-    }
-
-    auto sym = keyEvent.key().sym();
-    auto states = keyEvent.key().states();
-
-    // Ignore pure modifier/lock presses (Shift, Ctrl, Alt, Super, Meta, Hyper, CapsLock, NumLock)
-    if (vl_is_modifier_or_lock_keysym(static_cast<uint32_t>(sym))) {
-        return;
-    }
-
-    // Shortcuts with Ctrl / Alt / Super / Hyper / Meta: commit current word first, then pass key through
-    if (states.test(KeyState::Ctrl) || states.test(KeyState::Alt) ||
-        states.test(KeyState::Super) || states.test(KeyState::Super2) ||
-        states.test(KeyState::Hyper) || states.test(KeyState::Hyper2) ||
-        states.test(KeyState::Meta)) {
-        if (vielotus_is_composing(session_)) {
-            commitComposing(nullptr);
-        }
-        return;
-    }
-
-    // Navigation & action keys (Enter, Tab, Delete, Escape, Arrows, Home/End/PgUp/PgDn)
-    if (sym == FcitxKey_Return || sym == FcitxKey_KP_Enter || sym == FcitxKey_Linefeed ||
-        sym == FcitxKey_Tab || sym == FcitxKey_ISO_Left_Tab || sym == FcitxKey_KP_Tab ||
-        sym == FcitxKey_Delete || sym == FcitxKey_KP_Delete ||
-        sym == FcitxKey_Escape ||
-        sym == '\r' || sym == '\n' || sym == '\t' || sym == 0x1b ||
-        (sym >= FcitxKey_Home && sym <= FcitxKey_Insert) ||
-        (sym >= FcitxKey_KP_Home && sym <= FcitxKey_KP_Delete)) {
-        if (vielotus_is_composing(session_)) {
-            commitComposing(nullptr);
-        }
-        if (sym == FcitxKey_Escape || sym == 0x1b) {
-            vl_dev_code_reset(&devCodeState_);
-        } else if (sym == FcitxKey_Return || sym == FcitxKey_KP_Enter ||
-                   sym == FcitxKey_Linefeed || sym == '\r' || sym == '\n') {
-            vl_dev_code_on_newline(&devCodeState_);
-        }
-        if (session_) {
-            vielotus_append_context(session_, "");
-        }
-        return;
-    }
-
-    // Developer Mode (`inline code` & ```fenced code``` bypass)
-    const bool devModeOn = engine_ && *engine_->config().developerMode;
-    if (devModeOn) {
-        if (sym == '`') {
-            if (vielotus_is_composing(session_)) {
-                char trail[2] = {'`', '\0'};
-                commitComposing(trail);
-                vl_dev_code_on_backtick(&devCodeState_);
-                keyEvent.filterAndAccept();
-                return;
-            }
-            vl_dev_code_on_backtick(&devCodeState_);
-            vielotus_feed_char(session_, '`');
-            return;
-        }
-        if (vl_dev_code_is_bypassing(&devCodeState_)) {
-            vl_dev_code_on_non_backtick(&devCodeState_);
-            return;
-        }
-    }
-
-    // Handle BackSpace
-    if (keyEvent.key().check(FcitxKey_BackSpace)) {
-        if (vielotus_is_composing(session_)) {
-            const char* composing = vielotus_get_composing_text(session_);
-            if (!composing || composing[0] == '\0') {
-                resetWord();
-                keyEvent.filterAndAccept();
-                return;
-            }
-            size_t len = std::strlen(composing);
-            if (len >= 512) {
-                resetWord();
-                keyEvent.filterAndAccept();
-                return;
-            }
-            const size_t beforeCp = vl_utf8_codepoint_count(composing);
-            char prefix[512];
-            std::memcpy(prefix, composing, len + 1);
-            size_t cut = len;
-            while (cut > 0 && (static_cast<unsigned char>(prefix[cut - 1]) & 0xC0) == 0x80) {
-                cut--;
-            }
-            if (cut > 0) {
-                cut--;
-            }
-            prefix[cut] = '\0';
-
-            vielotus_feed_backspace(session_);
-            if (!vielotus_is_composing(session_)) {
-                resetWord();
-                keyEvent.filterAndAccept();
-                return;
-            }
-            const char* after = vielotus_get_composing_text(session_);
-            if (after && after[0] != '\0' && vl_utf8_codepoint_count(after) < beforeCp) {
-                replayedAfterBackspace_ = false;
-                updatePreedit();
-                keyEvent.filterAndAccept();
-                return;
-            }
-
-            if (cut == 0) {
-                resetWord();
-                keyEvent.filterAndAccept();
-                return;
-            }
-            char rawKeys[1024];
-            vl_raw_keys_for_utf8(prefix, inputMethod_ == VIELOTUS_INPUT_VNI, rawKeys, sizeof(rawKeys));
-            replayRawKeys(session_, rawKeys);
-            replayedAfterBackspace_ = true;
-            if (!vielotus_is_composing(session_)) {
-                resetWord();
-            } else {
-                updatePreedit();
-            }
-            keyEvent.filterAndAccept();
-            return;
-        }
-        replayedAfterBackspace_ = false;
-        vielotus_reset_session(session_);
-        return;
-    }
-
-    // Normalize printable Numpad keysyms (KP_0..9, KP_Add/Decimal/...) into ASCII before printable handling
-    const bool isNumpadDigit = vl_is_numpad_digit_keysym(static_cast<uint32_t>(sym));
-    sym = static_cast<KeySym>(vl_normalize_numpad_keysym(static_cast<uint32_t>(sym)));
-
-    // Handle printable ASCII characters (32..126)
-    if (sym >= 32 && sym < 127) {
-        uint64_t t0Us = 0;
-        const bool isAlpha =
-            (sym >= 'a' && sym <= 'z') || (sym >= 'A' && sym <= 'Z');
-        const bool isDigit = (sym >= '0' && sym <= '9');
-        const bool isWordChar =
-            isAlpha || (inputMethod_ == VIELOTUS_INPUT_VNI && isDigit && !isNumpadDigit &&
-                        vielotus_is_composing(session_));
-
-        if (!isWordChar) {
-            if (vielotus_is_composing(session_)) {
-                if (sym == '(' || sym == '[' || sym == '{') {
-                    vielotus_feed_char(session_, sym);
-                    const char* committed = vielotus_get_last_text(session_);
-                    std::string out = committed ? committed : "";
-                    out.push_back(static_cast<char>(sym));
-                    if (preeditVisible_) {
-                        preeditVisible_ = false;
-                        ic_->inputPanel().reset();
-                        ic_->updatePreedit();
-                        ic_->updateUserInterface(UserInterfaceComponent::InputPanel);
-                    }
-                    ic_->commitString(out);
-                    resetWord();
-                    keyEvent.filterAndAccept();
-                    return;
-                }
-                char trail[2] = {static_cast<char>(sym), '\0'};
-                commitComposing(trail);
-                keyEvent.filterAndAccept();
-                return;
-            } else {
-                vielotus_feed_char(session_, sym);
-                return;
-            }
-        }
-
-        // Auto-flush preedit before internal 64-token buffer limit, or prepare word from surrounding text
-        if (vielotus_is_composing(session_)) {
-            const char* rawCheck = vielotus_get_raw_text(session_);
-            const char* compCheck = vielotus_get_composing_text(session_);
-            if ((rawCheck && std::strlen(rawCheck) >= 48) ||
-                (compCheck && std::strlen(compCheck) >= 48)) {
-                commitComposing(nullptr);
-            }
-        } else {
-            if (prepareWordStartFromSurrounding(sym, t0Us)) {
-                keyEvent.filterAndAccept();
-                return;
-            }
-        }
-
-        if (inputMethod_ != VIELOTUS_INPUT_VNI && vielotus_is_composing(session_)) {
-            char lowerKey = vl_ascii_tolower(static_cast<char>(sym));
-            uint8_t keyTone = vl_telex_tone_for_key(lowerKey);
-            const char* rawBefore = vielotus_get_raw_text(session_);
-            const char* compBefore = vielotus_get_composing_text(session_);
-            if (keyTone > 0 && rawBefore && compBefore && vl_has_non_ascii(compBefore)) {
-                size_t rlen = std::strlen(rawBefore);
-                size_t clen = std::strlen(compBefore);
-                uint8_t activeTone = vl_active_tone_of_utf8(compBefore);
-                if (replayedAfterBackspace_ &&
-                    activeTone == keyTone && rlen > 0 && vl_ascii_tolower(rawBefore[rlen - 1]) != lowerKey) {
-                    char canonRaw[1024];
-                    vl_raw_keys_for_utf8(compBefore, false, canonRaw, sizeof(canonRaw));
-                    replayRawKeys(session_, canonRaw);
-                    updatePreedit();
-                    keyEvent.filterAndAccept();
-                    return;
-                }
-                if ((keyTone == 2 || keyTone == 5) && activeTone == 0 && rlen >= 3 && clen >= 3 && rlen < 512) {
-                    char lastR = vl_ascii_tolower(rawBefore[rlen - 1]);
-                    char prevC = vl_ascii_tolower(compBefore[clen - 2]);
-                    if ((lastR == 'f' || lastR == 'r' || lastR == 'x') &&
-                        vl_ascii_tolower(compBefore[clen - 1]) == lastR &&
-                        (prevC == 't' || prevC == 'c' || prevC == 'p' || prevC == 'h')) {
-                        char fixedRaw[512];
-                        std::memcpy(fixedRaw, rawBefore, rlen);
-                        fixedRaw[rlen - 1] = static_cast<char>(sym);
-                        fixedRaw[rlen] = '\0';
-                        replayRawKeys(session_, fixedRaw);
-                        updatePreedit();
-                        keyEvent.filterAndAccept();
-                        return;
-                    }
-                }
-            }
-        }
-
-        // Feed word character (letter or VNI tone digit)
-        int32_t action = vielotus_feed_char(session_, sym);
-        if (inputMethod_ != VIELOTUS_INPUT_VNI && vielotus_is_composing(session_)) {
-            char lowerKey = vl_ascii_tolower(static_cast<char>(sym));
-            if (lowerKey == 'a' || lowerKey == 'e' || lowerKey == 'o') {
-                const char* rawAfter = vielotus_get_raw_text(session_);
-                const char* compAfter = vielotus_get_composing_text(session_);
-                if (rawAfter && compAfter) {
-                    size_t rlen = std::strlen(rawAfter);
-                    size_t clen = std::strlen(compAfter);
-                    if (rlen >= 3 && rlen < 512 && clen >= 2 &&
-                        vl_ascii_tolower(rawAfter[rlen - 1]) == lowerKey &&
-                        vl_ascii_tolower(rawAfter[rlen - 3]) == lowerKey &&
-                        vl_ascii_tolower(compAfter[clen - 1]) == lowerKey) {
-                        uint8_t midTone = vl_telex_tone_for_key(vl_ascii_tolower(rawAfter[rlen - 2]));
-                        bool allowSwap = (midTone == 5) ||
-                            (midTone > 0 && lowerKey == 'e' && rlen >= 4 &&
-                             (vl_ascii_tolower(rawAfter[rlen - 4]) == 'i' || vl_ascii_tolower(rawAfter[rlen - 4]) == 'y') &&
-                             vl_ascii_tolower(rawAfter[0]) != 'p') ||
-                            (midTone > 0 && lowerKey == 'o' && rlen >= 4 &&
-                             vl_ascii_tolower(rawAfter[rlen - 4]) == 'u');
-                        if (allowSwap && vl_active_tone_of_utf8(compAfter) == midTone) {
-                            char swappedRaw[512];
-                            std::memcpy(swappedRaw, rawAfter, rlen + 1);
-                            char tmp = swappedRaw[rlen - 2];
-                            swappedRaw[rlen - 2] = swappedRaw[rlen - 1];
-                            swappedRaw[rlen - 1] = tmp;
-                            replayRawKeys(session_, swappedRaw);
-                        }
-                    }
-                }
-            }
-        }
-        if (action == VIELOTUS_ACTION_COMMIT) {
-            const char* committed = vielotus_get_last_text(session_);
-            std::string out = committed ? committed : "";
-            if (preeditVisible_) {
-                preeditVisible_ = false;
-                ic_->inputPanel().reset();
-                ic_->updatePreedit();
-                ic_->updateUserInterface(UserInterfaceComponent::InputPanel);
-            }
-            if (!out.empty()) {
-                ic_->commitString(out);
-            }
-            replayedAfterBackspace_ = false;
-            if (vielotus_is_composing(session_)) {
-                vielotus_reset_session(session_);
-            }
-            keyEvent.filterAndAccept();
-            return;
-        } else if (vielotus_is_composing(session_) ||
-                   action == VIELOTUS_ACTION_REPLACE ||
-                   action == VIELOTUS_ACTION_CONSUMED) {
-            updatePreedit();
-            keyEvent.filterAndAccept();
-            return;
-        }
-        return;
-    }
-
-    // Normalize non-ASCII XKB `vn` / VM-forwarded Unicode keysyms & combining marks (U+0309 etc.) to NFC
-    if (sym >= 128) {
-        uint32_t uniCp = Key::keySymToUnicode(sym);
-        char mappedSeq[16];
-        if (vl_keysym_to_raw_seq(sym, uniCp, inputMethod_ == VIELOTUS_INPUT_VNI, mappedSeq, sizeof(mappedSeq))) {
-            bool anyAccepted = false;
-            for (size_t i = 0; mappedSeq[i] != '\0'; i++) {
-                Key subKey(static_cast<KeySym>(static_cast<unsigned char>(mappedSeq[i])));
-                KeyEvent subEvent(ic_, subKey, false);
-                this->keyEvent(subEvent);
-                if (subEvent.filtered()) {
-                    anyAccepted = true;
-                }
-            }
-            if (anyAccepted) {
-                keyEvent.filterAndAccept();
-                return;
-            }
-        }
-    }
-
-    // Any other non-ASCII or function key: commit active composition before passing through
-    if (vielotus_is_composing(session_)) {
-        commitComposing(nullptr);
+    if (needsHeal &&
+        !hasPendingCommit_ &&
+        queue_.len == 0 &&
+        tier1Probe_.orig_bs > 0 &&
+        tier1Probe_.inserted[0] != '\0' &&
+        std::strcmp(core_.shadow, tier1Probe_.expected) == 0) {
+        const int insCp = static_cast<int>(vl_utf8_codepoint_count(tier1Probe_.inserted));
+        const int healBs = tier1Probe_.orig_bs + insCp;
+        const bool useSc = (cursorPos != anchorPos) ||
+                           vl_utf8_suffix_looks_like_autocomplete(
+                               vl_extract_suffix_after_cursor(surStr, cursorPos));
+        scheduleTier2BsAndCommit(healBs, tier1Probe_.inserted, useSc);
     }
 }
 
+void VieLotusState::syncSurroundingSnapshot(bool seedArmedWord) {
+    if (!ic_) {
+        return;
+    }
+    const CapabilityFlags caps = ic_->capabilityFlags();
+    if (!caps.test(CapabilityFlag::SurroundingText) ||
+        caps.test(CapabilityFlag::Terminal) ||
+        core_.is_sensitive_field ||
+        core_.active_presentation_mode == VL_PRESENTATION_PASSTHROUGH) {
+        return;
+    }
+    const SurroundingText &st = ic_->surroundingText();
+    if (!st.isValid()) {
+        return;
+    }
+    const std::string &txt = st.text();
+    const uint32_t cur = st.cursor();
+    const uint32_t anc = st.anchor();
+    const size_t totalCp = vl_utf8_codepoint_count(txt.c_str());
+    if (static_cast<size_t>(cur) > totalCp || static_cast<size_t>(anc) > totalCp) {
+        return;
+    }
+    vl_sur_cache_set(&surCache_, txt.c_str(), cur, anc);
+    std::free(surGuard_.last_text);
+    std::free(surGuard_.last_suffix);
+    surGuard_.last_text = vl_strdup_safe(txt.c_str());
+    surGuard_.last_suffix = vl_strdup_safe(vl_extract_suffix_after_cursor(txt.c_str(), cur));
+    surGuard_.last_cursor = cur;
+    surGuard_.last_anchor = anc;
+    surGuard_.has_last = true;
+
+    if (seedArmedWord && cur > 0 && cur == anc && core_.session) {
+        const std::string prefix = extractBoundedWindowBeforeCursor(txt.c_str(), cur);
+        if (!prefix.empty()) {
+            vielotus_sync_armed_word(core_.session, prefix.c_str());
+        }
+    }
+}
+
+void VieLotusState::clearTransientState(bool flushPendingCommit) {
+    flushPendingNow(flushPendingCommit);
+    vl_key_queue_clear(&queue_);
+    vl_direct_core_reset(&core_);
+    if (core_.session) {
+        vielotus_append_context(core_.session, "");
+    }
+    vl_sur_cache_clear(&surCache_);
+    vl_sur_guard_clear(&surGuard_);
+    vl_tier1_probe_clear(&tier1Probe_);
+}
+
+void VieLotusState::onSurroundingTextUpdated() {
+    if (!ic_) {
+        return;
+    }
+    const CapabilityFlags caps = ic_->capabilityFlags();
+    if (caps.test(CapabilityFlag::Terminal) ||
+        isClientSensitive() ||
+        core_.active_presentation_mode == VL_PRESENTATION_PASSTHROUGH) {
+        return;
+    }
+    const SurroundingText &st = ic_->surroundingText();
+    if (!st.isValid()) {
+        return;
+    }
+
+    const char *surStr = st.text().c_str();
+    const uint32_t cursorPos = st.cursor();
+    const uint32_t anchorPos = st.anchor();
+    vl_sur_cache_set(&surCache_, surStr, cursorPos, anchorPos);
+    const int64_t nowUs = vl_monotonic_us();
+
+
+    maybeHealFailedTier1(surStr, cursorPos, anchorPos, surCache_.seq);
+
+    const bool inFlight =
+        hasPendingCommit_ ||
+        (syntheticBsGuardUntilUs_ > 0 && nowUs < syntheticBsGuardUntilUs_);
+    const bool wasTransient = surGuard_.transient_sink;
+    const bool didReset = vl_sur_guard_on_update(
+        &surGuard_,
+        &core_,
+        surStr,
+        cursorPos,
+        anchorPos,
+        inFlight,
+        nowUs
+    );
+    (void)wasTransient;
+    (void)didReset;
+    if (surGuard_.transient_sink) {
+        tier1Probe_.failed = true;
+        tier1Probe_.probe_pending = false;
+    }
+}
+
+void VieLotusState::onKeyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent) {
+    if (!ic_) {
+        return;
+    }
+
+    const uint32_t keyval = static_cast<uint32_t>(keyEvent.rawKey().sym());
+    const uint16_t evdevCode = rawCodeToEvdev(keyEvent.rawKey().code());
+    const KeyStates states = keyEvent.rawKey().states();
+    const bool isRelease = keyEvent.isRelease();
+
+    /* 1. Synthetic /dev/uinput BackSpace echo-barrier MUST run before isRelease early-return */
+    if (keyval == FcitxKey_BackSpace) {
+        if (!isRelease && expectedUinputBsPress_ > 0) {
+            --expectedUinputBsPress_;
+            if (expectedUinputBsPress_ == 0 && hasPendingCommit_) {
+                const uint32_t postMs = vl_uinput_compute_post_barrier_ms(pendingUinputTotalBs_);
+                const uint32_t pressFallbackMs = postMs + VL_UINPUT_PRESS_ONLY_EXTRA_MS;
+                const int64_t nowUs = vl_monotonic_us();
+                syntheticBsGuardUntilUs_ =
+                    nowUs + static_cast<int64_t>(pressFallbackMs + VL_SYNTHETIC_BS_RESET_GUARD_EXTRA_MS) * 1000LL;
+                armTimer(PendingTimerMode::Commit, pressFallbackMs);
+            }
+            return;
+        }
+        if (isRelease && expectedUinputBsRelease_ > 0) {
+            --expectedUinputBsRelease_;
+            if (expectedUinputBsRelease_ == 0 && hasPendingCommit_) {
+                const uint32_t postMs = vl_uinput_compute_post_barrier_ms(pendingUinputTotalBs_);
+                const int64_t nowUs = vl_monotonic_us();
+                syntheticBsGuardUntilUs_ =
+                    nowUs + static_cast<int64_t>(postMs + VL_SYNTHETIC_BS_RESET_GUARD_EXTRA_MS) * 1000LL;
+                armTimer(PendingTimerMode::Commit, postMs);
+            }
+            return;
+        }
+    }
+
+    /* 2. Synthetic /dev/uinput deferred forwarded-key echo-barrier (e.g. Enter/Tab) */
+    if (expectedUinputFwdKeyval_ != 0 && keyval == expectedUinputFwdKeyval_) {
+        const int64_t nowUs = vl_monotonic_us();
+        if (nowUs < expectedUinputFwdUntilUs_) {
+            if (!isRelease) {
+                expectedUinputFwdKeyval_ = 0;
+                expectedUinputFwdUntilUs_ = 0;
+                engine_->ensureUinputReadyIfConfigured();
+            }
+            return;
+        }
+        expectedUinputFwdKeyval_ = 0;
+        expectedUinputFwdUntilUs_ = 0;
+        engine_->ensureUinputReadyIfConfigured();
+    }
+
+    if (isRelease) {
+        return;
+    }
+
+
+    core_.is_sensitive_field = isClientSensitive();
+    core_.active_presentation_mode = resolvePresentationMode();
+
+    const bool hasShortcut = states.testAny(KeyStates{
+        KeyState::Ctrl,
+        KeyState::Alt,
+        KeyState::Super,
+        KeyState::Super2,
+        KeyState::Hyper,
+        KeyState::Hyper2,
+        KeyState::Meta
+    });
+    const bool shiftMod = states.test(KeyState::Shift);
+    const uint32_t uniCp = Key::keySymToUnicode(keyEvent.rawKey().sym());
+    const uint32_t rawStateInt = static_cast<uint32_t>(states.toInteger());
+
+    /* 3. Strict FIFO queue while delayed BS->commit burst is in flight */
+    if (hasPendingCommit_) {
+        if (vl_key_queue_push(&queue_, keyval, evdevCode, uniCp, shiftMod, hasShortcut, rawStateInt)) {
+            keyEvent.filterAndAccept();
+            return;
+        }
+        flushPendingNow(true);
+    }
+
+    const bool isVni = isVniEntryName(entry.uniqueName());
+
+    if (!vl_is_modifier_or_lock_keysym(keyval)) {
+        const int64_t nowUs = vl_monotonic_us();
+
+        /* Low-overhead idle hot-reload when settings change on disk */
+        if (core_.shadow[0] == '\0' &&
+            (!core_.session || !vielotus_is_composing(core_.session))) {
+            bool reloaded = false;
+            if ((nowUs - lastCfgPollUs_) >= VL_CONFIG_POLL_INTERVAL_US) {
+                lastCfgPollUs_ = nowUs;
+                reloaded = engine_->reloadIfChanged();
+            }
+            if (reloaded) {
+                core_.active_presentation_mode = resolvePresentationMode();
+            }
+            syncConfigAndStatusIfStale(isVni, true);
+        } else if (core_.is_vni != isVni) {
+            applyConfig(isVni, true);
+        }
+
+        if (hasUsableSurrounding()) {
+            if (!hasShortcut && !vl_direct_key_is_navigation_reset(keyval)) {
+                const char *surStr = surCache_.text;
+                const uint32_t cursorPos = surCache_.cursor_pos;
+                const uint32_t anchorPos = surCache_.anchor_pos;
+
+                maybeHealFailedTier1(surStr, cursorPos, anchorPos, surCache_.seq);
+                if (hasPendingCommit_) {
+                    if (vl_key_queue_push(&queue_, keyval, evdevCode, uniCp, shiftMod, hasShortcut, rawStateInt)) {
+                        keyEvent.filterAndAccept();
+                        return;
+                    }
+                    flushPendingNow(true);
+                }
+
+                vl_sur_guard_before_key(
+                    &surGuard_,
+                    &core_,
+                    keyval,
+                    surStr,
+                    cursorPos,
+                    anchorPos,
+                    nowUs
+                );
+
+                const bool isNumpadDigit = vl_is_numpad_digit_keysym(keyval);
+                if (surStr && *surStr && !isNumpadDigit &&
+                    !(core_.developer_mode && vl_dev_code_is_bypassing(&core_.dev_code)) &&
+                    keyval >= 32u && keyval < 127u) {
+                    int32_t delOffset = 0;
+                    uint32_t delLen = 0;
+                    char commitBuf[VL_SHADOW_MAX];
+                    if (vl_direct_try_adopt_surrounding_modifier(
+                            &core_, keyval, surStr, cursorPos, anchorPos,
+                            &delOffset, &delLen, commitBuf, sizeof(commitBuf))) {
+                        const bool suspectAc =
+                            surGuard_.autocomplete_suspected &&
+                            vl_utf8_suffix_looks_like_autocomplete(
+                                vl_extract_suffix_after_cursor(surStr, cursorPos));
+                        const bool useDirectSurDel =
+                            !suspectAc &&
+                            !tier1Probe_.failed &&
+                            engine_->envConfig().direct_bs_backend == VL_BS_AUTO;
+                        if (useDirectSurDel) {
+                            const size_t surCp = vl_utf8_codepoint_count(surStr);
+                            if (delOffset == -static_cast<int32_t>(delLen) &&
+                                delLen > 0 &&
+                                cursorPos >= delLen &&
+                                static_cast<size_t>(cursorPos) <= surCp) {
+                                const char *sliceStart = vl_utf8_offset_ptr(surStr, static_cast<size_t>(cursorPos - delLen));
+                                const char *sliceEnd = vl_utf8_offset_ptr(surStr, static_cast<size_t>(cursorPos));
+                                size_t slBytes = static_cast<size_t>(sliceEnd - sliceStart);
+                                char prevSlice[VL_SHADOW_MAX];
+                                if (slBytes >= sizeof(prevSlice)) {
+                                    slBytes = sizeof(prevSlice) - 1;
+                                }
+                                std::memcpy(prevSlice, sliceStart, slBytes);
+                                prevSlice[slBytes] = '\0';
+                                vl_tier1_probe_arm(
+                                    &tier1Probe_,
+                                    prevSlice,
+                                    static_cast<int>(delLen),
+                                    commitBuf,
+                                    core_.shadow,
+                                    nowUs,
+                                    surCache_.seq
+                                );
+                            }
+                            surGuard_.expect_updates = true;
+                            surGuard_.last_key_time_us = nowUs;
+                            ic_->deleteSurroundingText(delOffset, delLen);
+                            if (commitBuf[0] != '\0') {
+                                emitCommitText(commitBuf);
+                            }
+                            keyEvent.filterAndAccept();
+                            return;
+                        }
+                        if (delOffset == -static_cast<int32_t>(delLen) && delLen > 0) {
+                            surGuard_.expect_updates = true;
+                            surGuard_.last_key_time_us = nowUs;
+                            scheduleTier2BsAndCommit(static_cast<int>(delLen), commitBuf, suspectAc);
+                            keyEvent.filterAndAccept();
+                            return;
+                        }
+                        vl_direct_core_reset(&core_);
+                    }
+                }
+            }
+
+            if (hasShortcut || vl_direct_key_is_navigation_reset(keyval)) {
+                surGuard_.expect_updates = false;
+            } else {
+                surGuard_.expect_updates = true;
+                surGuard_.last_key_time_us = nowUs;
+            }
+        }
+    }
+
+    const vl_direct_sink_t sink = {
+        VieLotusState::sinkCommitBridge,
+        VieLotusState::sinkDeleteAndCommitBridge
+    };
+    const bool consumed = vl_direct_core_process_key(
+        &core_, keyval, uniCp, hasShortcut, &sink, this, false
+    );
+
+
+    if (!consumed && hasPendingCommit_) {
+        if (vl_key_queue_push(&queue_, keyval, evdevCode, uniCp, shiftMod, hasShortcut, rawStateInt)) {
+            keyEvent.filterAndAccept();
+            return;
+        }
+        flushPendingNow(true);
+    }
+
+    if (consumed) {
+        keyEvent.filterAndAccept();
+    }
+}
+
+void VieLotusState::onActivate(const InputMethodEntry &entry, InputContextEvent &) {
+    if (engine_->reloadIfChanged()) {
+        // Already loaded fresh engine config
+    }
+    const bool isVni = isVniEntryName(entry.uniqueName());
+    applyConfig(isVni, false);
+    engine_->ensureUinputReadyIfConfigured();
+
+    core_.is_sensitive_field = isClientSensitive();
+    core_.active_presentation_mode = resolvePresentationMode();
+
+    syntheticBsGuardUntilUs_ = 0;
+    flushPendingNow(false);
+    vl_key_queue_clear(&queue_);
+    vl_direct_core_reset(&core_);
+    if (core_.session) {
+        vielotus_append_context(core_.session, "");
+    }
+    vl_sur_cache_clear(&surCache_);
+    vl_sur_guard_clear(&surGuard_);
+    vl_tier1_probe_clear(&tier1Probe_);
+    syncSurroundingSnapshot(true);
+
+}
+
+void VieLotusState::onDeactivate(const InputMethodEntry &entry, InputContextEvent &event) {
+    onReset(entry, event);
+    appliedStatusGen_ = 0;
+    core_.is_sensitive_field = false;
+    core_.active_presentation_mode = VL_PRESENTATION_AUTOMATIC;
+}
+
+void VieLotusState::onReset(const InputMethodEntry &, InputContextEvent &) {
+    const int64_t nowUs = vl_monotonic_us();
+    if (vl_should_ignore_engine_reset(
+            hasPendingCommit_,
+            syntheticBsGuardUntilUs_,
+            nowUs)) {
+        return;
+    }
+
+
+    const bool prevTransientSink = surGuard_.transient_sink;
+    clearTransientState(true);
+    surGuard_.transient_sink = prevTransientSink;
+}
+
+void VieLotusState::onFocusIn(InputContextEvent &) {
+    syntheticBsGuardUntilUs_ = 0;
+    flushPendingNow(false);
+    vl_key_queue_clear(&queue_);
+    vl_direct_core_reset(&core_);
+    if (core_.session) {
+        vielotus_append_context(core_.session, "");
+    }
+    vl_sur_cache_clear(&surCache_);
+    vl_sur_guard_clear(&surGuard_);
+    vl_tier1_probe_clear(&tier1Probe_);
+
+    engine_->reloadIfChanged();
+    syncConfigAndStatusIfStale(core_.is_vni, false);
+    engine_->ensureUinputReadyIfConfigured();
+
+    core_.is_sensitive_field = isClientSensitive();
+    core_.active_presentation_mode = resolvePresentationMode();
+    syncSurroundingSnapshot(true);
+
+}
+
+void VieLotusState::onFocusOut(InputContextEvent &) {
+    syntheticBsGuardUntilUs_ = 0;
+    clearTransientState(true);
+    core_.is_sensitive_field = false;
+    core_.active_presentation_mode = VL_PRESENTATION_AUTOMATIC;
+}
+
 // ============================================================================
-// VieLotusEngine Implementation
+// VieLotusEngine
 // ============================================================================
 
-VieLotusEngine::VieLotusEngine(Instance* instance)
+VieLotusEngine::VieLotusEngine(Instance *instance)
     : instance_(instance),
-      factory_([this](InputContext& ic) { return new VieLotusState(this, &ic); }) {
+      factory_([this](InputContext &ic) { return new VieLotusState(this, &ic); }) {
+    uinput_.fd = -1;
+    vl_env_config_init_defaults(&envCfg_);
     vl_presentation_rules_init(&presentationRules_);
-    ensureConfigPaths();
+    initAuxiliaryPaths();
+    initStatusActions();
+    loadAllConfigs(true);
     instance_->inputContextManager().registerProperty("vielotusState", &factory_);
+    ensureUinputReadyIfConfigured();
 
-    auto& uiManager = instance_->userInterfaceManager();
+    watchers_.push_back(instance_->watchEvent(
+        EventType::InputContextSurroundingTextUpdated,
+        EventWatcherPhase::Default,
+        [this](Event &event) {
+            auto &icEvent = static_cast<InputContextEvent &>(event);
+            InputContext *ic = icEvent.inputContext();
+            if (!ic || instance_->inputMethodEngine(ic) != this) {
+                return;
+            }
+            if (auto *state = ic->propertyFor(&factory_)) {
+                state->onSurroundingTextUpdated();
+            }
+        }
+    ));
+
+    watchers_.push_back(instance_->watchEvent(
+        EventType::InputContextFocusIn,
+        EventWatcherPhase::Default,
+        [this](Event &event) {
+            auto &icEvent = static_cast<InputContextEvent &>(event);
+            InputContext *ic = icEvent.inputContext();
+            if (!ic || instance_->inputMethodEngine(ic) != this) {
+                return;
+            }
+            if (auto *state = ic->propertyFor(&factory_)) {
+                state->onFocusIn(icEvent);
+            }
+        }
+    ));
+
+    watchers_.push_back(instance_->watchEvent(
+        EventType::InputContextFocusOut,
+        EventWatcherPhase::Default,
+        [this](Event &event) {
+            auto &icEvent = static_cast<InputContextEvent &>(event);
+            InputContext *ic = icEvent.inputContext();
+            if (!ic) {
+                return;
+            }
+            if (auto *state = ic->propertyFor(&factory_)) {
+                if (instance_->inputMethodEngine(ic) == this || state->core().shadow[0] != '\0') {
+                    state->onFocusOut(icEvent);
+                }
+            }
+        }
+    ));
+}
+
+VieLotusEngine::~VieLotusEngine() {
+    uinputCloseTimer_.reset();
+    watchers_.clear();
+    actionConnections_.clear();
+    vl_uinput_close(&uinput_);
+}
+
+void VieLotusEngine::initStatusActions() {
+    auto &uiManager = instance_->userInterfaceManager();
+
     settingsAction_ = std::make_unique<SimpleAction>();
     settingsAction_->setIcon("preferences-system");
-    const bool isEn = vl_ui_is_english(uiLanguage_.c_str());
-    settingsAction_->setShortText(
-        isEn ? _("Sen Việt Settings...") : _("Bảng cài đặt Sen Việt (Settings)..."));
-    settingsAction_->setLongText(
-        isEn ? _("Open Sen Việt control panel and settings")
-             : _("Mở bảng điều khiển và cài đặt bộ gõ Sen Việt"));
-    connections_.emplace_back(settingsAction_->connect<SimpleAction::Activated>(
-        [](InputContext*) {
-            if (std::filesystem::exists("/usr/bin/vielotus-settings")) {
-                startProcess({"/usr/bin/vielotus-settings"});
+    actionConnections_.emplace_back(settingsAction_->connect<SimpleAction::Activated>(
+        [](InputContext *) {
+            const std::string bin = resolveSettingsBinaryPath();
+            if (!bin.empty()) {
+                startProcess({bin});
             } else {
                 startProcess({"fcitx5-configtool"});
             }
         }));
     uiManager.registerAction("vielotus-settings", settingsAction_.get());
 
-    reloadConfig();
+    switchLangAction_ = std::make_unique<SimpleAction>();
+    switchLangAction_->setIcon("preferences-desktop-locale");
+    actionConnections_.emplace_back(switchLangAction_->connect<SimpleAction::Activated>(
+        [this](InputContext *ic) {
+            const int curTid = vl_typing_lang_to_id(envCfg_.typing_language);
+            const uint32_t mask = vl_parse_enabled_languages_mask(envCfg_.enabled_languages) |
+                                  (1u << static_cast<uint32_t>(curTid));
+            const int nextTid = vl_cycle_next_enabled_language(curTid, mask);
+            vl_safe_strcpy(envCfg_.typing_language, sizeof(envCfg_.typing_language),
+                           vl_typing_lang_code(nextTid));
+            vl_format_enabled_languages_csv(
+                mask | (1u << static_cast<uint32_t>(nextTid)),
+                envCfg_.enabled_languages,
+                sizeof(envCfg_.enabled_languages));
+            if (!envConfigPath_.empty()) {
+                vl_env_config_save_merged(envConfigPath_.c_str(), &envCfg_, &envConfigMtime_);
+            }
+            updateStatusActionLabels(ic);
+            ++configGeneration_;
+            broadcastConfigToInputContexts(true);
+            if (ic) {
+                auto *state = ic->propertyFor(&factory_);
+                if (!state || state->appliedStatusGen() != configGeneration_) {
+                    attachStatusActions(ic);
+                    ic->updateUserInterface(UserInterfaceComponent::StatusArea);
+                }
+            }
+        }));
+    uiManager.registerAction("vielotus-switch-lang", switchLangAction_.get());
+
+    auto makeClipAction = [this, &uiManager](const char *name, const char *mode) {
+        auto act = std::make_unique<SimpleAction>();
+        act->setIcon("edit-paste");
+        actionConnections_.emplace_back(act->connect<SimpleAction::Activated>(
+            [mode](InputContext *) {
+                const std::string bin = resolveSettingsBinaryPath();
+                if (!bin.empty()) {
+                    startProcess({bin, "--convert-clipboard", mode});
+                }
+            }));
+        uiManager.registerAction(name, act.get());
+        return act;
+    };
+
+    clipNfdAction_ = makeClipAction("vielotus-clipboard-nfd", "nfd");
+    clipTcvn3Action_ = makeClipAction("vielotus-clipboard-tcvn3", "tcvn3");
+    clipVniAction_ = makeClipAction("vielotus-clipboard-vni", "vni");
+
+    updateStatusActionLabels();
 }
 
-VieLotusEngine::~VieLotusEngine() {}
+void VieLotusEngine::updateStatusActionLabels(InputContext *ic) {
+    const int uiLang = vl_resolve_ui_lang_id(envCfg_.ui_language);
+    const int tid = vl_typing_lang_to_id(envCfg_.typing_language);
 
-void VieLotusEngine::ensureConfigPaths() {
-    if (!cachedConfigDir_.empty()) {
-        return;
-    }
-    char dirBuf[1024] = {0};
-    if (vl_resolve_config_dir(dirBuf, sizeof(dirBuf))) {
-        cachedConfigDir_ = dirBuf;
-        cachedEnvPath_ = cachedConfigDir_ + "/config.env";
-        cachedMacrosPath_ = cachedConfigDir_ + "/macros.json";
-        cachedRulesPath_ = cachedConfigDir_ + "/typing-modes.yml";
-    }
-}
-
-vl_presentation_mode_t VieLotusEngine::resolvePresentationMode(InputContext* ic) const {
-    if (presentationRules_.count == 0) {
-        return VL_PRESENTATION_AUTOMATIC;
-    }
-    std::string appId = ic ? ic->program() : "";
-    if (appId.empty()) {
-        const char* envId = std::getenv("VIELOTUS_APP_ID");
-        if (envId) appId = envId;
-    }
-    return vl_presentation_rules_resolve(&presentationRules_, appId.c_str());
-}
-
-void VieLotusEngine::setConfig(const RawConfig& config) {
-    config_.load(config, true);
-    safeSaveAsIni(config_, "conf/vielotus.conf");
-    saveUserEnvConfig();
-    applyConfigToAllContexts();
-}
-
-void VieLotusEngine::loadUserEnvConfig() {
-    ensureConfigPaths();
-    if (cachedEnvPath_.empty()) {
-        return;
-    }
-    vl_env_config_t env{};
-    vl_env_config_init_defaults(&env);
-    env.sen_flex = (*config_.grammarProfile != VieLotusGrammarMode::Classic);
-    env.smart_bilingual = *config_.smartBilingual;
-    env.modern_orthography = *config_.modernOrthography;
-    env.quick_telex = *config_.quickTelex;
-    env.relaxed_coda = *config_.relaxedCoda;
-    env.macro_enabled = *config_.macroEnabled;
-    env.developer_mode = *config_.developerMode;
-    env.preedit_underline = *config_.preeditUnderline;
-
-    if (!vl_env_config_load(cachedEnvPath_.c_str(), &env, &envConfigMtime_)) {
-        return;
-    }
-    if (env.has_input_method) {
-        hasEnvInputMethod_ = true;
-        envInputMethod_ = env.is_vni ? VIELOTUS_INPUT_VNI : VIELOTUS_INPUT_TELEX;
-    }
-    config_.grammarProfile.setValue(
-        env.sen_flex ? VieLotusGrammarMode::SenFlex : VieLotusGrammarMode::Classic);
-    config_.smartBilingual.setValue(env.smart_bilingual);
-    config_.modernOrthography.setValue(env.modern_orthography);
-    config_.quickTelex.setValue(env.quick_telex);
-    config_.relaxedCoda.setValue(env.relaxed_coda);
-    config_.macroEnabled.setValue(env.macro_enabled);
-    config_.developerMode.setValue(env.developer_mode);
-    config_.preeditUnderline.setValue(env.preedit_underline);
-    uiLanguage_ = env.ui_language;
     if (settingsAction_) {
-        const bool isEn = vl_ui_is_english(uiLanguage_.c_str());
-        settingsAction_->setShortText(
-            isEn ? _("Sen Việt Settings...") : _("Bảng cài đặt Sen Việt (Settings)..."));
-        settingsAction_->setLongText(
-            isEn ? _("Open Sen Việt control panel and settings")
-                 : _("Mở bảng điều khiển và cài đặt bộ gõ Sen Việt"));
+        const bool hasSettingsBin = !resolveSettingsBinaryPath().empty();
+        if (hasSettingsBin) {
+            settingsAction_->setShortText(
+                _(vl_ui_tr(uiLang, "Bảng cài đặt VieLotus (Settings)...", "VieLotus Settings...")));
+            settingsAction_->setLongText(
+                _(vl_ui_tr(uiLang, "Mở bảng điều khiển và cài đặt VieLotus", "Open VieLotus control panel and settings")));
+        } else {
+            settingsAction_->setShortText(
+                _(vl_ui_tr(uiLang, "Cấu hình Fcitx5...", "Fcitx5 Configuration...")));
+            settingsAction_->setLongText(
+                _(vl_ui_tr(uiLang, "Mở công cụ cấu hình Fcitx5", "Open Fcitx5 configuration tool")));
+        }
+        if (ic) settingsAction_->update(ic);
+    }
+    if (switchLangAction_) {
+        switchLangAction_->setShortText(vl_typing_lang_native_name(tid));
+        switchLangAction_->setLongText(
+            _(vl_ui_tr(uiLang, "Chuyển nhanh ngôn ngữ gõ VieLotus", "Switch active VieLotus typing language")));
+        if (ic) switchLangAction_->update(ic);
+    }
+    if (clipNfdAction_) {
+        clipNfdAction_->setShortText(
+            _(vl_ui_tr(uiLang, "Chuẩn hóa Clipboard (NFD -> NFC)", "Normalize Clipboard (NFD -> NFC)")));
+        if (ic) clipNfdAction_->update(ic);
+    }
+    if (clipTcvn3Action_) {
+        clipTcvn3Action_->setShortText(_("Clipboard: TCVN3 -> Unicode"));
+        if (ic) clipTcvn3Action_->update(ic);
+    }
+    if (clipVniAction_) {
+        clipVniAction_->setShortText(_("Clipboard: VNI Windows -> Unicode"));
+        if (ic) clipVniAction_->update(ic);
     }
 }
 
-bool VieLotusEngine::reloadUserEnvConfigIfChanged() {
-    ensureConfigPaths();
-    if (cachedEnvPath_.empty()) {
-        return false;
+void VieLotusEngine::attachStatusActions(InputContext *ic) {
+    if (!ic) {
+        return;
+    }
+    updateStatusActionLabels(ic);
+    auto &statusArea = ic->statusArea();
+    statusArea.clearGroup(StatusGroup::InputMethod);
+    const int tid = vl_typing_lang_to_id(envCfg_.typing_language);
+    const uint32_t enabledMask = vl_parse_enabled_languages_mask(envCfg_.enabled_languages) |
+                                 (1u << static_cast<uint32_t>(tid));
+    if (switchLangAction_ && (enabledMask & (enabledMask - 1u)) != 0u) {
+        statusArea.addAction(StatusGroup::InputMethod, switchLangAction_.get());
+    }
+    const bool hasSettingsBin = !resolveSettingsBinaryPath().empty();
+    if (hasSettingsBin) {
+        const uint32_t clipMask = vl_supported_clipboard_modes(tid);
+        if ((clipMask & 0x1u) != 0u && clipNfdAction_) {
+            statusArea.addAction(StatusGroup::InputMethod, clipNfdAction_.get());
+        }
+        if ((clipMask & 0x2u) != 0u && clipTcvn3Action_) {
+            statusArea.addAction(StatusGroup::InputMethod, clipTcvn3Action_.get());
+        }
+        if ((clipMask & 0x4u) != 0u && clipVniAction_) {
+            statusArea.addAction(StatusGroup::InputMethod, clipVniAction_.get());
+        }
+    }
+    if (settingsAction_ && (hasSettingsBin || hasFcitx5ConfigTool())) {
+        statusArea.addAction(StatusGroup::InputMethod, settingsAction_.get());
+    }
+    if (auto *state = ic->propertyFor(&factory_)) {
+        state->markStatusSynced(configGeneration_);
+    }
+}
+
+time_t VieLotusEngine::fileMtimeOrZero(const char *path) {
+    if (!path || !*path) {
+        return 0;
     }
     struct stat st;
-    if (stat(cachedEnvPath_.c_str(), &st) == 0 && st.st_mtime != envConfigMtime_) {
-        loadUserEnvConfig();
-        return true;
+    if (stat(path, &st) == 0) {
+        return st.st_mtime;
     }
-    return false;
+    return 0;
 }
 
-void VieLotusEngine::reloadAuxiliaryDataIfChanged() {
-    ensureConfigPaths();
-    vl_macros_reload_if_changed(
-        cachedMacrosPath_.empty() ? nullptr : cachedMacrosPath_.c_str(),
-        &macrosMtime_,
-        &macrosHadFile_);
+void VieLotusEngine::initAuxiliaryPaths() {
+    char dirBuf[1024];
+    if (vl_resolve_config_dir(dirBuf, sizeof(dirBuf))) {
+        envConfigPath_ = std::string(dirBuf) + "/config.env";
+        macrosPath_ = std::string(dirBuf) + "/macros.json";
+        rulesPath_ = std::string(dirBuf) + "/typing-modes.yml";
+    }
+    fcitxConfPath_ = resolveFcitxConfFilePath();
+}
+
+void VieLotusEngine::syncFcitxConfigFromEnv() {
+    config_.grammarProfile.setValue(
+        envCfg_.sen_flex ? VieLotusGrammarMode::SenFlex : VieLotusGrammarMode::Classic
+    );
+    config_.smartBilingual.setValue(envCfg_.smart_bilingual);
+    config_.modernOrthography.setValue(envCfg_.modern_orthography);
+    config_.quickTelex.setValue(envCfg_.quick_telex);
+    config_.extendedTelexW.setValue(envCfg_.extended_telex_w);
+    config_.relaxedCoda.setValue(envCfg_.relaxed_coda);
+    config_.macroEnabled.setValue(envCfg_.macro_enabled);
+    config_.developerMode.setValue(envCfg_.developer_mode);
+    config_.directBsBackend.setValue(toFcitxBsBackend(envCfg_.direct_bs_backend));
+    config_.directBsDelayUs.setValue(static_cast<int>(clampBsDelayUs(static_cast<int>(envCfg_.direct_bs_delay_us))));
+}
+
+void VieLotusEngine::syncEnvFromFcitxConfig() {
+    envCfg_.sen_flex = (config_.grammarProfile.value() == VieLotusGrammarMode::SenFlex);
+    envCfg_.smart_bilingual = config_.smartBilingual.value();
+    envCfg_.modern_orthography = config_.modernOrthography.value();
+    envCfg_.quick_telex = config_.quickTelex.value();
+    envCfg_.extended_telex_w = config_.extendedTelexW.value();
+    envCfg_.relaxed_coda = config_.relaxedCoda.value();
+    envCfg_.macro_enabled = config_.macroEnabled.value();
+    envCfg_.developer_mode = config_.developerMode.value();
+    envCfg_.preedit_underline = false;
+    envCfg_.direct_bs_backend = fromFcitxBsBackend(config_.directBsBackend.value());
+    envCfg_.direct_bs_delay_us = clampBsDelayUs(config_.directBsDelayUs.value());
+}
+
+void VieLotusEngine::loadAllConfigs(bool preferEnvFileIfNewer) {
+    readAsIni(config_, "conf/vielotus.conf");
+    fcitxConfMtime_ = fileMtimeOrZero(fcitxConfPath_.c_str());
+
+    vl_env_config_t loadedEnv = envCfg_;
+    const bool hasEnv = !envConfigPath_.empty() &&
+                        vl_env_config_load(envConfigPath_.c_str(), &loadedEnv, &envConfigMtime_);
+    if (hasEnv) {
+        loadedEnv.preedit_underline = false;
+        envCfg_ = loadedEnv;
+    }
+
+    if (hasEnv && (fcitxConfMtime_ == 0 || (preferEnvFileIfNewer && envConfigMtime_ > fcitxConfMtime_))) {
+        syncFcitxConfigFromEnv();
+    } else if (fcitxConfMtime_ != 0) {
+        syncEnvFromFcitxConfig();
+    } else {
+        syncFcitxConfigFromEnv();
+    }
+
+    if (!macrosPath_.empty()) {
+        vl_macros_reload_if_changed(macrosPath_.c_str(), &macrosMtime_, &macrosHadFile_);
+    }
     vl_presentation_rules_reload_if_changed(
         &presentationRules_,
-        cachedRulesPath_.empty() ? nullptr : cachedRulesPath_.c_str(),
-        vl_resolve_system_typing_modes_path(kSystemTypingModesPath));
+        rulesPath_.empty() ? nullptr : rulesPath_.c_str(),
+        vl_resolve_system_typing_modes_path(kSystemTypingModesPath)
+    );
+    updateStatusActionLabels();
+    ++configGeneration_;
 }
 
-void VieLotusEngine::saveUserEnvConfig() const {
-    char dirBuf[1024] = {0};
-    if (!vl_resolve_config_dir(dirBuf, sizeof(dirBuf))) {
-        return;
-    }
-    std::string envPath = std::string(dirBuf) + "/config.env";
-    vl_env_config_t existing{};
-    vl_env_config_init_defaults(&existing);
-    (void)vl_env_config_load(envPath.c_str(), &existing, nullptr);
-
-    existing.sen_flex = (*config_.grammarProfile != VieLotusGrammarMode::Classic);
-    existing.smart_bilingual = *config_.smartBilingual;
-    existing.modern_orthography = *config_.modernOrthography;
-    existing.quick_telex = *config_.quickTelex;
-    existing.relaxed_coda = *config_.relaxedCoda;
-    existing.macro_enabled = *config_.macroEnabled;
-    existing.developer_mode = *config_.developerMode;
-    existing.preedit_underline = *config_.preeditUnderline;
-    vl_normalize_ui_language(uiLanguage_.c_str(), existing.ui_language);
-    if (!existing.has_input_method && hasEnvInputMethod_) {
-        existing.is_vni = (envInputMethod_ == VIELOTUS_INPUT_VNI);
-    }
-
-    time_t newMtime = 0;
-    if (vl_env_config_save_merged(envPath.c_str(), &existing, &newMtime)) {
-        const_cast<VieLotusEngine*>(this)->envConfigMtime_ = newMtime;
-    }
-}
-
-void VieLotusEngine::applyConfigToAllContexts() {
-    instance_->inputContextManager().foreach([this](InputContext* ic) {
-        auto* state = ic->propertyFor(&factory_);
-        if (state) {
-            state->applyConfig(config_);
+void VieLotusEngine::broadcastConfigToInputContexts(bool forceResetIfModeChanged) {
+    instance_->inputContextManager().foreach([this, forceResetIfModeChanged](InputContext *ic) {
+        if (auto *state = ic->propertyFor(&factory_)) {
+            state->applyConfig(state->core().is_vni, forceResetIfModeChanged);
+        }
+        if (instance_->inputMethodEngine(ic) == this) {
+            attachStatusActions(ic);
+            ic->updateUserInterface(UserInterfaceComponent::StatusArea);
         }
         return true;
     });
 }
 
 void VieLotusEngine::reloadConfig() {
-    readAsIni(config_, "conf/vielotus.conf");
-    loadUserEnvConfig();
-    reloadAuxiliaryDataIfChanged();
-    applyConfigToAllContexts();
+    loadAllConfigs(true);
+    ensureUinputReadyIfConfigured();
+    broadcastConfigToInputContexts(false);
 }
 
-void VieLotusEngine::activate(const InputMethodEntry& entry,
-                              InputContextEvent& event) {
-    FCITX_UNUSED(entry);
-    reloadUserEnvConfigIfChanged();
-    reloadAuxiliaryDataIfChanged();
-    auto* ic = event.inputContext();
-    auto& statusArea = ic->statusArea();
-    statusArea.addAction(StatusGroup::InputMethod, settingsAction_.get());
-    auto* state = ic->propertyFor(&factory_);
-    if (state) {
-        state->applyConfig(config_);
-        if (state->session()) {
-            vielotus_append_context(state->session(), "");
-            if (!ic->capabilityFlags().test(CapabilityFlag::Password) &&
-                ic->capabilityFlags().test(CapabilityFlag::SurroundingText) &&
-                ic->surroundingText().isValid()) {
-                const auto& text = ic->surroundingText().text();
-                const auto cursor = ic->surroundingText().cursor();
-                if (!text.empty() && cursor > 0) {
-                    const size_t bytePos = fcitx::utf8::ncharByteLength(text.begin(), cursor);
-                    if (bytePos <= text.size()) {
-                        std::string prefix = text.substr(0, bytePos);
-                        if (prefix.size() > 256) {
-                            size_t cut = prefix.size() - 256;
-                            while (cut < prefix.size() &&
-                                   (static_cast<unsigned char>(prefix[cut]) & 0xC0) == 0x80) {
-                                ++cut;
-                            }
-                            prefix = prefix.substr(cut);
-                        }
-                        vielotus_sync_armed_word(state->session(), prefix.c_str());
+bool VieLotusEngine::reloadIfChanged() {
+    bool changed = false;
+    const time_t newEnvMtime = fileMtimeOrZero(envConfigPath_.c_str());
+    const time_t newFcitxMtime = fileMtimeOrZero(fcitxConfPath_.c_str());
+    if ((newEnvMtime != 0 && newEnvMtime != envConfigMtime_) ||
+        (newFcitxMtime != 0 && newFcitxMtime != fcitxConfMtime_)) {
+        loadAllConfigs(newEnvMtime > envConfigMtime_);
+        ensureUinputReadyIfConfigured();
+        broadcastConfigToInputContexts(false);
+        changed = true;
+    }
+    if (!macrosPath_.empty()) {
+        vl_macros_reload_if_changed(macrosPath_.c_str(), &macrosMtime_, &macrosHadFile_);
+    }
+    vl_presentation_rules_reload_if_changed(
+        &presentationRules_,
+        rulesPath_.empty() ? nullptr : rulesPath_.c_str(),
+        vl_resolve_system_typing_modes_path(kSystemTypingModesPath)
+    );
+    return changed;
+}
+
+void VieLotusEngine::setConfig(const RawConfig &config) {
+    config_.load(config, true);
+    safeSaveAsIni(config_, "conf/vielotus.conf");
+    fcitxConfMtime_ = fileMtimeOrZero(fcitxConfPath_.c_str());
+    syncEnvFromFcitxConfig();
+    if (!envConfigPath_.empty()) {
+        vl_env_config_save_merged(envConfigPath_.c_str(), &envCfg_, &envConfigMtime_);
+    }
+    ++configGeneration_;
+    ensureUinputReadyIfConfigured();
+    broadcastConfigToInputContexts(false);
+}
+
+void VieLotusEngine::applyGlobalSettingsToSession(vielotus_session_t session, bool isVni) const {
+    if (!session) {
+        return;
+    }
+    vielotus_set_input_method(
+        session,
+        isVni ? VIELOTUS_INPUT_VNI : VIELOTUS_INPUT_TELEX
+    );
+    vielotus_set_grammar_profile(
+        session,
+        envCfg_.sen_flex ? VIELOTUS_GRAMMAR_SEN_FLEX : VIELOTUS_GRAMMAR_CLASSIC
+    );
+    vielotus_set_smart_bilingual(session, envCfg_.smart_bilingual);
+    vielotus_set_modern_orthography(session, envCfg_.modern_orthography);
+    vielotus_set_quick_telex(session, envCfg_.quick_telex);
+    vielotus_set_extended_telex_w(session, envCfg_.extended_telex_w);
+    vielotus_set_relaxed_coda(session, envCfg_.relaxed_coda);
+    vielotus_set_macro_enabled(session, envCfg_.macro_enabled);
+    const int tid = vl_typing_lang_to_id(envCfg_.typing_language);
+    vielotus_set_typing_language(session, static_cast<vielotus_typing_language_t>(tid));
+    vielotus_set_latin_auto_accent(session, envCfg_.latin_auto_accent);
+}
+
+vl_presentation_mode_t VieLotusEngine::resolveClientMode(const std::string &program) const {
+    if (presentationRules_.count == 0) {
+        return VL_PRESENTATION_AUTOMATIC;
+    }
+    const char *candidate = !program.empty() ? program.c_str() : std::getenv("VIELOTUS_APP_ID");
+    if (!candidate || candidate[0] == '\0') {
+        return VL_PRESENTATION_AUTOMATIC;
+    }
+    vl_presentation_mode_t m = vl_presentation_rules_resolve(&presentationRules_, candidate);
+    if (m != VL_PRESENTATION_AUTOMATIC) {
+        return m;
+    }
+    const char *colon = std::strchr(candidate, ':');
+    if (colon && colon[1] != '\0') {
+        m = vl_presentation_rules_resolve(&presentationRules_, colon + 1);
+    }
+    return m;
+}
+
+void VieLotusEngine::ensureUinputReadyIfConfigured() {
+    const bool wantUinput = (envCfg_.direct_bs_backend == VL_BS_UINPUT);
+    if (!wantUinput && !uinput_.initialized) {
+        if (uinputCloseTimer_) {
+            uinputCloseTimer_->setEnabled(false);
+        }
+        return;
+    }
+    bool anyInFlight = false;
+    uint32_t maxWaitMs = 0;
+    if (instance_) {
+        const int64_t nowUs = vl_monotonic_us();
+        instance_->inputContextManager().foreach([this, nowUs, &anyInFlight, &maxWaitMs](InputContext *ic) {
+            if (auto *state = ic->propertyFor(&factory_)) {
+                uint32_t waitMs = 0;
+                if (state->hasInFlightUinput(nowUs, &waitMs)) {
+                    anyInFlight = true;
+                    if (waitMs > maxWaitMs) {
+                        maxWaitMs = waitMs;
                     }
                 }
             }
-        }
+            return true;
+        });
     }
-}
-
-void VieLotusEngine::deactivate(const InputMethodEntry& entry,
-                                InputContextEvent& event) {
-    FCITX_UNUSED(entry);
-    auto* state = event.inputContext()->propertyFor(&factory_);
-    if (state) {
-        if (state->session() && vielotus_is_composing(state->session())) {
-            state->commitComposing(nullptr);
+    const vl_uinput_action_t act = vl_uinput_reconcile(&uinput_, wantUinput, anyInFlight);
+    if (act == VL_UINPUT_ACT_DEFERRED_CLOSE && instance_) {
+        const uint32_t effWaitMs = (maxWaitMs > 0 ? maxWaitMs : 50u) + 5u;
+        const uint64_t fireUs =
+            fcitx::now(CLOCK_MONOTONIC) + static_cast<uint64_t>(effWaitMs) * 1000ULL;
+        if (!uinputCloseTimer_) {
+            uinputCloseTimer_ = instance_->eventLoop().addTimeEvent(
+                CLOCK_MONOTONIC,
+                fireUs,
+                0,
+                [this](EventSourceTime *src, uint64_t) {
+                    if (src) {
+                        src->setEnabled(false);
+                    }
+                    ensureUinputReadyIfConfigured();
+                    return false;
+                }
+            );
+            if (uinputCloseTimer_) {
+                uinputCloseTimer_->setOneShot();
+                uinputCloseTimer_->setEnabled(true);
+            }
         } else {
-            state->resetWord();
+            uinputCloseTimer_->setTime(fireUs);
+            uinputCloseTimer_->setOneShot();
+            uinputCloseTimer_->setEnabled(true);
         }
-        state->reset();
+    } else if (uinputCloseTimer_) {
+        uinputCloseTimer_->setEnabled(false);
     }
 }
 
-void VieLotusEngine::keyEvent(const InputMethodEntry& entry,
-                              KeyEvent& keyEvent) {
-    auto* state = keyEvent.inputContext()->propertyFor(&factory_);
-    if (state) {
-        int32_t method = (entry.uniqueName() == "vielotus-vni")
-            ? VIELOTUS_INPUT_VNI
-            : (hasEnvInputMethod_ ? envInputMethod_ : VIELOTUS_INPUT_TELEX);
-        state->setInputMethod(method);
-        state->keyEvent(keyEvent);
+void VieLotusEngine::keyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent) {
+    InputContext *ic = keyEvent.inputContext();
+    if (!ic) {
+        return;
+    }
+    auto *state = ic->propertyFor(&factory_);
+    if (!state) {
+        return;
+    }
+    state->onKeyEvent(entry, keyEvent);
+}
+
+void VieLotusEngine::activate(const InputMethodEntry &entry, InputContextEvent &event) {
+    InputContext *ic = event.inputContext();
+    if (!ic) {
+        return;
+    }
+    reloadIfChanged();
+    if (auto *state = ic->propertyFor(&factory_)) {
+        state->onActivate(entry, event);
+    }
+    attachStatusActions(ic);
+}
+
+void VieLotusEngine::deactivate(const InputMethodEntry &entry, InputContextEvent &event) {
+    InputContext *ic = event.inputContext();
+    if (!ic) {
+        return;
+    }
+    if (auto *state = ic->propertyFor(&factory_)) {
+        state->onDeactivate(entry, event);
     }
 }
 
-void VieLotusEngine::reset(const InputMethodEntry& entry,
-                           InputContextEvent& event) {
-    FCITX_UNUSED(entry);
-    auto* state = event.inputContext()->propertyFor(&factory_);
-    if (state) {
-        state->reset();
+void VieLotusEngine::reset(const InputMethodEntry &entry, InputContextEvent &event) {
+    InputContext *ic = event.inputContext();
+    if (!ic) {
+        return;
+    }
+    if (auto *state = ic->propertyFor(&factory_)) {
+        state->onReset(entry, event);
     }
 }
 
-AddonInstance* VieLotusEngineFactory::create(AddonManager* manager) {
-    return new VieLotusEngine(manager->instance());
+std::string VieLotusEngine::subModeLabelImpl(const InputMethodEntry &entry, InputContext &ic) {
+    const int tid = vl_typing_lang_to_id(envCfg_.typing_language);
+    if (tid != VIELOTUS_LANG_VIETNAMESE) {
+        const char *code = vl_typing_lang_code(tid);
+        if (code && code[0] != '\0') {
+            std::string upper(code);
+            for (char &ch : upper) {
+                ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+            }
+            return upper;
+        }
+    }
+    if (auto *state = ic.propertyFor(&factory_)) {
+        return state->core().is_vni ? "VNI" : "Telex";
+    }
+    return isVniEntryName(entry.uniqueName()) ? "VNI" : "Telex";
+}
+
+std::string VieLotusEngine::subModeIconImpl(const InputMethodEntry &, InputContext &) {
+    return "fcitx-vielotus";
 }
 
 } // namespace fcitx

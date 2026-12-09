@@ -1,7 +1,7 @@
 /*
  * VieLotusIM (Sen Việt) — Shared Linux Engine Support Header (IBus & Fcitx5)
  * Copyright (c) 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
  *
  * 100% Clean-Room C11 / C++20 header-only utilities shared between
  * `ibus-vielotus` and `fcitx5-vielotus`:
@@ -370,6 +370,15 @@ static inline VL_COMMON_UNUSED uint32_t vl_normalize_numpad_keysym(uint32_t keys
  * 2. Non-Destructive `config.env` Reader & Atomic Merge-Writer
  * ========================================================================== */
 
+typedef enum {
+    VL_BS_AUTO = 0,
+    VL_BS_UINPUT = 1,
+    VL_BS_FORWARD = 2
+} vl_bs_backend_t;
+
+#define VL_DEFAULT_BS_DELAY_US 22000u
+#define VL_MAX_BS_DELAY_US 100000u
+
 typedef struct {
     bool has_input_method;
     bool is_vni;
@@ -377,49 +386,93 @@ typedef struct {
     bool smart_bilingual;
     bool modern_orthography;
     bool quick_telex;
+    bool extended_telex_w;
     bool relaxed_coda;
     bool macro_enabled;
     bool developer_mode;
     bool preedit_underline;
-    char ui_language[8];
+    char ui_language[16];
+    char typing_language[8];
+    char enabled_languages[48];
+    bool latin_auto_accent;
+    vl_bs_backend_t direct_bs_backend;
+    uint32_t direct_bs_delay_us;
 } vl_env_config_t;
 
-static inline VL_COMMON_UNUSED void vl_normalize_ui_language(const char *val, char out[8]) {
+static inline VL_COMMON_UNUSED void vl_normalize_ui_language(const char *val, char out[16]) {
     if (!out) return;
     if (!val || val[0] == '\0') {
         strcpy(out, "auto");
         return;
     }
-    char lv[16];
-    size_t i = 0;
-    for (; val[i] != '\0' && i + 1 < sizeof(lv); i++) {
-        lv[i] = vl_ascii_tolower(val[i]);
+    char lo[32];
+    size_t j = 0;
+    for (; val[j] != '\0' && j + 1 < sizeof(lo); j++) {
+        char c = vl_ascii_tolower(val[j]);
+        lo[j] = (c == '_') ? '-' : c;
     }
-    lv[i] = '\0';
-    if (strcmp(lv, "vi") == 0) {
-        strcpy(out, "vi");
-    } else if (strcmp(lv, "en") == 0) {
-        strcpy(out, "en");
-    } else {
-        strcpy(out, "auto");
+    lo[j] = '\0';
+    if (strcmp(lo, "zh-hans") == 0 || strcmp(lo, "zh-cn") == 0 || strcmp(lo, "zh-sg") == 0 || strcmp(lo, "zh") == 0) {
+        strcpy(out, "zh-hans");
+        return;
     }
+    if (strcmp(lo, "zh-hant") == 0 || strcmp(lo, "zh-tw") == 0 || strcmp(lo, "zh-hk") == 0 || strcmp(lo, "zh-mo") == 0) {
+        strcpy(out, "zh-hant");
+        return;
+    }
+    if (strncmp(lo, "zh-", 3) == 0) {
+        if (strstr(lo, "hant") != NULL || strstr(lo, "-tw") != NULL || strstr(lo, "-hk") != NULL || strstr(lo, "-mo") != NULL) {
+            strcpy(out, "zh-hant");
+        } else {
+            strcpy(out, "zh-hans");
+        }
+        return;
+    }
+    if (strcmp(lo, "jp") == 0) {
+        strcpy(out, "ja");
+        return;
+    }
+    static const char *const kTwoCharCodes[13] = {
+        "vi", "en", "es", "pt", "fr", "de", "id", "it",
+        "ja", "ko", "th", "ar", "ru"
+    };
+    for (int i = 0; i < 13; i++) {
+        if (strcmp(lo, kTwoCharCodes[i]) == 0 ||
+            (strncmp(lo, kTwoCharCodes[i], 2) == 0 && lo[2] == '-')) {
+            strcpy(out, kTwoCharCodes[i]);
+            return;
+        }
+    }
+    strcpy(out, "auto");
 }
 
-static inline VL_COMMON_UNUSED bool vl_ui_is_english(const char *ui_language) {
-    char norm[8];
-    vl_normalize_ui_language(ui_language, norm);
-    if (strcmp(norm, "vi") == 0) {
-        return false;
+static inline VL_COMMON_UNUSED int vl_ui_code_to_id(const char *code) {
+    if (!code) return -1;
+    static const char *const kUiCodes[15] = {
+        "vi", "en", "es", "pt", "fr", "de", "id", "it",
+        "zh-hans", "zh-hant", "ja", "ko", "th", "ar", "ru"
+    };
+    for (int i = 0; i < 15; i++) {
+        if (strcmp(code, kUiCodes[i]) == 0) {
+            return i;
+        }
     }
-    if (strcmp(norm, "en") == 0) {
-        return true;
+    return -1;
+}
+
+static inline VL_COMMON_UNUSED int vl_resolve_ui_lang_id(const char *ui_language) {
+    char norm[16];
+    vl_normalize_ui_language(ui_language, norm);
+    int explicit_id = vl_ui_code_to_id(norm);
+    if (explicit_id >= 0) {
+        return explicit_id;
     }
 
     char cand[128] = {0};
     const char *lc_all = getenv("LC_ALL");
     if (lc_all && lc_all[0] != '\0') {
         if (strcmp(lc_all, "C") == 0 || strcmp(lc_all, "POSIX") == 0) {
-            return true;
+            return 1;
         }
         snprintf(cand, sizeof(cand), "%s", lc_all);
     } else {
@@ -446,16 +499,194 @@ static inline VL_COMMON_UNUSED bool vl_ui_is_english(const char *ui_language) {
     }
 
     if (cand[0] == '\0') {
-        return true;
+        return 1;
     }
-    char c0 = vl_ascii_tolower(cand[0]);
-    char c1 = vl_ascii_tolower(cand[1]);
-    char c2 = cand[2];
-    if (c0 == 'v' && c1 == 'i' &&
-        (c2 == '\0' || c2 == '_' || c2 == '-' || c2 == '.' || c2 == '@')) {
-        return false;
+    char lo[64];
+    size_t k = 0;
+    for (; cand[k] != '\0' && cand[k] != '.' && cand[k] != '@' && k + 1 < sizeof(lo); k++) {
+        char c = vl_ascii_tolower(cand[k]);
+        lo[k] = (c == '_') ? '-' : c;
     }
-    return true;
+    lo[k] = '\0';
+    vl_normalize_ui_language(lo, norm);
+    int detected_id = vl_ui_code_to_id(norm);
+    return (detected_id >= 0) ? detected_id : 1;
+}
+
+typedef struct vl_ui_tr_entry {
+    const char *key;
+    const char *langs[13]; /* es, pt, fr, de, id, it, zh-hans, zh-hant, ja, ko, th, ar, ru */
+} vl_ui_tr_entry_t;
+
+/* BEGIN GENERATED VL_UI_TR_15 */
+static const vl_ui_tr_entry_t k_vl_ui_tr_table[] = {
+    { "Auto-Accent", { "Auto-Acentuación", "Auto-Acento", "Auto-Accent", "Auto-Akzent", "Aksen Otomatis", "Auto-Accento", "自动重音 (Auto-Accent)", "自動重音 (Auto-Accent)", "Auto-Accent", "Auto-Accent", "Auto-Accent", "Auto-Accent", "Auto-Accent" } },
+    { "Code / IDE Mode (skip inside `code`)", { "Modo Código / IDE (omitir en `code`)", "Modo Código / IDE (pular em `code`)", "Mode Code / IDE (ignorer dans `code`)", "Code-/IDE-Modus (in `code` pausieren)", "Mode Code / IDE (lewati di dalam `code`)", "Modalità Code / IDE (salta in `code`)", "代码 / IDE 模式（跳过 `code` 内文本）", "程式碼 / IDE 模式（略過 `code` 內文字）", "コード / IDE モード（`code` 内はスキップ）", "코드 / IDE 모드 (`code` 내부 건너뛰기)", "โหมด Code / IDE (ข้ามภายใน `code`)", "وضع Code / IDE (تخطي داخل `code`)", "Режим Code / IDE (пропуск внутри `code`)" } },
+    { "English Auto-Fix", { "Autocorrección en inglés", "Correção automática (EN)", "Correction auto anglais", "Englisch Auto-Fix", "Perbaikan Otomatis (EN)", "Correzione auto inglese", "英语拼写纠错 (Auto-Fix)", "英語拼字更正 (Auto-Fix)", "英語 Auto-Fix", "영어 Auto-Fix", "แก้คำสะกดอังกฤษ (Auto-Fix)", "تصحيح الإنجليزية (Auto-Fix)", "Английский Auto-Fix" } },
+    { "Input Method: Telex (vieetj → việt)", { "Método: Telex (vieetj → việt)", "Método: Telex (vieetj → việt)", "Méthode : Telex (vieetj → việt)", "Eingabe: Telex (vieetj → việt)", "Metode Input: Telex (vieetj → việt)", "Metodo input: Telex (vieetj → việt)", "输入法：Telex (vieetj → việt)", "輸入法：Telex (vieetj → việt)", "入力方式: Telex (vieetj → việt)", "입력 방식: Telex (vieetj → việt)", "วิธีพิมพ์: Telex (vieetj → việt)", "طريقة الإدخال: Telex (vieetj → việt)", "Метод ввода: Telex (vieetj → việt)" } },
+    { "Input Method: VNI (viet65 → việt)", { "Método: VNI (viet65 → việt)", "Método: VNI (viet65 → việt)", "Méthode : VNI (viet65 → việt)", "Eingabe: VNI (viet65 → việt)", "Metode Input: VNI (viet65 → việt)", "Metodo input: VNI (viet65 → việt)", "输入法：VNI (viet65 → việt)", "輸入法：VNI (viet65 → việt)", "入力方式: VNI (viet65 → việt)", "입력 방식: VNI (viet65 → việt)", "วิธีพิมพ์: VNI (viet65 → việt)", "طريقة الإدخال: VNI (viet65 → việt)", "Метод ввода: VNI (viet65 → việt)" } },
+    { "Modern Orthography (oà, uý)", { "Ortografía moderna (oà, uý)", "Ortografia moderna (oà, uý)", "Orthographe moderne (oà, uý)", "Moderne Rechtschreibung (oà, uý)", "Ortografi Modern (oà, uý)", "Ortografia moderna (oà, uý)", "现代正字法 (oà, uý)", "現代正字法 (oà, uý)", "現代正書法 (oà, uý)", "현대 정서법 (oà, uý)", "อักขรวิธีสมัยใหม่ (oà, uý)", "الإملاء الحديث (oà, uý)", "Новая орфография (oà, uý)" } },
+    { "Normalize Clipboard (NFD -> NFC)", { "Normalizar portapapeles (NFD -> NFC)", "Normalizar área de transf. (NFD -> NFC)", "Normaliser presse-papiers (NFD -> NFC)", "Zwischenablage normalisieren (NFD -> NFC)", "Normalisasi Papan Klip (NFD -> NFC)", "Normalizza appunti (NFD -> NFC)", "规范化剪贴板 (NFD -> NFC)", "正規化剪貼簿 (NFD -> NFC)", "クリップボード正規化 (NFD -> NFC)", "클립보드 정규화 (NFD -> NFC)", "ปรับมาตรฐานคลิปบอร์ด (NFD -> NFC)", "توحيد الحافظة (NFD -> NFC)", "Нормализовать буфер (NFD -> NFC)" } },
+    { "Open VieLotus control panel and settings", { "Abrir panel de control y ajustes de VieLotus", "Abrir painel de controle e configurações do VieLotus", "Ouvrir les réglages VieLotus", "VieLotus-Einstellungen öffnen", "Buka panel kontrol dan pengaturan VieLotus", "Apri pannello di controllo e impostazioni VieLotus", "打开 VieLotus 控制面板与设置", "開啟 VieLotus 控制面板與設定", "VieLotus コントロールパネルと設定を開く", "VieLotus 제어판 및 설정 열기", "เปิดแผงควบคุมและการตั้งค่า VieLotus", "فتح لوحة التحكم وإعدادات VieLotus", "Открыть панель управления и настройки VieLotus" } },
+    { "Quick Consonants (cc=ch, gg=gi...)", { "Consonantes rápidas (cc=ch, gg=gi...)", "Consoantes rápidas (cc=ch, gg=gi...)", "Consonnes rapides (cc=ch, gg=gi...)", "Schnellkonsonanten (cc=ch, gg=gi...)", "Konsonan Cepat (cc=ch, gg=gi...)", "Consonanti rapide (cc=ch, gg=gi...)", "声母简拼 (cc=ch, gg=gi...)", "聲母簡拚 (cc=ch, gg=gi...)", "子音短縮入力 (cc=ch, gg=gi...)", "자음 빠른 입력 (cc=ch, gg=gi...)", "พยัญชนะด่วน (cc=ch, gg=gi...)", "حروف سريعة (cc=ch، gg=gi...)", "Быстрые согласные (cc=ch, gg=gi...)" } },
+    { "Relaxed Coda (-g→-ng, -h, -k)", { "Coda rápida (-g→-ng, -h, -k)", "Coda rápida (-g→-ng, -h, -k)", "Codas rapides (-g→-ng, -h, -k)", "Kurze Endungen (-g→-ng, -h, -k)", "Koda Santai (-g→-ng, -h, -k)", "Coda flessibile (-g→-ng, -h, -k)", "韵尾简拼 (-g→-ng, -h, -k)", "韻尾簡拚 (-g→-ng, -h, -k)", "末尾子音省略 (-g→-ng, -h, -k)", "받침 약식 입력 (-g→-ng, -h, -k)", "ตัวสะกดท้ายคำแบบย่อ (-g→-ng, -h, -k)", "نهايات مختصرة (-g→-ng، -h، -k)", "Быстрые финали (-g→-ng, -h, -k)" } },
+    { "Smart Bilingual (EN–VI)", { "Smart Bilingual (EN–VI)", "Smart Bilingual (EN–VI)", "Smart Bilingual (EN–VI)", "Smart Bilingual (EN–VI)", "Smart Bilingual (EN–VI)", "Smart Bilingual (EN–VI)", "Smart Bilingual (英–越)", "Smart Bilingual (英–越)", "Smart Bilingual (英–越)", "Smart Bilingual (영–베)", "Smart Bilingual (EN–VI)", "Smart Bilingual (EN–VI)", "Smart Bilingual (EN–VI)" } },
+    { "Switch active VieLotus typing language", { "Cambiar idioma activo de VieLotus", "Trocar idioma ativo do VieLotus", "Changer la langue de saisie VieLotus", "Aktive VieLotus-Sprache wechseln", "Ganti bahasa ketik VieLotus yang aktif", "Cambia lingua attiva di VieLotus", "切换当前 VieLotus 输入语言", "切換目前 VieLotus 輸入語言", "VieLotus の現在の入力言語を切替", "활성 VieLotus 입력 언어 전환", "สลับภาษาสำหรับพิมพ์ของ VieLotus", "تبديل لغة الكتابة النشطة في VieLotus", "Переключить активный язык ввода VieLotus" } },
+    { "Text Shortcuts (Smart Macro)", { "Atajos de texto (Macro inteligente)", "Atalhos de texto (Macro inteligente)", "Raccourcis texte (Smart Macro)", "Textkürzel (Smart Macro)", "Pintasan Teks (Smart Macro)", "Scorciatoie testo (Smart Macro)", "智能文本替换 (Smart Macro)", "智慧文字替換 (Smart Macro)", "テキスト置換 (Smart Macro)", "텍스트 단축어 (스마트 매크로)", "ทางลัดข้อความ (Smart Macro)", "اختصارات النص (Smart Macro)", "Сокращения текста (Smart Macro)" } },
+    { "Tone-First Typing (SEN Flex)", { "Tono libre (SEN Flex)", "Tom primeiro (SEN Flex)", "Saisie ton libre (SEN Flex)", "Ton-zuerst-Eingabe (SEN Flex)", "Ketik Nada Dahulu (SEN Flex)", "Tono prima (SEN Flex)", "声调优先输入 (SEN Flex)", "聲調優先輸入 (SEN Flex)", "自由位置声調入力 (SEN Flex)", "자유 성조 입력 (SEN Flex)", "พิมพ์วรรณยุกต์ก่อนสระ (SEN Flex)", "كتابة النغمة أولًا (SEN Flex)", "Свободный тон (SEN Flex)" } },
+    { "VieLotus Settings...", { "Ajustes de VieLotus...", "Ajustes do VieLotus...", "Réglages VieLotus...", "VieLotus-Einstellungen...", "Pengaturan VieLotus...", "Impostazioni VieLotus...", "VieLotus 设置...", "VieLotus 設定...", "VieLotus 設定...", "VieLotus 설정...", "ตั้งค่า VieLotus...", "إعدادات VieLotus...", "Настройки VieLotus..." } },
+};
+static const size_t k_vl_ui_tr_table_count = 15u;
+/* END GENERATED VL_UI_TR_15 */
+
+static inline VL_COMMON_UNUSED const char *vl_ui_tr(
+    int lang_id,
+    const char *vi_text,
+    const char *en_text
+) {
+    if (lang_id == 0) {
+        return vi_text ? vi_text : (en_text ? en_text : "");
+    }
+    const char *fallback = en_text ? en_text : (vi_text ? vi_text : "");
+    if (lang_id == 1 || k_vl_ui_tr_table_count == 0u || !en_text) {
+        return fallback;
+    }
+    if (lang_id < 2 || lang_id > 14) {
+        return fallback;
+    }
+    const int col = lang_id - 2;
+    size_t lo = 0u;
+    size_t hi = k_vl_ui_tr_table_count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2u;
+        int cmp = strcmp(k_vl_ui_tr_table[mid].key, en_text);
+        if (cmp < 0) {
+            lo = mid + 1u;
+        } else {
+            hi = mid;
+        }
+    }
+    if (lo < k_vl_ui_tr_table_count && strcmp(k_vl_ui_tr_table[lo].key, en_text) == 0) {
+        const char *tr_val = k_vl_ui_tr_table[lo].langs[col];
+        if (tr_val && tr_val[0] != '\0') {
+            return tr_val;
+        }
+    }
+    return fallback;
+}
+
+static inline VL_COMMON_UNUSED bool vl_ui_is_english(const char *ui_language) {
+    return vl_resolve_ui_lang_id(ui_language) != 0;
+}
+
+static inline VL_COMMON_UNUSED bool vl_should_show_zalo_community(const char *ui_language) {
+    /* Zalo community link disabled on desktop builds. */
+    (void)ui_language;
+    return false;
+}
+
+static inline VL_COMMON_UNUSED int vl_typing_lang_to_id(const char *code) {
+    if (!code || code[0] == '\0') return 0;
+    char lo[16];
+    size_t j = 0;
+    for (; code[j] != '\0' && j + 1 < sizeof(lo); j++) lo[j] = vl_ascii_tolower(code[j]);
+    lo[j] = '\0';
+    static const char *const kCodes[8] = { "vi", "en", "es", "pt", "fr", "de", "id", "it" };
+    for (int i = 0; i < 8; i++) {
+        if (strcmp(lo, kCodes[i]) == 0) return i;
+    }
+    if (strcmp(lo, "vietnamese") == 0) return 0;
+    if (strcmp(lo, "english") == 0) return 1;
+    if (strcmp(lo, "spanish") == 0) return 2;
+    if (strcmp(lo, "portuguese") == 0) return 3;
+    if (strcmp(lo, "french") == 0) return 4;
+    if (strcmp(lo, "german") == 0) return 5;
+    if (strcmp(lo, "indonesian") == 0) return 6;
+    if (strcmp(lo, "italian") == 0) return 7;
+    return 0;
+}
+
+static inline VL_COMMON_UNUSED const char *vl_typing_lang_code(int lang_id) {
+    static const char *const kCodes[8] = { "vi", "en", "es", "pt", "fr", "de", "id", "it" };
+    return (lang_id >= 0 && lang_id < 8) ? kCodes[lang_id] : "vi";
+}
+
+static inline VL_COMMON_UNUSED const char *vl_typing_lang_native_name(int lang_id) {
+    static const char *const kNames[8] = {
+        "Ti\xE1\xBA\xBFng Vi\xE1\xBB\x87t",
+        "English",
+        "Espa\xC3\xB1ol",
+        "Portugu\xC3\xAAs",
+        "Fran\303\247ais",
+        "Deutsch",
+        "Bahasa Indonesia",
+        "Italiano"
+    };
+    return (lang_id >= 0 && lang_id < 8) ? kNames[lang_id] : kNames[0];
+}
+
+static inline VL_COMMON_UNUSED uint32_t vl_parse_enabled_languages_mask(const char *csv) {
+    if (!csv || csv[0] == '\0') return 0x01u;
+    uint32_t mask = 0u;
+    const char *p = csv;
+    while (*p != '\0') {
+        while (*p == ',' || *p == ' ' || *p == '\t') p++;
+        if (*p == '\0') break;
+        char tok[16];
+        size_t t = 0;
+        while (*p != '\0' && *p != ',' && *p != ' ' && *p != '\t' && t + 1 < sizeof(tok)) {
+            tok[t++] = vl_ascii_tolower(*p++);
+        }
+        tok[t] = '\0';
+        static const char *const kCodes[8] = { "vi", "en", "es", "pt", "fr", "de", "id", "it" };
+        for (int i = 0; i < 8; i++) {
+            if (strcmp(tok, kCodes[i]) == 0) {
+                mask |= (1u << i);
+                break;
+            }
+        }
+        while (*p != '\0' && *p != ',') p++;
+    }
+    mask &= 0xFFu;
+    return (mask != 0u) ? mask : 0x01u;
+}
+
+static inline VL_COMMON_UNUSED void vl_format_enabled_languages_csv(uint32_t mask, char *out, size_t cap) {
+    if (!out || cap == 0) return;
+    uint32_t safe_mask = mask & 0xFFu;
+    if (safe_mask == 0u) safe_mask = 0x01u;
+    out[0] = '\0';
+    size_t pos = 0;
+    for (int i = 0; i < 8; i++) {
+        if ((safe_mask & (1u << i)) == 0u) continue;
+        const char *code = vl_typing_lang_code(i);
+        size_t clen = strlen(code);
+        size_t need = clen + (pos > 0 ? 1u : 0u);
+        if (pos + need + 1u > cap) break;
+        if (pos > 0) out[pos++] = ',';
+        memcpy(out + pos, code, clen);
+        pos += clen;
+        out[pos] = '\0';
+    }
+}
+
+static inline VL_COMMON_UNUSED int vl_cycle_next_enabled_language(int cur_id, uint32_t mask) {
+    uint32_t safe_mask = mask & 0xFFu;
+    if (safe_mask == 0u) safe_mask = 0x01u;
+    int cur = (cur_id >= 0 && cur_id < 8) ? cur_id : 0;
+    for (int off = 1; off <= 8; off++) {
+        int cand = (cur + off) & 7;
+        if ((safe_mask & (1u << cand)) != 0u) return cand;
+    }
+    return cur;
+}
+
+static inline VL_COMMON_UNUSED uint32_t vl_supported_clipboard_modes(int lang_id) {
+    switch (lang_id) {
+        case 0: return 0x7u;
+        case 2: case 3: case 4: case 5: case 7: return 0x1u;
+        default: return 0x0u;
+    }
 }
 
 static inline VL_COMMON_UNUSED void vl_env_config_init_defaults(vl_env_config_t *cfg) {
@@ -466,11 +697,50 @@ static inline VL_COMMON_UNUSED void vl_env_config_init_defaults(vl_env_config_t 
     cfg->smart_bilingual = true;
     cfg->modern_orthography = true;
     cfg->quick_telex = false;
+    cfg->extended_telex_w = false;
     cfg->relaxed_coda = false;
     cfg->macro_enabled = false;
     cfg->developer_mode = false;
     cfg->preedit_underline = false;
     strcpy(cfg->ui_language, "auto");
+    strcpy(cfg->typing_language, "vi");
+    strcpy(cfg->enabled_languages, "vi");
+    cfg->latin_auto_accent = true;
+    cfg->direct_bs_backend = VL_BS_FORWARD;
+    cfg->direct_bs_delay_us = VL_DEFAULT_BS_DELAY_US;
+}
+
+static inline VL_COMMON_UNUSED vl_bs_backend_t vl_parse_bs_backend_str(const char *val) {
+    if (!val || val[0] == '\0') return VL_BS_FORWARD;
+    char lower[16];
+    size_t i = 0;
+    for (; val[i] != '\0' && i + 1 < sizeof(lower); i++) {
+        lower[i] = vl_ascii_tolower(val[i]);
+    }
+    lower[i] = '\0';
+    if (strcmp(lower, "uinput") == 0) return VL_BS_UINPUT;
+    if (strcmp(lower, "auto") == 0) return VL_BS_AUTO;
+    if (strcmp(lower, "forward") == 0) return VL_BS_FORWARD;
+    return VL_BS_FORWARD;
+}
+
+static inline VL_COMMON_UNUSED const char *vl_bs_backend_name(vl_bs_backend_t backend) {
+    switch (backend) {
+        case VL_BS_UINPUT: return "uinput";
+        case VL_BS_AUTO: return "auto";
+        case VL_BS_FORWARD:
+        default:
+            return "forward";
+    }
+}
+
+static inline VL_COMMON_UNUSED uint32_t vl_parse_bs_delay_us(const char *val, uint32_t fallback_us) {
+    if (!val || val[0] == '\0') return fallback_us;
+    char *endptr = NULL;
+    unsigned long parsed = strtoul(val, &endptr, 10);
+    if (endptr == val || (endptr && *endptr != '\0')) return fallback_us;
+    if (parsed > (unsigned long)VL_MAX_BS_DELAY_US) parsed = (unsigned long)VL_MAX_BS_DELAY_US;
+    return (uint32_t)parsed;
 }
 
 static inline VL_COMMON_UNUSED bool vl_resolve_config_dir(char *out_dir, size_t cap) {
@@ -580,6 +850,8 @@ static inline VL_COMMON_UNUSED bool vl_env_config_load(
     char line[512];
     char key[128];
     char val[256];
+    bool has_direct_bs_backend = false;
+    bool has_direct_bs_delay = false;
     while (fgets(line, sizeof(line), fp)) {
         vl_trim_key_value(line, key, sizeof(key), val, sizeof(val));
         if (key[0] == '\0') continue;
@@ -602,6 +874,8 @@ static inline VL_COMMON_UNUSED bool vl_env_config_load(
             cfg->modern_orthography = vl_parse_bool_str(val, true);
         } else if (strcmp(key, "QUICK_TELEX") == 0) {
             cfg->quick_telex = vl_parse_bool_str(val, false);
+        } else if (strcmp(key, "EXTENDED_TELEX_W") == 0) {
+            cfg->extended_telex_w = vl_parse_bool_str(val, false);
         } else if (strcmp(key, "RELAXED_CODA") == 0) {
             cfg->relaxed_coda = vl_parse_bool_str(val, false);
         } else if (strcmp(key, "MACRO_ENABLED") == 0) {
@@ -612,13 +886,37 @@ static inline VL_COMMON_UNUSED bool vl_env_config_load(
             cfg->preedit_underline = vl_parse_bool_str(val, false);
         } else if (strcmp(key, "UI_LANGUAGE") == 0) {
             vl_normalize_ui_language(val, cfg->ui_language);
+        } else if (strcmp(key, "TYPING_LANGUAGE") == 0) {
+            int tid = vl_typing_lang_to_id(val);
+            strcpy(cfg->typing_language, vl_typing_lang_code(tid));
+        } else if (strcmp(key, "ENABLED_LANGUAGES") == 0) {
+            uint32_t m = vl_parse_enabled_languages_mask(val);
+            vl_format_enabled_languages_csv(m, cfg->enabled_languages, sizeof(cfg->enabled_languages));
+        } else if (strcmp(key, "LATIN_AUTO_ACCENT") == 0) {
+            cfg->latin_auto_accent = vl_parse_bool_str(val, true);
+        } else if (strcmp(key, "DIRECT_BS_BACKEND") == 0) {
+            cfg->direct_bs_backend = vl_parse_bs_backend_str(val);
+            has_direct_bs_backend = true;
+        } else if (strcmp(key, "NIDO_BS_BACKEND") == 0 && !has_direct_bs_backend) {
+            cfg->direct_bs_backend = vl_parse_bs_backend_str(val);
+        } else if (strcmp(key, "DIRECT_BS_DELAY_US") == 0) {
+            cfg->direct_bs_delay_us = vl_parse_bs_delay_us(val, VL_DEFAULT_BS_DELAY_US);
+            has_direct_bs_delay = true;
+        } else if (strcmp(key, "NIDO_BS_DELAY_US") == 0 && !has_direct_bs_delay) {
+            cfg->direct_bs_delay_us = vl_parse_bs_delay_us(val, VL_DEFAULT_BS_DELAY_US);
         }
     }
     fclose(fp);
+    if (cfg->typing_language[0] == '\0') {
+        strcpy(cfg->typing_language, "vi");
+    }
+    if (cfg->enabled_languages[0] == '\0') {
+        strcpy(cfg->enabled_languages, "vi");
+    }
     return true;
 }
 
-/* Non-destructive merge-writer: updates the 10 known keys in place, preserves all
+/* Non-destructive merge-writer: updates the 15 known keys in place, preserves all
  * comments, blank lines, and unknown/custom user keys, and writes atomically. */
 static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
     const char *path,
@@ -638,34 +936,55 @@ static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
         }
     }
 
-    char norm_lang[8];
+    char norm_lang[16];
     vl_normalize_ui_language(cfg->ui_language, norm_lang);
+    int tid = vl_typing_lang_to_id(cfg->typing_language);
+    const char *norm_typing = vl_typing_lang_code(tid);
+    uint32_t emask = vl_parse_enabled_languages_mask(cfg->enabled_languages) | (1u << tid);
+    char norm_enabled[48];
+    vl_format_enabled_languages_csv(emask, norm_enabled, sizeof(norm_enabled));
+    uint32_t clamped_delay = cfg->direct_bs_delay_us;
+    if (clamped_delay > VL_MAX_BS_DELAY_US) clamped_delay = VL_MAX_BS_DELAY_US;
+    char delay_buf[24];
+    snprintf(delay_buf, sizeof(delay_buf), "%u", (unsigned int)clamped_delay);
 
-    static const char *const kKnownKeys[10] = {
+    static const char *const kKnownKeys[16] = {
         "INPUT_METHOD",
         "GRAMMAR_PROFILE",
         "SMART_BILINGUAL",
         "MODERN_ORTHOGRAPHY",
         "QUICK_TELEX",
+        "EXTENDED_TELEX_W",
         "RELAXED_CODA",
         "MACRO_ENABLED",
         "DEVELOPER_MODE",
         "PREEDIT_UNDERLINE",
-        "UI_LANGUAGE"
+        "UI_LANGUAGE",
+        "TYPING_LANGUAGE",
+        "ENABLED_LANGUAGES",
+        "LATIN_AUTO_ACCENT",
+        "DIRECT_BS_BACKEND",
+        "DIRECT_BS_DELAY_US"
     };
-    const char *knownVals[10] = {
+    const char *knownVals[16] = {
         cfg->is_vni ? "vni" : "telex",
         cfg->sen_flex ? "sen_flex" : "classic",
         cfg->smart_bilingual ? "true" : "false",
         cfg->modern_orthography ? "true" : "false",
         cfg->quick_telex ? "true" : "false",
+        cfg->extended_telex_w ? "true" : "false",
         cfg->relaxed_coda ? "true" : "false",
         cfg->macro_enabled ? "true" : "false",
         cfg->developer_mode ? "true" : "false",
-        cfg->preedit_underline ? "true" : "false",
-        norm_lang
+        "false",
+        norm_lang,
+        norm_typing,
+        norm_enabled,
+        cfg->latin_auto_accent ? "true" : "false",
+        vl_bs_backend_name(cfg->direct_bs_backend),
+        delay_buf
     };
-    bool seen[10] = { false, false, false, false, false, false, false, false, false, false };
+    bool seen[16] = { false };
 
     char tmp_path[1100];
     int tn = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp.XXXXXX", path);
@@ -690,7 +1009,7 @@ static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
             vl_trim_key_value(line, key, sizeof(key), val, sizeof(val));
             int matched_idx = -1;
             if (key[0] != '\0') {
-                for (int i = 0; i < 10; i++) {
+                for (int i = 0; i < 16; i++) {
                     if (strcmp(key, kKnownKeys[i]) == 0) {
                         matched_idx = i;
                         break;
@@ -714,7 +1033,7 @@ static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
         fclose(in_fp);
     }
 
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < 16; i++) {
         if (!seen[i]) {
             fprintf(out_fp, "%s=\"%s\"\n", kKnownKeys[i], knownVals[i]);
         }
@@ -736,6 +1055,25 @@ static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
         *out_mtime = st.st_mtime;
     }
     return true;
+}
+
+/* Resolves whether an active Linux IME engine entry should run in VNI mode.
+ * Explicit `*-vni` entries (e.g. `vielotus-vni`) always select VNI. Generic
+ * entries (`vielotus`, `vielotus-telex`) preserve the persisted `INPUT_METHOD`
+ * from `~/.config/vielotus/config.env` across app switches and restarts so
+ * choosing VNI in Settings or the tray menu is never reverted to Telex on enable. */
+static inline VL_COMMON_UNUSED bool vl_resolve_engine_is_vni(
+    const char *engine_name,
+    bool env_has_input_method,
+    bool env_is_vni
+) {
+    if (engine_name && strstr(engine_name, "vni") != NULL) {
+        return true;
+    }
+    if (env_has_input_method) {
+        return env_is_vni;
+    }
+    return false;
 }
 
 /* ==========================================================================

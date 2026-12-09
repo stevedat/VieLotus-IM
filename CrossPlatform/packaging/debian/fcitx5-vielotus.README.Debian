@@ -1,0 +1,27 @@
+Standalone Fcitx5 plugin packaging notes
+========================================
+
+`fcitx5-vielotus` depends only on `libvielotus0` and `fcitx5`. It deliberately
+does not depend on `ibus-vielotus` (which ships the IBus engine and the GTK3
+`vielotus-settings` utility) so KDE Plasma / Fcitx5 users do not have to pull
+in IBus packages.
+
+When `ibus-vielotus` / `vielotus-settings` is not installed:
+
+- Clipboard conversion tray actions (`NFD -> NFC`, `TCVN3`, `VNI Windows`) are
+  hidden from the Fcitx5 status menu instead of appearing as non-functional
+  entries.
+- The Settings tray entry falls back to `fcitx5-configtool` (if installed).
+- If you want the graphical `vielotus-settings` control panel or CLI helpers
+  (`--convert-clipboard`, `--activate --set-default`, `--doctor`), install
+  `ibus-vielotus` alongside `fcitx5-vielotus`.
+
+To enable VieLotus as the global default input method across all Fcitx5 windows
+without `vielotus-settings`, configure `[Behavior]` in
+`~/.config/fcitx5/config`:
+
+  [Behavior]
+  ActiveByDefault=True
+  ShareInputState=All
+
+and add `vielotus-telex` (or `vielotus-vni`) via `fcitx5-configtool`.

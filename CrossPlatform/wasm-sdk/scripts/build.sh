@@ -104,7 +104,7 @@ echo "-> Compiling VieLotus C++20 core to freestanding wasm32..."
   -Wl,--export-dynamic \
   -Wl,--gc-sections \
   -Wl,--strip-all \
-  -Wl,-z,stack-size=262144 \
+  -Wl,-z,stack-size=1048576 \
   "$CORE_DIR/WindowsNativeEngine.cpp" \
   "$SDK_DIR/runtime/wasm_runtime.cpp" \
   -o "$DIST_DIR/vielotus-core.wasm"
@@ -132,7 +132,7 @@ const wasmB64 = wasmBytes.toString("base64");
 const inlineEntry = `/*
  * VieLotusIM (Sen Việt) — Self-Contained ESM Entrypoint (inlined WASM)
  * Zero network fetches; works in bundlers, CDNs, and Node.js.
- * License: MIT
+ * SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
  */
 import {
   ACTION,
@@ -168,7 +168,7 @@ const externalEntry = `/*
  * VieLotusIM (Sen Việt) — External WASM ESM Entrypoint (Streaming-capable)
  * Loads ./vielotus-core.wasm separately (or via options.wasmUrl / options.wasmBinary).
  * Uses WebAssembly.compileStreaming on HTTPS/HTTP servers serving application/wasm.
- * License: MIT
+ * SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
  */
 import {
   ACTION,

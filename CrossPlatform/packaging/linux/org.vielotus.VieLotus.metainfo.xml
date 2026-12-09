@@ -2,16 +2,26 @@
 <component type="desktop-application">
   <id>org.vielotus.VieLotus</id>
   <metadata_license>FSFAP</metadata_license>
-  <project_license>MIT</project_license>
-  <name>Sen Việt (VieLotusIM)</name>
-  <summary>Bộ gõ tiếng Việt thế hệ mới cho Linux (IBus &amp; Fcitx5)</summary>
+  <project_license>GPL-3.0-only</project_license>
+  <name>VieLotus</name>
+  <summary>Zero-underline Vietnamese input method for IBus and Fcitx5</summary>
+  <summary xml:lang="vi">Bộ gõ tiếng Việt không gạch chân cho IBus và Fcitx5</summary>
   <description>
-    <p>Sen Việt (VieLotusIM) là bộ gõ tiếng Việt thuần khiết với lõi xử lý song ngữ thông minh Anh–Việt (Smart Bilingual) và gõ dấu tự do Telex / VNI, hỗ trợ đồng thời cả IBus và Fcitx5 trên Ubuntu, Debian, Linux Mint và Pop!_OS.</p>
-    <p>Sau khi cài đặt, hãy thêm Sen Việt (Telex hoặc VNI) trong Cài đặt Bàn phím của GNOME / Fcitx5 (hoặc chủ động chạy lệnh vielotus-settings --activate). Trên phiên GNOME Wayland, nếu nguồn gõ mới chưa hiện hoặc chỉ hiện chữ thường vielotus, hãy Đăng xuất (Log Out) rồi Đăng nhập lại 1 lần để GNOME Shell làm mới danh mục IBus.</p>
+    <p>VieLotus (VieLotusIM) is a native zero-underline Direct-Commit Vietnamese input method for IBus and Fcitx5, supporting free-tone Telex / VNI composition (SEN Flex) and Smart Bilingual English–Vietnamese collision resolution.</p>
+    <p xml:lang="vi">VieLotus (VieLotusIM) là bộ gõ tiếng Việt thuần bản địa không gạch chân (Zero-Underline Direct-Commit) với lõi xử lý song ngữ thông minh Anh–Việt (Smart Bilingual) và gõ dấu tự do Telex / VNI cho IBus và Fcitx5.</p>
+    <p>After installation, add VieLotus (Telex or VNI) in your desktop keyboard settings or run vielotus-settings --activate (or --activate --set-default on KDE/Fcitx5).</p>
+    <p xml:lang="vi">Sau khi cài đặt, hãy thêm VieLotus (Telex hoặc VNI) trong Cài đặt Bàn phím hoặc chạy vielotus-settings --activate (hoặc --activate --set-default trên KDE/Fcitx5).</p>
   </description>
   <launchable type="desktop-id">vielotus.desktop</launchable>
-  <url type="homepage">https://stevedat.github.io/VieLotus-IM/</url>
-  <developer_name>Trần Phát Đạt (Steve Dat)</developer_name>
+  <url type="homepage">https://github.com/stevedat/VieLotus-IM</url>
+  <developer id="io.github.stevedat">
+    <name>Trần Phát Đạt (Steve Dat)</name>
+  </developer>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="2.0.13" date="2026-12-08" />
+    <release version="2.0.12" date="2026-12-07" />
+  </releases>
   <provides>
     <binary>vielotus</binary>
     <binary>vielotus-settings</binary>

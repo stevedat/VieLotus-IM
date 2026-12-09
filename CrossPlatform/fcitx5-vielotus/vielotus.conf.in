@@ -1,7 +1,7 @@
 [Addon]
-Name[vi]=Bộ gõ tiếng Việt Sen Việt (VieLotus)
-Name=Sen Việt (VieLotus)
-Comment=Next-Gen Pure Vietnamese Input Engine for Fcitx5
+Name[vi]=VieLotus
+Name=VieLotus
+Comment=VieLotus Vietnamese Input Method Engine for Fcitx5 (with optional Latin auto-accent)
 Category=InputMethod
 Version=@PROJECT_VERSION@
 Enabled=True

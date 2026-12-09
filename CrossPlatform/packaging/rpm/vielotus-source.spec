@@ -103,6 +103,7 @@ install -Dm644 CrossPlatform/packaging/linux/org.vielotus.VieLotus.metainfo.xml 
 %license LICENSE
 %{_libdir}/libVieLotusCAPI.so*
 %{_includedir}/vielotus.h
+%{_includedir}/vielotus_native.h
 %{_datadir}/vielotus/typing-modes.yml
 %{_datadir}/vielotus/VietLotusIM_VieLotusCore.resources/typing-modes.yml
 

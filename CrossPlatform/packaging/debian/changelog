@@ -1,46 +1,32 @@
-vielotus (2.0.11-1) unstable; urgency=medium
+vielotus (2.0.13-1) unstable; urgency=medium
 
-  * New upstream release 2.0.11:
-    - Desktop VI-EN UI localization (Auto / Vietnamese / English) across macOS,
-      Windows TSF Control Panel, and Linux Settings, plus Auto launch-at-login
-      settings, cleaner About tabs, tightened memory lifecycle, macOS Settings
-      focus & slim menu, and Linux single-instance guard.
-    - Smart Bilingual precision: prioritize digit-boundary English hardware
-      tokens (arm64, x64, utf8) and grammatical perfect-tense arbitration for
-      "been" vs Vietnamese "bên".
-    - Windows Store & Smart App Control compatibility: register MSIX
-      VieLotusTIP.dll / VieLotusTIP32.dll in-place inside WindowsApps so
-      CodeIntegrity.cat trust is preserved (fixes 0xc0e90002), and sync
-      Control Panel UI live with Windows TSF Telex/VNI profile.
+  * New upstream release 2.0.13 (Debian/Linux updates since 2.0.8-1):
+    - C++20 core & C-ABI: VNI alphanumeric/numpad parity, Smart Bilingual
+      digit-boundary and "been"/"bên" arbitration, split vielotus_native.h
+      with additive libVieLotusCAPI.so.0 exports (+8 symbols), and omit
+      12_global_latin_autocorrect.txt (-DVIELOTUS_ENABLE_GLOBAL_LATIN=OFF).
+    - IBus & Fcitx5 engines: unify on Zero-Underline Direct-Commit defaulting
+      to "forward" (forwardKey); keep "auto" on Tier-1 deleteSurroundingText +
+      forwardKey without opening /dev/uinput; open /dev/uinput strictly on
+      explicit "uinput" selection and destroy/close on reload/context teardown;
+      move example udev/modules-load files to libvielotus0 examples; fix
+      Fcitx5 per-context config sync and hide clipboard actions when
+      vielotus-settings is absent.
+    - vielotus-settings: VI/EN localization, opt-in autostart (default false),
+      drop in-app updater/pkexec, fix --convert-clipboard error preservation,
+      and keep Fcitx5 config/DefaultIM and GNOME current/mru-sources
+      unchanged on --activate unless --set-default is passed.
+    - Packaging: dh_auto_configure --buildsystem=cmake+ninja, binutils in
+      plugin-symbols autopkgtest, Standards-Version 4.7.4, Expat stanza for
+      lexicons/scripts in debian/copyright, dual-license GPL-3.0-only OR
+      LicenseRef-VieLotus-Commercial with unrestricted GPL-3.0-only wording,
+      include docs/THIRD_PARTY_NOTICES.md in tarball, and clarify
+      TRADEMARKS.md distro exception.
+  * Native C++20 suite (2026-12-08): 100.00% (9,091/9,091) primary,
+    100.00% (369/369) ambiguous_both_sides, 100.00% (179/179)
+    whitelist_safe=never.
 
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Thu, 26 Nov 2026 15:50:00 +0700
-
-vielotus (2.0.10-1) unstable; urgency=medium
-
-  * New upstream release 2.0.10:
-    - VNI alphanumeric, mixed-case, and digit-bridge parity across Swift 6 and
-      C++20 (leading digits, phonotactics, 1-step Tone-Replace Rollback,
-      literal desktop Numpad 0-9, and mixed-case compounds such as
-      TPĐạt123TPĐạt123ĐạtTP123 while preserving English CamelCase+digits,
-      hardware acronyms, passwords, and P0.6 repeated-digit escapes).
-    - Windows TSF reliability: fix cross-process Telex/VNI Taskbar switching,
-      restore [V]/[E] LangBar badge, prevent duplicate MSIX/Store entries,
-      hot-reload macros.json, and drop Ctrl+Shift+S hijack.
-    - macOS & Linux polish: clean ESC passthrough in macOS overlays, IBus/Fcitx5
-      preedit/numpad/modifier fixes, and headless Debian DEP-8 autopkgtest gate.
-
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Wed, 25 Nov 2026 17:10:00 +0700
-
-vielotus (2.0.9-1) unstable; urgency=medium
-
-  * New upstream release 2.0.9:
-    - macOS installer (`VieLotusIM.pkg`): fix `preinstall` using exact
-      `pkill -9 -x VieLotusIM` and `postinstall` detached `open -g` so
-      CLI, MDM, and Homebrew Cask (`installer -pkg VieLotusIM.pkg -target /`)
-      installations never terminate the parent `installer` process.
-    - Add CI packaging verification guard for `VieLotusIM.pkg` scripts.
-
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Mon, 23 Nov 2026 05:50:00 +0700
+ -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Tue, 08 Dec 2026 12:17:49 +0700
 
 vielotus (2.0.8-1) unstable; urgency=medium
 

@@ -20,14 +20,43 @@ if command -v fc-cache >/dev/null 2>&1; then
     fc-cache -f >/dev/null 2>&1 || true
 fi
 
-# Terminate stale engine workers so ibus-daemon / fcitx5 spawns the newly installed binary
-if command -v pkill >/dev/null 2>&1; then
-    pkill -f ibus-engine-vielotus >/dev/null 2>&1 || true
+# Upgrade hygiene: if an older package shipped a udev rule under /usr/lib/udev/rules.d/
+# that was removed on upgrade and the user has not opted in under /etc/udev/rules.d/,
+# reload udev rules without modifying /etc/ or auto-loading the uinput kernel module.
+if [ "$1" = "configure" ] && [ -n "${2:-}" ] \
+   && [ ! -e /usr/lib/udev/rules.d/70-vielotus-uinput.rules ] \
+   && [ ! -e /etc/udev/rules.d/70-vielotus-uinput.rules ]; then
+    if command -v udevadm >/dev/null 2>&1; then
+        udevadm control --reload-rules >/dev/null 2>&1 || true
+    fi
+fi
+
+# Terminate stale ibus-engine-vielotus workers by exact executable path so
+# ibus-daemon spawns the newly installed binary. Linux /proc/<pid>/comm
+# truncates 20-char "ibus-engine-vielotus" to 15-char "ibus-engine-vie",
+# so `pkill -x ibus-engine-vielotus` never matches.
+if [ "$1" = "configure" ] && [ -d /proc ] && command -v readlink >/dev/null 2>&1; then
+    for exe in /proc/[0-9]*/exe; do
+        [ -L "$exe" ] || continue
+        exe_path="$(readlink "$exe" 2>/dev/null || true)"
+        case "$exe_path" in
+            /usr/lib/ibus/ibus-engine-vielotus|/usr/libexec/ibus-engine-vielotus|/usr/lib64/ibus/ibus-engine-vielotus|\
+            "/usr/lib/ibus/ibus-engine-vielotus (deleted)"|"/usr/libexec/ibus-engine-vielotus (deleted)"|"/usr/lib64/ibus/ibus-engine-vielotus (deleted)")
+                pid="${exe#/proc/}"
+                pid="${pid%/exe}"
+                if [ "$pid" != "$$" ]; then
+                    kill -TERM "$pid" 2>/dev/null || true
+                fi
+                ;;
+        esac
+    done
 fi
 
 echo "----------------------------------------------------------------------"
-echo "Sen Việt (VieLotusIM): Đã cài đặt gói hệ thống thành công."
-echo "  • Kích hoạt nhanh    : Chạy 'vielotus-settings --activate' hoặc mở ứng dụng 'Sen Việt'"
+echo "VieLotus: Đã cài đặt gói hệ thống thành công."
+echo "  • Kích hoạt nhanh    : Chạy 'vielotus-settings --activate --set-default' (KDE/Fcitx5 dùng chung mọi app) hoặc 'vielotus-settings --activate'"
 echo "  • Chuyển bộ gõ nhanh : Super + Space / Ctrl + Space"
+echo "  • Sau khi nâng cấp   : Chạy 'ibus restart' (hoặc 'fcitx5 -r' / đăng xuất) nếu phiên cũ chưa nạp bản mới"
+echo "  • /dev/uinput (tuỳ chọn): Xem README.Debian trong /usr/share/doc/ để bật nếu cần"
 echo "----------------------------------------------------------------------"
 exit 0

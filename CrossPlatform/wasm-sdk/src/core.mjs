@@ -1,6 +1,6 @@
 /*
  * VieLotusIM (Sen Việt) — WebAssembly SDK Core & DOM Adapter
- * License: MIT
+ * SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
  */
 
 export const ACTION = Object.freeze({

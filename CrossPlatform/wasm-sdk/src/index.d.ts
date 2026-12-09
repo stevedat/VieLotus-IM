@@ -1,6 +1,6 @@
 /*
  * VieLotusIM (Sen Việt) — WebAssembly SDK TypeScript Declarations
- * License: MIT
+ * SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
  */
 
 export declare const ACTION: Readonly<{

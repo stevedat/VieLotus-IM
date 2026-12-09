@@ -16,14 +16,14 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-VERSION="${1:-2.0.11}"
+VERSION="${1:-2.0.13}"
 ARCH="${2:-amd64}"
 
 DIST_LINUX="${ROOT_DIR}/dist/linux"
 DEB_BASE="${ROOT_DIR}/dist/deb"
 PACKAGING_LINUX="${ROOT_DIR}/CrossPlatform/packaging/linux"
 
-echo "🌸 === Đóng gói Sen Việt (VieLotusIM) All-in-One v${VERSION} (.deb) cho kiến trúc ${ARCH} ==="
+echo "🌸 === VieLotus (VieLotusIM) All-in-One v${VERSION} (.deb) cho kiến trúc ${ARCH} ==="
 
 if [ ! -f "${DIST_LINUX}/vielotus.so" ] || [ ! -f "${DIST_LINUX}/libVieLotusCAPI.so" ] || [ ! -f "${DIST_LINUX}/ibus-engine-vielotus" ]; then
     echo "⚠️  Chưa tìm thấy đầy đủ binary tại ${DIST_LINUX}."
@@ -120,6 +120,56 @@ PYEOF
         echo "❌ Không tìm thấy dpkg-deb hoặc python3 để đóng gói .deb."
         exit 1
     fi
+}
+
+verify_zero_preedit_elf() {
+    python3 - "$@" <<'PYEOF'
+import re, shutil, struct, subprocess, sys
+
+forbidden = re.compile(r"(preedit|InputPanel)", re.IGNORECASE)
+
+def read_elf64_undef_symbols(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+        return None
+    e_shoff = struct.unpack_from("<Q", data, 40)[0]
+    e_shentsize, e_shnum = struct.unpack_from("<HH", data, 58)
+    if e_shoff == 0 or e_shnum == 0:
+        return []
+    sections = [
+        struct.unpack_from("<IIQQQQIIQQ", data, e_shoff + i * e_shentsize)
+        for i in range(e_shnum)
+    ]
+    undef = []
+    for sh_name, sh_type, sh_flags, sh_addr, sh_offset, sh_size, sh_link, sh_info, sh_align, sh_entsize in sections:
+        if sh_type == 11 and sh_link < len(sections) and sh_entsize >= 24:  # SHT_DYNSYM
+            str_off = sections[sh_link][4]
+            str_sz = sections[sh_link][5]
+            dynstr = data[str_off:str_off + str_sz]
+            count = sh_size // sh_entsize
+            for i in range(count):
+                st_name, st_info, st_other, st_shndx, st_value, st_size = struct.unpack_from(
+                    "<IBBHQQ", data, sh_offset + i * sh_entsize
+                )
+                if st_shndx == 0 and st_name > 0 and st_name < len(dynstr):
+                    end = dynstr.find(b"\x00", st_name)
+                    sym = dynstr[st_name:end if end != -1 else len(dynstr)].decode("utf-8", "replace")
+                    if sym:
+                        undef.append(sym)
+    return undef
+
+for path in sys.argv[1:]:
+    syms = read_elf64_undef_symbols(path)
+    if syms is None and shutil.which("nm"):
+        out = subprocess.check_output(["nm", "-D", "-u", path], text=True, errors="replace")
+        syms = out.splitlines()
+    bad = [s for s in (syms or []) if forbidden.search(s)]
+    if bad:
+        raise SystemExit(
+            f"❌ Phát hiện symbol preedit/InputPanel bị cấm trong {path}:\n  " + "\n  ".join(bad[:10])
+        )
+PYEOF
 }
 
 verify_elf_arch() {
@@ -229,6 +279,7 @@ package_single_arch() {
     cp "${arch_bin_dir}/libVieLotusCAPI.so" "${pkg_dir}/usr/lib/"
     ln -sf libVieLotusCAPI.so "${pkg_dir}/usr/lib/libVieLotusCAPI.so.0"
     cp "${ROOT_DIR}/Sources/VieLotusCAPI/include/vielotus.h" "${pkg_dir}/usr/include/vielotus.h"
+    cp "${ROOT_DIR}/CrossPlatform/capi-native/include/vielotus_native.h" "${pkg_dir}/usr/include/vielotus_native.h"
 
     if [ -d "${arch_bin_dir}/swift-runtime" ]; then
         cp -a "${arch_bin_dir}/swift-runtime/"*.so* "${pkg_dir}/usr/lib/vielotus/" 2>/dev/null || true
@@ -246,7 +297,9 @@ package_single_arch() {
         mkdir -p "${pkg_dir}/usr/lib/aarch64-linux-gnu/fcitx5"
         ln -sf ../../fcitx5/vielotus.so "${pkg_dir}/usr/lib/aarch64-linux-gnu/fcitx5/vielotus.so"
     fi
-    cp "${ROOT_DIR}/CrossPlatform/fcitx5-vielotus/vielotus.conf.in" "${pkg_dir}/usr/share/fcitx5/addon/vielotus.conf"
+    sed -e "s|@PROJECT_VERSION@|${VERSION}|g" \
+        "${ROOT_DIR}/CrossPlatform/fcitx5-vielotus/vielotus.conf.in" \
+        > "${pkg_dir}/usr/share/fcitx5/addon/vielotus.conf"
     cp "${ROOT_DIR}/CrossPlatform/fcitx5-vielotus/vielotus-telex.conf" "${pkg_dir}/usr/share/fcitx5/inputmethod/vielotus-telex.conf"
     cp "${ROOT_DIR}/CrossPlatform/fcitx5-vielotus/vielotus-vni.conf" "${pkg_dir}/usr/share/fcitx5/inputmethod/vielotus-vni.conf"
     cp "${ROOT_DIR}/CrossPlatform/fcitx5-vielotus/README.md" "${pkg_dir}/usr/share/doc/${pkg_name}/"
@@ -287,6 +340,10 @@ package_single_arch() {
     elif [ -f "${ROOT_DIR}/Sources/VieLotusCore/Resources/typing-modes.yml" ]; then
         yml_src="${ROOT_DIR}/Sources/VieLotusCore/Resources/typing-modes.yml"
     fi
+    verify_zero_preedit_elf \
+        "${pkg_dir}/usr/lib/fcitx5/vielotus.so" \
+        "${pkg_dir}/usr/lib/ibus/ibus-engine-vielotus"
+
     if [ -n "${yml_src}" ]; then
         mkdir -p "${pkg_dir}/usr/share/vielotus/VietLotusIM_VieLotusCore.resources"
         mkdir -p "${pkg_dir}/usr/share/ibus-vielotus" "${pkg_dir}/usr/share/fcitx5/vielotus"
@@ -294,6 +351,25 @@ package_single_arch() {
         cp "${yml_src}" "${pkg_dir}/usr/share/vielotus/VietLotusIM_VieLotusCore.resources/"
         cp "${yml_src}" "${pkg_dir}/usr/share/ibus-vielotus/typing-modes.yml"
         cp "${yml_src}" "${pkg_dir}/usr/share/fcitx5/vielotus/typing-modes.yml"
+    fi
+    if [ -f "${ROOT_DIR}/CrossPlatform/packaging/linux/70-vielotus-uinput.rules" ]; then
+        mkdir -p "${pkg_dir}/usr/share/doc/${pkg_name}/examples"
+        cp "${ROOT_DIR}/CrossPlatform/packaging/linux/70-vielotus-uinput.rules" \
+            "${pkg_dir}/usr/share/doc/${pkg_name}/examples/70-vielotus-uinput.rules"
+        chmod 0644 "${pkg_dir}/usr/share/doc/${pkg_name}/examples/70-vielotus-uinput.rules"
+    fi
+    if [ -f "${ROOT_DIR}/CrossPlatform/packaging/linux/vielotus-uinput.conf" ]; then
+        mkdir -p "${pkg_dir}/usr/share/doc/${pkg_name}/examples"
+        cp "${ROOT_DIR}/CrossPlatform/packaging/linux/vielotus-uinput.conf" \
+            "${pkg_dir}/usr/share/doc/${pkg_name}/examples/vielotus-uinput.conf"
+        chmod 0644 "${pkg_dir}/usr/share/doc/${pkg_name}/examples/vielotus-uinput.conf"
+    fi
+    if [ -f "${ROOT_DIR}/CrossPlatform/packaging/debian/libvielotus0.README.Debian" ]; then
+        mkdir -p "${pkg_dir}/usr/share/doc/${pkg_name}"
+        sed "s|/usr/share/doc/libvielotus0/|/usr/share/doc/${pkg_name}/|g" \
+            "${ROOT_DIR}/CrossPlatform/packaging/debian/libvielotus0.README.Debian" \
+            > "${pkg_dir}/usr/share/doc/${pkg_name}/README.Debian"
+        chmod 0644 "${pkg_dir}/usr/share/doc/${pkg_name}/README.Debian"
     fi
 
     # 6. Desktop Application Launcher, GUI/CLI Settings Utility & AppStream Metadata
@@ -309,21 +385,24 @@ Section: utils
 Priority: optional
 Architecture: ${target_arch}
 Installed-Size: ${installed_size}
-Maintainer: Trần Phát Đạt (Steve Dat) <https://github.com/stevedat/VieLotus-IM>
+Maintainer: Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 Homepage: https://github.com/stevedat/VieLotus-IM
 Depends: libc6, libstdc++6, libgcc-s1, libglib2.0-0t64 | libglib2.0-0, libibus-1.0-5, libfcitx5core7, libfcitx5config6, libfcitx5utils2, python3, python3-gi, gir1.2-gtk-3.0, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
-Recommends: ibus | fcitx5, im-config, zenity, fonts-noto-mono, fonts-noto-core, fonts-liberation
+Recommends: ibus | fcitx5, ibus-gtk4 | ibus-gtk3, fcitx5-frontend-gtk4 | fcitx5-frontend-gtk3, fcitx5-frontend-qt6 | fcitx5-frontend-qt5, im-config, zenity, fonts-noto-mono, fonts-noto-core, fonts-liberation
 Suggests: fcitx5, fcitx5-config-qt, fcitx5-frontend-all, ibus, zenity
-Provides: fcitx5-vielotus, ibus-vielotus
+Provides: libvielotus0 (= ${VERSION}), fcitx5-vielotus (= ${VERSION}), ibus-vielotus (= ${VERSION})
+Conflicts: libvielotus0, fcitx5-vielotus, ibus-vielotus, vielotus-lab
+Replaces: libvielotus0, fcitx5-vielotus, ibus-vielotus, vielotus-lab
 Enhances: fcitx5, ibus, language-selector-common
-Description: VieLotusIM (Sen Viet) - Next-Gen Vietnamese Input Method (IBus & Fcitx5)
+Description: VieLotus (VieLotusIM) - Next-Gen Vietnamese Input Method (IBus & Fcitx5)
  All-in-one installer containing the native C++20 Vietnamese engine core
- (libVieLotusCAPI.so) alongside both native IBus and Fcitx5 input method
- plugins for Ubuntu, Debian, Mint, and Pop!_OS.
+ (libVieLotusCAPI.so) alongside both zero-underline IBus and Fcitx5 input
+ method plugins (plus optional auto-accent support for 7 Latin languages) for
+ Ubuntu, Debian, Mint, and Pop!_OS.
 EOF
 
     if command -v md5sum >/dev/null 2>&1; then
-        (cd "${pkg_dir}" && find usr etc -type f -exec md5sum {} + > DEBIAN/md5sums)
+        (cd "${pkg_dir}" && { [ -d etc ] && find usr etc -type f || find usr -type f; } | xargs -r md5sum > DEBIAN/md5sums)
     fi
 
     write_maintainer_scripts "${pkg_dir}"
@@ -340,10 +419,29 @@ EOF
     local lib_dir="${DEB_BASE}/libvielotus0_${VERSION}_${target_arch}"
     rm -rf "${lib_dir}"
     mkdir -p "${lib_dir}/DEBIAN" "${lib_dir}/usr/lib/${multiarch_dir}" "${lib_dir}/usr/include"
+    if [ -f "${ROOT_DIR}/CrossPlatform/packaging/linux/70-vielotus-uinput.rules" ]; then
+        mkdir -p "${lib_dir}/usr/share/doc/libvielotus0/examples"
+        cp "${ROOT_DIR}/CrossPlatform/packaging/linux/70-vielotus-uinput.rules" \
+            "${lib_dir}/usr/share/doc/libvielotus0/examples/70-vielotus-uinput.rules"
+        chmod 0644 "${lib_dir}/usr/share/doc/libvielotus0/examples/70-vielotus-uinput.rules"
+    fi
+    if [ -f "${ROOT_DIR}/CrossPlatform/packaging/linux/vielotus-uinput.conf" ]; then
+        mkdir -p "${lib_dir}/usr/share/doc/libvielotus0/examples"
+        cp "${ROOT_DIR}/CrossPlatform/packaging/linux/vielotus-uinput.conf" \
+            "${lib_dir}/usr/share/doc/libvielotus0/examples/vielotus-uinput.conf"
+        chmod 0644 "${lib_dir}/usr/share/doc/libvielotus0/examples/vielotus-uinput.conf"
+    fi
+    if [ -f "${ROOT_DIR}/CrossPlatform/packaging/debian/libvielotus0.README.Debian" ]; then
+        mkdir -p "${lib_dir}/usr/share/doc/libvielotus0"
+        cp "${ROOT_DIR}/CrossPlatform/packaging/debian/libvielotus0.README.Debian" \
+            "${lib_dir}/usr/share/doc/libvielotus0/README.Debian"
+        chmod 0644 "${lib_dir}/usr/share/doc/libvielotus0/README.Debian"
+    fi
     cp "${arch_bin_dir}/libVieLotusCAPI.so" "${lib_dir}/usr/lib/${multiarch_dir}/libVieLotusCAPI.so.0"
     ln -sf "libVieLotusCAPI.so.0" "${lib_dir}/usr/lib/${multiarch_dir}/libVieLotusCAPI.so"
     ln -sf "${multiarch_dir}/libVieLotusCAPI.so.0" "${lib_dir}/usr/lib/libVieLotusCAPI.so"
     cp "${pkg_dir}/usr/include/vielotus.h" "${lib_dir}/usr/include/vielotus.h"
+    cp "${pkg_dir}/usr/include/vielotus_native.h" "${lib_dir}/usr/include/vielotus_native.h"
     local lib_size
     lib_size=$(du -sk "${lib_dir}" | awk '{print $1}')
     cat <<EOF > "${lib_dir}/DEBIAN/control"
@@ -355,14 +453,16 @@ Priority: optional
 Architecture: ${target_arch}
 Multi-Arch: same
 Installed-Size: ${lib_size}
-Maintainer: Trần Phát Đạt (Steve Dat) <https://github.com/stevedat/VieLotus-IM>
+Maintainer: Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 Homepage: https://github.com/stevedat/VieLotus-IM
 Depends: libc6, libstdc++6, libgcc-s1
-Description: VieLotusIM (Sen Viet) Vietnamese Input Method shared C-ABI core
- Shared C-ABI engine library (libVieLotusCAPI.so) implementing the VieLotusIM
- (Sen Viet) Vietnamese syllable state machine, SEN Flex free-tone Telex/VNI
- composition, and Smart Bilingual (English-Vietnamese) collision resolution.
+Description: VieLotus (VieLotusIM) shared C-ABI input engine core
+ Shared C-ABI engine library (libVieLotusCAPI.so) implementing the VieLotus
+ (VieLotusIM) Vietnamese syllable state machine, SEN Flex free-tone Telex/VNI
+ composition, Smart Bilingual (English-Vietnamese) collision resolution, and
+ optional auto-accent support for 7 Latin languages.
 EOF
+    write_maintainer_scripts "${lib_dir}"
     build_deb "${lib_dir}" "${DIST_LINUX}/libvielotus0_${VERSION}_${target_arch}.deb"
 
     # 2) ibus-vielotus
@@ -370,7 +470,11 @@ EOF
     rm -rf "${ibus_dir}"
     mkdir -p "${ibus_dir}/DEBIAN" "${ibus_dir}/usr/lib/ibus" "${ibus_dir}/usr/share/ibus/component" "${ibus_dir}/usr/share/ibus-vielotus"
     cp "${arch_bin_dir}/ibus-engine-vielotus" "${ibus_dir}/usr/lib/ibus/"
-    cp "${DIST_LINUX}/vielotus.xml" "${ibus_dir}/usr/share/ibus/component/"
+    if [ -f "${pkg_dir}/usr/share/ibus/component/vielotus.xml" ]; then
+        cp "${pkg_dir}/usr/share/ibus/component/vielotus.xml" "${ibus_dir}/usr/share/ibus/component/vielotus.xml"
+    else
+        cp "${DIST_LINUX}/vielotus.xml" "${ibus_dir}/usr/share/ibus/component/"
+    fi
     if [ -n "${yml_src}" ]; then
         cp "${yml_src}" "${ibus_dir}/usr/share/ibus-vielotus/typing-modes.yml"
     fi
@@ -392,16 +496,18 @@ Section: utils
 Priority: optional
 Architecture: ${target_arch}
 Installed-Size: ${ibus_size}
-Maintainer: Trần Phát Đạt (Steve Dat) <https://github.com/stevedat/VieLotus-IM>
+Maintainer: Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 Homepage: https://github.com/stevedat/VieLotus-IM
 Depends: libvielotus0 (= ${VERSION}), libc6, libglib2.0-0t64 | libglib2.0-0, libibus-1.0-5, ibus (>= 1.5), python3, python3-gi, gir1.2-gtk-3.0
-Recommends: im-config, zenity, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
+Recommends: im-config, ibus-gtk4 | ibus-gtk3, zenity, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
 Enhances: ibus, language-selector-common
-Description: VieLotusIM (Sen Viet) Vietnamese Input Method plugin for IBus
- Native IBus input method engine (ibus-engine-vielotus) for VieLotusIM
- (Sen Viet), supporting Telex and VNI with free-tone SEN Flex composition
- and Smart Bilingual English-Vietnamese restoration on GNOME and IBus desktops.
+Description: VieLotus (VieLotusIM) input method plugin for IBus
+ Native zero-underline IBus input method engine (ibus-engine-vielotus) for
+ VieLotus (VieLotusIM), supporting Telex and VNI with free-tone SEN Flex
+ composition, Smart Bilingual English-Vietnamese restoration, and optional
+ Latin auto-accent languages on GNOME and IBus desktops.
 EOF
+    write_maintainer_scripts "${ibus_dir}"
     build_deb "${ibus_dir}" "${DIST_LINUX}/ibus-vielotus_${VERSION}_${target_arch}.deb"
 
     # 3) fcitx5-vielotus
@@ -410,7 +516,9 @@ EOF
     mkdir -p "${fcitx_dir}/DEBIAN" "${fcitx_dir}/usr/lib/fcitx5" "${fcitx_dir}/usr/lib/${multiarch_dir}/fcitx5" "${fcitx_dir}/usr/share/fcitx5/addon" "${fcitx_dir}/usr/share/fcitx5/inputmethod" "${fcitx_dir}/usr/share/fcitx5/vielotus"
     cp "${arch_bin_dir}/vielotus.so" "${fcitx_dir}/usr/lib/fcitx5/"
     ln -sf ../../fcitx5/vielotus.so "${fcitx_dir}/usr/lib/${multiarch_dir}/fcitx5/vielotus.so"
-    cp "${ROOT_DIR}/CrossPlatform/fcitx5-vielotus/vielotus.conf.in" "${fcitx_dir}/usr/share/fcitx5/addon/vielotus.conf"
+    sed -e "s|@PROJECT_VERSION@|${VERSION}|g" \
+        "${ROOT_DIR}/CrossPlatform/fcitx5-vielotus/vielotus.conf.in" \
+        > "${fcitx_dir}/usr/share/fcitx5/addon/vielotus.conf"
     cp "${ROOT_DIR}/CrossPlatform/fcitx5-vielotus/vielotus-telex.conf" "${fcitx_dir}/usr/share/fcitx5/inputmethod/vielotus-telex.conf"
     cp "${ROOT_DIR}/CrossPlatform/fcitx5-vielotus/vielotus-vni.conf" "${fcitx_dir}/usr/share/fcitx5/inputmethod/vielotus-vni.conf"
     if [ -n "${yml_src}" ]; then
@@ -433,16 +541,18 @@ Section: utils
 Priority: optional
 Architecture: ${target_arch}
 Installed-Size: ${fcitx_size}
-Maintainer: Trần Phát Đạt (Steve Dat) <https://github.com/stevedat/VieLotus-IM>
+Maintainer: Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 Homepage: https://github.com/stevedat/VieLotus-IM
 Depends: libvielotus0 (= ${VERSION}), libc6, libstdc++6, libgcc-s1, libfcitx5core7, libfcitx5config6, libfcitx5utils2, fcitx5
-Recommends: fcitx5-config-qt, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
+Recommends: fcitx5-config-qt, fcitx5-frontend-gtk4 | fcitx5-frontend-gtk3, fcitx5-frontend-qt6 | fcitx5-frontend-qt5, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
 Enhances: fcitx5, language-selector-common
-Description: VieLotusIM (Sen Viet) Vietnamese Input Method plugin for Fcitx5
- Native Fcitx5 input method addon (vielotus.so) for VieLotusIM (Sen Viet),
- supporting Telex and VNI with free-tone SEN Flex composition and Smart
- Bilingual English-Vietnamese restoration on KDE Plasma and Fcitx5 desktops.
+Description: VieLotus (VieLotusIM) input method plugin for Fcitx5
+ Native zero-underline Fcitx5 input method addon (vielotus.so) for VieLotus
+ (VieLotusIM), supporting Telex and VNI with free-tone SEN Flex composition,
+ Smart Bilingual English-Vietnamese restoration, and optional Latin
+ auto-accent languages on KDE Plasma and Fcitx5 desktops.
 EOF
+    write_maintainer_scripts "${fcitx_dir}"
     build_deb "${fcitx_dir}" "${DIST_LINUX}/fcitx5-vielotus_${VERSION}_${target_arch}.deb"
 }
 

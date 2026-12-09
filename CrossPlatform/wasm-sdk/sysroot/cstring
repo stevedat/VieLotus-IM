@@ -1,6 +1,6 @@
 /*
  * VieLotusIM (Sen Việt) — Freestanding wasm32 sysroot shim
- * License: MIT
+ * SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
  */
 #pragma once
 
@@ -13,6 +13,10 @@ void *memmove(void *dst, const void *src, size_t n);
 void *memset(void *dst, int c, size_t n);
 int memcmp(const void *a, const void *b, size_t n);
 size_t strlen(const char *s);
+size_t strnlen(const char *s, size_t maxLen);
+int strcmp(const char *a, const char *b);
+int strncmp(const char *a, const char *b, size_t n);
+char *strncpy(char *dst, const char *src, size_t n);
 }
 
 namespace std {
@@ -22,4 +26,8 @@ using ::memmove;
 using ::memset;
 using ::memcmp;
 using ::strlen;
+using ::strnlen;
+using ::strcmp;
+using ::strncmp;
+using ::strncpy;
 }

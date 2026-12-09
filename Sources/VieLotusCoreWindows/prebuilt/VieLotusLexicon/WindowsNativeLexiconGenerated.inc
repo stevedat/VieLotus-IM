@@ -242,11 +242,12 @@ constexpr uint64_t kEnglishContextAnchors[89] = {
 };
 
 // Preceding Vietnamese/English heads before loanword 'sex' (vs Vietnamese future particle 'sẽ')
-// Source: lexicon/07_sex_loanword_preceding_heads.txt (23 entries)
-constexpr uint64_t kSexLoanwordPrecedingHeads[23] = {
+// Source: lexicon/07_sex_loanword_preceding_heads.txt (29 entries)
+constexpr uint64_t kSexLoanwordPrecedingHeads[29] = {
     0x04cc0fca18a01d8fULL, 0x097b5e18bf93ef5bULL, 0x09a13e18bfb48838ULL, 0x13732296e2a2884aULL, 0x137b2d911d7251dbULL, 0x1923443d4dbc1fd7ULL,
-    0x2e47c5cc74230edbULL, 0x335808192fef8292ULL, 0x3b0318082dc133f4ULL, 0x3f74142d6181ea7eULL, 0x4250e178a55e5478ULL, 0x44112fcef1621e49ULL,
-    0x58915199d84d2874ULL, 0x5ea0e11948721ef1ULL, 0x9c68c3ffbacc25dcULL, 0xb9681c544ae50e88ULL, 0xc36a8b51a75fc34cULL, 0xc61cef0dc8a065cbULL,
+    0x1f5359a2ce9388cfULL, 0x1f8649a2cebec738ULL, 0x26e170670e320af8ULL, 0x2e47c5cc74230edbULL, 0x335808192fef8292ULL, 0x3b0318082dc133f4ULL,
+    0x3f74142d6181ea7eULL, 0x4250e178a55e5478ULL, 0x44112fcef1621e49ULL, 0x4511f6d90d09a66eULL, 0x58915199d84d2874ULL, 0x5e7da6f62c24052fULL,
+    0x5ea0e11948721ef1ULL, 0x9c68c3ffbacc25dcULL, 0xb388104d01351b54ULL, 0xb9681c544ae50e88ULL, 0xc36a8b51a75fc34cULL, 0xc61cef0dc8a065cbULL,
     0xcd63ec99754aab0dULL, 0xe391ac8f9339a328ULL, 0xe41deb4b60037d24ULL, 0xe61547b458a1ac89ULL, 0xf9a16f18fb4700d6ULL
 };
 
@@ -418,4 +419,17 @@ constexpr uint64_t kExtendedEnglishEscapeWords[821] = {
     0xfa777331784569bfULL, 0xfaf84e83d4a90b08ULL, 0xfb173f83d4c3a21aULL, 0xfb777adee7cb1aadULL, 0xfcf0f333f5033dd1ULL, 0xfd53560e408a289aULL,
     0xfd8b23cc3ea96185ULL, 0xfdc7fbff55bb978eULL, 0xfdee1ee001d1bba5ULL, 0xfdfacff3f8688e07ULL, 0xfe35349ba325bf0fULL, 0xfeeecc55440ac240ULL,
     0xff71d29be2aabefcULL, 0xff71d39be2aac0afULL, 0xff7b1795b3e15779ULL, 0xffb5be9be2e469ccULL, 0xfff464ce0cf307d5ULL
+};
+
+// Global 8-language Auto-Accent & Auto-Fix pairs (sorted by (langCode, rawHash, rawUtf8))
+// Optional lexicon/12_global_latin_autocorrect.txt omitted (Vietnamese + Smart Bilingual build)
+struct GlobalLatinPairEntry {
+    uint8_t langCode;
+    uint64_t rawHash;
+    const char* rawUtf8;
+    const char* replacementUtf8;
+};
+constexpr size_t kGlobalLatinAutocorrectCount = 0u;
+constexpr GlobalLatinPairEntry kGlobalLatinAutocorrectPairs[1] = {
+    {0u, 0x0000000000000000ULL, "", ""}
 };

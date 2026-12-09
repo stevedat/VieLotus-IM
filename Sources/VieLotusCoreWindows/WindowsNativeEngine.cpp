@@ -1,7 +1,7 @@
 // =============================================================================
 // VieLotusIM (Sen Việt) — Cross-Platform Native C++20 Input Method Engine
 // Copyright (c) 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
 //
 // Canonical C++20 maintenance source for Linux (libvielotus0 / IBus / Fcitx5)
 // and Windows (Text Services Framework). Lexicon hash tables are generated
@@ -545,23 +545,661 @@ std::string utf8ToLowerVn(const std::string &s) {
     return out;
 }
 
-std::string utf8ToUpperVn(const std::string &s) {
+uint32_t toLowerCodepointGlobal(uint32_t cp) {
+    const uint32_t vn = toLowerCodepointVn(cp);
+    if (vn != cp) return vn;
+    if ((cp >= 0x00C0 && cp <= 0x00D6) || (cp >= 0x00D8 && cp <= 0x00DE)) {
+        return cp + 0x20u;
+    }
+    if (cp == 0x0152) return 0x0153; // Œ -> œ
+    if (cp == 0x0178) return 0x00FF; // Ÿ -> ÿ
+    if (cp >= 0x0100 && cp <= 0x017E && cp != 0x0130 && cp != 0x0138 && cp != 0x0149 && cp != 0x0178) {
+        if ((cp <= 0x0136 && (cp & 1u) == 0u) ||
+            (cp >= 0x0139 && cp <= 0x0147 && (cp & 1u) == 1u) ||
+            (cp >= 0x014A && cp <= 0x0176 && (cp & 1u) == 0u) ||
+            (cp >= 0x0179 && cp <= 0x017D && (cp & 1u) == 1u)) {
+            return cp + 1u;
+        }
+    }
+    return cp;
+}
+
+uint32_t toUpperCodepointGlobal(uint32_t cp) {
+    const uint32_t vn = toUpperCodepointVn(cp);
+    if (vn != cp) return vn;
+    if ((cp >= 0x00E0 && cp <= 0x00F6) || (cp >= 0x00F8 && cp <= 0x00FE)) {
+        return cp - 0x20u;
+    }
+    if (cp == 0x0153) return 0x0152; // œ -> Œ
+    if (cp == 0x00FF) return 0x0178; // ÿ -> Ÿ
+    if (cp >= 0x0101 && cp <= 0x017E && cp != 0x0131 && cp != 0x0138 && cp != 0x0149) {
+        if ((cp <= 0x0137 && (cp & 1u) == 1u) ||
+            (cp >= 0x013A && cp <= 0x0148 && (cp & 1u) == 0u) ||
+            (cp >= 0x014B && cp <= 0x0177 && (cp & 1u) == 1u) ||
+            (cp >= 0x017A && cp <= 0x017E && (cp & 1u) == 0u)) {
+            return cp - 1u;
+        }
+    }
+    return cp;
+}
+
+bool isUpperCodepointGlobal(uint32_t cp) {
+    if (isUpperCodepointVn(cp)) return true;
+    return toLowerCodepointGlobal(cp) != cp;
+}
+
+bool isLowerCodepointGlobal(uint32_t cp) {
+    if (cp >= 'a' && cp <= 'z') return true;
+    if (cp == 0x00DF) return true; // ß
+    return toUpperCodepointGlobal(cp) != cp;
+}
+
+bool isLetterCodepointGlobal(uint32_t cp) {
+    return isLetterCodepointVn(cp) || isUpperCodepointGlobal(cp) || isLowerCodepointGlobal(cp);
+}
+
+std::string utf8ToLowerGlobal(const std::string &s) {
     std::string out;
     out.reserve(s.size());
     for (uint32_t cp : decodeUtf8Codepoints(s)) {
-        appendCodepointUtf8(out, toUpperCodepointVn(cp));
+        appendCodepointUtf8(out, toLowerCodepointGlobal(cp));
     }
     return out;
 }
 
-std::string utf8UpperFirstVn(const std::string &s) {
+std::string utf8ToUpperGlobal(const std::string &s) {
+    std::string out;
+    out.reserve(s.size());
+    for (uint32_t cp : decodeUtf8Codepoints(s)) {
+        appendCodepointUtf8(out, toUpperCodepointGlobal(cp));
+    }
+    return out;
+}
+
+std::string utf8UpperFirstGlobal(const std::string &s) {
     auto cps = decodeUtf8Codepoints(s);
     if (cps.empty()) return s;
-    cps[0] = toUpperCodepointVn(cps[0]);
+    cps[0] = toUpperCodepointGlobal(cps[0]);
     std::string out;
     out.reserve(s.size());
     for (uint32_t cp : cps) {
         appendCodepointUtf8(out, cp);
+    }
+    return out;
+}
+
+bool lookupGlobalLatinPair(int langId, const std::string &rawLowerUtf8, const uint64_t rawHash, std::string &outUtf8) {
+    constexpr size_t count = kGlobalLatinAutocorrectCount;
+    if constexpr (count == 0) {
+        (void)langId;
+        (void)rawLowerUtf8;
+        (void)rawHash;
+        (void)outUtf8;
+        return false;
+    } else {
+        if (langId < 1 || langId > 7 || rawLowerUtf8.empty()) return false;
+        const uint8_t targetLang = static_cast<uint8_t>(langId);
+        size_t lo = 0;
+        size_t hi = count;
+        while (lo < hi) {
+            const size_t mid = lo + (hi - lo) / 2;
+            const auto &e = kGlobalLatinAutocorrectPairs[mid];
+            if (e.langCode < targetLang || (e.langCode == targetLang && e.rawHash < rawHash)) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        while (lo < count && kGlobalLatinAutocorrectPairs[lo].langCode == targetLang && kGlobalLatinAutocorrectPairs[lo].rawHash == rawHash) {
+            if (std::strcmp(kGlobalLatinAutocorrectPairs[lo].rawUtf8, rawLowerUtf8.c_str()) == 0) {
+                outUtf8 = kGlobalLatinAutocorrectPairs[lo].replacementUtf8;
+                return true;
+            }
+            ++lo;
+        }
+        return false;
+    }
+}
+
+bool isCombiningMark(uint32_t cp) {
+    switch (cp) {
+    case 0x0300: case 0x0301: case 0x0302: case 0x0303:
+    case 0x0306: case 0x0308: case 0x0309: case 0x030A:
+    case 0x030C: case 0x031B: case 0x0323: case 0x0327:
+    case 0x0335: case 0x0336:
+        return true;
+    default:
+        return false;
+    }
+}
+
+uint32_t composeBaseAndSingleMark(uint32_t base, uint32_t mark) {
+    const bool isUpper = (base >= 'A' && base <= 'Z') ||
+                         (base >= 0x00C0 && base <= 0x00DE) ||
+                         base == 0x0102 || base == 0x0110 || base == 0x01A0 || base == 0x01AF;
+    const uint32_t lo = isUpper ? toLowerCodepointGlobal(base) : base;
+    uint32_t resLower = 0;
+
+    if (mark == 0x0335 || mark == 0x0336) {
+        if (lo == 'd') resLower = 0x0111; // đ
+    } else if (mark == 0x0327) {
+        if (lo == 'c') resLower = 0x00E7; // ç
+    } else if (mark == 0x030A) {
+        if (lo == 'a') resLower = 0x00E5; // å
+    } else if (mark == 0x0308) {
+        switch (lo) {
+        case 'a': resLower = 0x00E4; break; // ä
+        case 'e': resLower = 0x00EB; break; // ë
+        case 'i': resLower = 0x00EF; break; // ï
+        case 'o': resLower = 0x00F6; break; // ö
+        case 'u': resLower = 0x00FC; break; // ü
+        case 'y': resLower = 0x00FF; break; // ÿ
+        default: break;
+        }
+    } else if (mark == 0x0306) {
+        if (lo == 'a') resLower = 0x0103; // ă
+    } else if (mark == 0x031B) {
+        if (lo == 'o') resLower = 0x01A1; // ơ
+        else if (lo == 'u') resLower = 0x01B0; // ư
+    } else if (mark == 0x030C) {
+        switch (lo) {
+        case 'c': resLower = 0x010D; break;
+        case 's': resLower = 0x0161; break;
+        case 'z': resLower = 0x017E; break;
+        default: break;
+        }
+    } else if (mark == 0x0302) {
+        switch (lo) {
+        case 'a': resLower = 0x00E2; break; // â
+        case 'e': resLower = 0x00EA; break; // ê
+        case 'i': resLower = 0x00EE; break; // î
+        case 'o': resLower = 0x00F4; break; // ô
+        case 'u': resLower = 0x00FB; break; // û
+        default: break;
+        }
+    } else {
+        int toneIdx = -1;
+        switch (mark) {
+        case 0x0300: toneIdx = 2; break; // grave (huyền)
+        case 0x0309: toneIdx = 3; break; // hook above (hỏi)
+        case 0x0303: toneIdx = 4; break; // tilde (ngã)
+        case 0x0301: toneIdx = 1; break; // acute (sắc)
+        case 0x0323: toneIdx = 5; break; // dot below (nặng)
+        default: break;
+        }
+        if (toneIdx > 0) {
+            for (int r = 0; r < 12; ++r) {
+                if (static_cast<uint32_t>(kLowerVowelTable[r][0]) == lo) {
+                    resLower = static_cast<uint32_t>(kLowerVowelTable[r][toneIdx]);
+                    break;
+                }
+            }
+            if (resLower == 0 && mark == 0x0303 && lo == 'n') {
+                resLower = 0x00F1; // ñ
+            }
+        }
+    }
+    if (resLower == 0) return 0;
+    return isUpper ? toUpperCodepointGlobal(resLower) : resLower;
+}
+
+std::string normalizeNfcUtf8(const std::string &input) {
+    if (input.empty()) return input;
+    const std::vector<uint32_t> cps = decodeUtf8Codepoints(input);
+    std::string out;
+    out.reserve(input.size());
+    size_t i = 0;
+    while (i < cps.size()) {
+        uint32_t cur = cps[i];
+        size_t j = i + 1;
+        // Gather contiguous combining marks and fold any canonically equivalent sequence.
+        uint32_t marks[4]{};
+        int markCount = 0;
+        while (j < cps.size() && isCombiningMark(cps[j]) && markCount < 4) {
+            marks[markCount++] = cps[j++];
+        }
+        if (markCount > 0) {
+            bool used[4]{};
+            // Pass 1: apply structural/shape diacritics (breve, circumflex, horn, stroke, cedilla, umlaut, ring) before tone marks
+            bool changed = true;
+            while (changed) {
+                changed = false;
+                for (int pass = 0; pass < 2 && !changed; ++pass) {
+                    for (int k = 0; k < markCount; ++k) {
+                        if (used[k]) continue;
+                        const uint32_t m = marks[k];
+                        const bool isTone = (m == 0x0300 || m == 0x0301 || m == 0x0303 || m == 0x0309 || m == 0x0323);
+                        if ((pass == 0 && isTone) || (pass == 1 && !isTone)) continue;
+                        const uint32_t composed = composeBaseAndSingleMark(cur, m);
+                        if (composed != 0) {
+                            cur = composed;
+                            used[k] = true;
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            appendCodepointUtf8(out, cur);
+            for (int k = 0; k < markCount; ++k) {
+                if (!used[k]) appendCodepointUtf8(out, marks[k]);
+            }
+            i = j;
+        } else {
+            appendCodepointUtf8(out, cur);
+            ++i;
+        }
+    }
+    return out;
+}
+
+uint32_t lookupTcvn3Scalar(uint32_t scalar, bool &outDedicatedUpper, bool &outDedicatedUnaccentedLower) {
+    outDedicatedUpper = false;
+    outDedicatedUnaccentedLower = false;
+    switch (scalar) {
+    case 0xA1: outDedicatedUpper = true; return 0x0102; // Ă
+    case 0xA2: outDedicatedUpper = true; return 0x00C2; // Â
+    case 0xA3: outDedicatedUpper = true; return 0x00CA; // Ê
+    case 0xA4: outDedicatedUpper = true; return 0x00D4; // Ô
+    case 0xA5: outDedicatedUpper = true; return 0x01A0; // Ơ
+    case 0xA6: outDedicatedUpper = true; return 0x01AF; // Ư
+    case 0xA7: outDedicatedUpper = true; return 0x0110; // Đ
+    case 0xA8: outDedicatedUnaccentedLower = true; return 0x0103; // ă
+    case 0xA9: outDedicatedUnaccentedLower = true; return 0x00E2; // â
+    case 0xAA: outDedicatedUnaccentedLower = true; return 0x00EA; // ê
+    case 0xAB: outDedicatedUnaccentedLower = true; return 0x00F4; // ô
+    case 0xAC: outDedicatedUnaccentedLower = true; return 0x01A1; // ơ
+    case 0xAD: outDedicatedUnaccentedLower = true; return 0x01B0; // ư
+    case 0xAE: outDedicatedUnaccentedLower = true; return 0x0111; // đ
+    case 0xB5: return 0x00E0; case 0xB6: return 0x1EA3; case 0xB7: return 0x00E3; case 0xB8: return 0x00E1; case 0xB9: return 0x1EA1;
+    case 0xBB: return 0x1EB1; case 0xBC: return 0x1EB3; case 0xBD: return 0x1EB5; case 0xBE: return 0x1EAF; case 0xC6: return 0x1EB7;
+    case 0xC7: return 0x1EA7; case 0xC8: return 0x1EA9; case 0xC9: return 0x1EAB; case 0xCA: return 0x1EA5; case 0xCB: return 0x1EAD;
+    case 0xCC: return 0x00E8; case 0xCE: return 0x1EBB; case 0xCF: return 0x1EBD; case 0xD0: return 0x00E9; case 0xD1: return 0x1EB9;
+    case 0xD2: return 0x1EC1; case 0xD3: return 0x1EC3; case 0xD4: return 0x1EC5; case 0xD5: return 0x1EBF; case 0xD6: return 0x1EC7;
+    case 0xD7: return 0x00EC; case 0xD8: return 0x1EC9; case 0xDC: return 0x0129; case 0xDD: return 0x00ED; case 0xDE: return 0x1ECB;
+    case 0xDF: return 0x00F2; case 0xE1: return 0x1ECF; case 0xE2: return 0x00F5; case 0xE3: return 0x00F3; case 0xE4: return 0x1ECD;
+    case 0xE5: return 0x1ED3; case 0xE6: return 0x1ED5; case 0xE7: return 0x1ED7; case 0xE8: return 0x1ED1; case 0xE9: return 0x1ED9;
+    case 0xEA: return 0x1EDD; case 0xEB: return 0x1EDF; case 0xEC: return 0x1EE1; case 0xED: return 0x1EDB; case 0xEE: return 0x1EE3;
+    case 0xEF: return 0x00F9; case 0xF1: return 0x1EE7; case 0xF2: return 0x0169; case 0xF3: return 0x00FA; case 0xF4: return 0x1EE5;
+    case 0xF5: return 0x1EEB; case 0xF6: return 0x1EED; case 0xF7: return 0x1EEF; case 0xF8: return 0x1EE9; case 0xF9: return 0x1EF1;
+    case 0xFA: return 0x1EF3; case 0xFB: return 0x1EF7; case 0xFC: return 0x1EF9; case 0xFD: return 0x00FD; case 0xFE: return 0x1EF5;
+    default: return 0;
+    }
+}
+
+std::string tcvn3ToUnicodeUtf8(const std::string &input) {
+    if (input.empty()) return input;
+    struct Token {
+        uint32_t converted;
+        bool isAccentedLowerVowel;
+        bool isOriginalUpper;
+        bool isOriginalLower;
+        bool isWordLetter;
+    };
+    const std::vector<uint32_t> scalars = decodeUtf8Codepoints(input);
+    std::vector<Token> tokens;
+    tokens.reserve(scalars.size());
+    for (uint32_t s : scalars) {
+        bool dedUp = false, dedLo = false;
+        uint32_t mapped = lookupTcvn3Scalar(s, dedUp, dedLo);
+        if (mapped != 0) {
+            tokens.push_back(Token{mapped, !dedUp && !dedLo, dedUp, dedLo, true});
+        } else {
+            const bool isUp = isUpperCodepointGlobal(s);
+            const bool isLo = isLowerCodepointGlobal(s);
+            tokens.push_back(Token{s, false, isUp, isLo, isUp || isLo});
+        }
+    }
+    struct WordSpan {
+        size_t start;
+        size_t end;
+        int upperCount;
+        int lowerCount;
+        bool hasUpperAfterAmbiguous;
+        bool isUnambigAllCaps() const { return lowerCount == 0 && (upperCount >= 2 || hasUpperAfterAmbiguous); }
+        bool hasOrigLower() const { return lowerCount > 0; }
+    };
+    std::vector<WordSpan> spans;
+    size_t idx = 0;
+    while (idx < tokens.size()) {
+        if (!tokens[idx].isWordLetter) { ++idx; continue; }
+        const size_t start = idx;
+        int uc = 0, lc = 0;
+        bool seenAmb = false, upAfter = false;
+        while (idx < tokens.size() && tokens[idx].isWordLetter) {
+            const Token &t = tokens[idx];
+            if (t.isOriginalUpper) { ++uc; if (seenAmb) upAfter = true; }
+            else if (t.isOriginalLower) { ++lc; }
+            else if (t.isAccentedLowerVowel) { seenAmb = true; }
+            ++idx;
+        }
+        spans.push_back(WordSpan{start, idx, uc, lc, upAfter});
+    }
+    std::vector<bool> promoteSpan(spans.size(), false);
+    for (size_t i = 0; i < spans.size(); ++i) {
+        const auto &sp = spans[i];
+        if (sp.isUnambigAllCaps()) {
+            promoteSpan[i] = true;
+        } else if (sp.lowerCount == 0 && sp.upperCount == 1) {
+            const bool nextAll = (i + 1 < spans.size()) && spans[i + 1].isUnambigAllCaps();
+            const bool nextLow = (i + 1 < spans.size()) && spans[i + 1].hasOrigLower();
+            const bool prevAll = (i > 0) && spans[i - 1].isUnambigAllCaps();
+            if (nextAll || (prevAll && !nextLow)) promoteSpan[i] = true;
+        }
+    }
+    std::vector<bool> promotePos(tokens.size(), false);
+    for (size_t i = 0; i < spans.size(); ++i) {
+        if (promoteSpan[i]) {
+            for (size_t p = spans[i].start; p < spans[i].end; ++p) promotePos[p] = true;
+        }
+    }
+    std::string out;
+    out.reserve(input.size() * 2);
+    for (size_t p = 0; p < tokens.size(); ++p) {
+        uint32_t cp = tokens[p].converted;
+        if (tokens[p].isAccentedLowerVowel && promotePos[p]) {
+            cp = toUpperCodepointGlobal(cp);
+        }
+        appendCodepointUtf8(out, cp);
+    }
+    return normalizeNfcUtf8(out);
+}
+
+uint32_t lookupVni2Byte(uint32_t base, uint32_t mod) {
+    bool isUp = false;
+    uint32_t canon = 0;
+    switch (base) {
+    case 'a': isUp = false; canon = 'a'; break;
+    case 'A': isUp = true;  canon = 'a'; break;
+    case 'e': isUp = false; canon = 'e'; break;
+    case 'E': isUp = true;  canon = 'e'; break;
+    case 'o': isUp = false; canon = 'o'; break;
+    case 'O': isUp = true;  canon = 'o'; break;
+    case 0xF4: isUp = false; canon = 0xF4; break;
+    case 0xD4: isUp = true;  canon = 0xF4; break;
+    case 'u': isUp = false; canon = 'u'; break;
+    case 'U': isUp = true;  canon = 'u'; break;
+    case 0xF6: isUp = false; canon = 0xF6; break;
+    case 0xD6: isUp = true;  canon = 0xF6; break;
+    case 'y': isUp = false; canon = 'y'; break;
+    case 'Y': isUp = true;  canon = 'y'; break;
+    default: return 0;
+    }
+    uint32_t normMod = 0;
+    if (mod >= 0xE0 && mod <= 0xFC) normMod = mod;
+    else if (isUp && mod >= 0xC0 && mod <= 0xDC) normMod = mod + 0x20u;
+    else return 0;
+
+    const uint32_t key = (canon << 8) | normMod;
+    uint32_t low = 0;
+    switch (key) {
+    case ('a' << 8) | 0xF8: low = 0x00E0; break; case ('a' << 8) | 0xFB: low = 0x1EA3; break;
+    case ('a' << 8) | 0xF5: low = 0x00E3; break; case ('a' << 8) | 0xF9: low = 0x00E1; break; case ('a' << 8) | 0xEF: low = 0x1EA1; break;
+    case ('a' << 8) | 0xEA: low = 0x0103; break; case ('a' << 8) | 0xE8: low = 0x1EB1; break;
+    case ('a' << 8) | 0xFA: low = 0x1EB3; break; case ('a' << 8) | 0xFC: low = 0x1EB5; break;
+    case ('a' << 8) | 0xE9: low = 0x1EAF; break; case ('a' << 8) | 0xEB: low = 0x1EB7; break;
+    case ('a' << 8) | 0xE2: low = 0x00E2; break; case ('a' << 8) | 0xE0: low = 0x1EA7; break;
+    case ('a' << 8) | 0xE5: low = 0x1EA9; break; case ('a' << 8) | 0xE3: low = 0x1EAB; break;
+    case ('a' << 8) | 0xE1: low = 0x1EA5; break; case ('a' << 8) | 0xE4: low = 0x1EAD; break;
+    case ('e' << 8) | 0xF8: low = 0x00E8; break; case ('e' << 8) | 0xFB: low = 0x1EBB; break;
+    case ('e' << 8) | 0xF5: low = 0x1EBD; break; case ('e' << 8) | 0xF9: low = 0x00E9; break; case ('e' << 8) | 0xEF: low = 0x1EB9; break;
+    case ('e' << 8) | 0xE2: low = 0x00EA; break; case ('e' << 8) | 0xE0: low = 0x1EC1; break;
+    case ('e' << 8) | 0xE5: low = 0x1EC3; break; case ('e' << 8) | 0xE3: low = 0x1EC5; break;
+    case ('e' << 8) | 0xE1: low = 0x1EBF; break; case ('e' << 8) | 0xE4: low = 0x1EC7; break;
+    case ('o' << 8) | 0xF8: low = 0x00F2; break; case ('o' << 8) | 0xFB: low = 0x1ECF; break;
+    case ('o' << 8) | 0xF5: low = 0x00F5; break; case ('o' << 8) | 0xF9: low = 0x00F3; break; case ('o' << 8) | 0xEF: low = 0x1ECD; break;
+    case ('o' << 8) | 0xE2: low = 0x00F4; break; case ('o' << 8) | 0xE0: low = 0x1ED3; break;
+    case ('o' << 8) | 0xE5: low = 0x1ED5; break; case ('o' << 8) | 0xE3: low = 0x1ED7; break;
+    case ('o' << 8) | 0xE1: low = 0x1ED1; break; case ('o' << 8) | 0xE4: low = 0x1ED9; break;
+    case (0xF4 << 8) | 0xF8: low = 0x1EDD; break; case (0xF4 << 8) | 0xFB: low = 0x1EDF; break;
+    case (0xF4 << 8) | 0xF5: low = 0x1EE1; break; case (0xF4 << 8) | 0xF9: low = 0x1EDB; break; case (0xF4 << 8) | 0xEF: low = 0x1EE3; break;
+    case ('u' << 8) | 0xF8: low = 0x00F9; break; case ('u' << 8) | 0xFB: low = 0x1EE7; break;
+    case ('u' << 8) | 0xF5: low = 0x0169; break; case ('u' << 8) | 0xF9: low = 0x00FA; break; case ('u' << 8) | 0xEF: low = 0x1EE5; break;
+    case (0xF6 << 8) | 0xF8: low = 0x1EEB; break; case (0xF6 << 8) | 0xFB: low = 0x1EED; break;
+    case (0xF6 << 8) | 0xF5: low = 0x1EEF; break; case (0xF6 << 8) | 0xF9: low = 0x1EE9; break; case (0xF6 << 8) | 0xEF: low = 0x1EF1; break;
+    case ('y' << 8) | 0xF8: low = 0x1EF3; break; case ('y' << 8) | 0xFB: low = 0x1EF7; break;
+    case ('y' << 8) | 0xF5: low = 0x1EF9; break; case ('y' << 8) | 0xF9: low = 0x00FD; break; case ('y' << 8) | 0xEF: low = 0x1EF5; break;
+    default: return 0;
+    }
+    return isUp ? toUpperCodepointGlobal(low) : low;
+}
+
+uint32_t lookupVni1Byte(uint32_t scalar) {
+    switch (scalar) {
+    case 0xF1: return 0x0111; case 0xD1: return 0x0110;
+    case 0xEC: return 0x00EC; case 0xE6: return 0x1EC9; case 0xF3: return 0x0129; case 0xED: return 0x00ED; case 0xF2: return 0x1ECB;
+    case 0xCC: return 0x00CC; case 0xC6: return 0x1EC8; case 0xD3: return 0x0128; case 0xCD: return 0x00CD; case 0xD2: return 0x1ECA;
+    case 0xF4: return 0x01A1; case 0xD4: return 0x01A0;
+    case 0xF6: return 0x01B0; case 0xD6: return 0x01AF;
+    case 0xEE: return 0x1EF5; case 0xCE: return 0x1EF4;
+    default: return 0;
+    }
+}
+
+std::string vniWindowsToUnicodeUtf8(const std::string &input) {
+    if (input.empty()) return input;
+    const std::vector<uint32_t> scalars = decodeUtf8Codepoints(input);
+    std::string out;
+    out.reserve(input.size() * 2);
+    size_t i = 0;
+    while (i < scalars.size()) {
+        if (i + 1 < scalars.size()) {
+            uint32_t p = lookupVni2Byte(scalars[i], scalars[i + 1]);
+            if (p != 0) {
+                appendCodepointUtf8(out, p);
+                i += 2;
+                continue;
+            }
+        }
+        uint32_t s = lookupVni1Byte(scalars[i]);
+        appendCodepointUtf8(out, (s != 0) ? s : scalars[i]);
+        ++i;
+    }
+    return normalizeNfcUtf8(out);
+}
+
+uint32_t stripSingleDiacriticScalar(uint32_t cp) {
+    static constexpr uint32_t kRowAsciiLower[12] = {
+        'a', 'a', 'a', 'e', 'e', 'i', 'o', 'o', 'o', 'u', 'u', 'y'
+    };
+    if (cp == 0x0110) return 'D';
+    if (cp == 0x0111) return 'd';
+    for (int r = 0; r < 12; ++r) {
+        for (int c = 0; c < 6; ++c) {
+            if (cp == static_cast<uint32_t>(kLowerVowelTable[r][c])) {
+                return kRowAsciiLower[r];
+            }
+            if (cp == static_cast<uint32_t>(kUpperVowelTable[r][c])) {
+                return kRowAsciiLower[r] - ('a' - 'A');
+            }
+        }
+    }
+    const uint32_t lo = toLowerCodepointGlobal(cp);
+    const bool isUp = (lo != cp);
+    uint32_t asciiLo = 0;
+    if ((lo >= 0x00E0 && lo <= 0x00E5) || lo == 0x0101 || lo == 0x0103 || lo == 0x0105) asciiLo = 'a';
+    else if (lo == 0x00E7 || lo == 0x0107 || lo == 0x0109 || lo == 0x010B || lo == 0x010D) asciiLo = 'c';
+    else if (lo == 0x010F || lo == 0x0111) asciiLo = 'd';
+    else if ((lo >= 0x00E8 && lo <= 0x00EB) || lo == 0x0113 || lo == 0x0115 || lo == 0x0117 || lo == 0x0119 || lo == 0x011B) asciiLo = 'e';
+    else if ((lo >= 0x00EC && lo <= 0x00EF) || lo == 0x0129 || lo == 0x012B || lo == 0x012D || lo == 0x012F) asciiLo = 'i';
+    else if (lo == 0x00F1 || lo == 0x0144 || lo == 0x0146 || lo == 0x0148) asciiLo = 'n';
+    else if ((lo >= 0x00F2 && lo <= 0x00F6) || lo == 0x00F8 || lo == 0x014D || lo == 0x014F || lo == 0x0151) asciiLo = 'o';
+    else if (lo == 0x015B || lo == 0x015D || lo == 0x015F || lo == 0x0161) asciiLo = 's';
+    else if ((lo >= 0x00F9 && lo <= 0x00FC) || lo == 0x0169 || lo == 0x016B || lo == 0x016D || lo == 0x016F || lo == 0x0171 || lo == 0x0173) asciiLo = 'u';
+    else if (lo == 0x00FD || lo == 0x00FF) asciiLo = 'y';
+    else if (lo == 0x017A || lo == 0x017C || lo == 0x017E) asciiLo = 'z';
+    if (asciiLo != 0) {
+        return isUp ? (asciiLo - ('a' - 'A')) : asciiLo;
+    }
+    return cp;
+}
+
+std::string stripDiacriticsUtf8(const std::string &input) {
+    if (input.empty()) return input;
+    const std::string nfc = normalizeNfcUtf8(input);
+    const std::vector<uint32_t> cps = decodeUtf8Codepoints(nfc);
+    std::string out;
+    out.reserve(nfc.size());
+    for (uint32_t cp : cps) {
+        if ((cp >= 0x0300 && cp <= 0x036F) || isCombiningMark(cp)) {
+            continue;
+        }
+        if (cp == 0x00DF) { // ß -> ss
+            out.append("ss");
+            continue;
+        }
+        if (cp == 0x0152) { // Œ -> OE
+            out.append("OE");
+            continue;
+        }
+        if (cp == 0x0153) { // œ -> oe
+            out.append("oe");
+            continue;
+        }
+        appendCodepointUtf8(out, stripSingleDiacriticScalar(cp));
+    }
+    return out;
+}
+
+std::string convertCaseUtf8(const std::string &input, int mode) {
+    if (input.empty()) return input;
+    const std::string nfc = normalizeNfcUtf8(input);
+    const std::vector<uint32_t> cps = decodeUtf8Codepoints(nfc);
+    std::string out;
+    out.reserve(nfc.size() + 8);
+    bool inWord = false;
+    for (uint32_t cp : cps) {
+        if (mode == 4) {
+            appendCodepointUtf8(out, toUpperCodepointGlobal(cp));
+        } else if (mode == 5) {
+            appendCodepointUtf8(out, toLowerCodepointGlobal(cp));
+        } else {
+            const bool isWordChar = isLetterCodepointGlobal(cp) || (cp >= '0' && cp <= '9');
+            if (isWordChar) {
+                appendCodepointUtf8(out, inWord ? toLowerCodepointGlobal(cp) : toUpperCodepointGlobal(cp));
+                inWord = true;
+            } else {
+                appendCodepointUtf8(out, cp);
+                inWord = false;
+            }
+        }
+    }
+    return out;
+}
+
+std::string unicodeToTcvn3Utf8(const std::string &input) {
+    if (input.empty()) return input;
+    const std::string nfc = normalizeNfcUtf8(input);
+    const std::vector<uint32_t> cps = decodeUtf8Codepoints(nfc);
+    std::string out;
+    out.reserve(nfc.size() * 2);
+    for (uint32_t cp : cps) {
+        uint32_t mapped = 0;
+        switch (cp) {
+        case 0x0102: mapped = 0xA1; break; // Ă
+        case 0x00C2: mapped = 0xA2; break; // Â
+        case 0x00CA: mapped = 0xA3; break; // Ê
+        case 0x00D4: mapped = 0xA4; break; // Ô
+        case 0x01A0: mapped = 0xA5; break; // Ơ
+        case 0x01AF: mapped = 0xA6; break; // Ư
+        case 0x0110: mapped = 0xA7; break; // Đ
+        case 0x0103: mapped = 0xA8; break; // ă
+        case 0x00E2: mapped = 0xA9; break; // â
+        case 0x00EA: mapped = 0xAA; break; // ê
+        case 0x00F4: mapped = 0xAB; break; // ô
+        case 0x01A1: mapped = 0xAC; break; // ơ
+        case 0x01B0: mapped = 0xAD; break; // ư
+        case 0x0111: mapped = 0xAE; break; // đ
+        default: {
+            const uint32_t lo = toLowerCodepointVn(cp);
+            switch (lo) {
+            case 0x00E0: mapped = 0xB5; break; case 0x1EA3: mapped = 0xB6; break; case 0x00E3: mapped = 0xB7; break; case 0x00E1: mapped = 0xB8; break; case 0x1EA1: mapped = 0xB9; break;
+            case 0x1EB1: mapped = 0xBB; break; case 0x1EB3: mapped = 0xBC; break; case 0x1EB5: mapped = 0xBD; break; case 0x1EAF: mapped = 0xBE; break; case 0x1EB7: mapped = 0xC6; break;
+            case 0x1EA7: mapped = 0xC7; break; case 0x1EA9: mapped = 0xC8; break; case 0x1EAB: mapped = 0xC9; break; case 0x1EA5: mapped = 0xCA; break; case 0x1EAD: mapped = 0xCB; break;
+            case 0x00E8: mapped = 0xCC; break; case 0x1EBB: mapped = 0xCE; break; case 0x1EBD: mapped = 0xCF; break; case 0x00E9: mapped = 0xD0; break; case 0x1EB9: mapped = 0xD1; break;
+            case 0x1EC1: mapped = 0xD2; break; case 0x1EC3: mapped = 0xD3; break; case 0x1EC5: mapped = 0xD4; break; case 0x1EBF: mapped = 0xD5; break; case 0x1EC7: mapped = 0xD6; break;
+            case 0x00EC: mapped = 0xD7; break; case 0x1EC9: mapped = 0xD8; break; case 0x0129: mapped = 0xDC; break; case 0x00ED: mapped = 0xDD; break; case 0x1ECB: mapped = 0xDE; break;
+            case 0x00F2: mapped = 0xDF; break; case 0x1ECF: mapped = 0xE1; break; case 0x00F5: mapped = 0xE2; break; case 0x00F3: mapped = 0xE3; break; case 0x1ECD: mapped = 0xE4; break;
+            case 0x1ED3: mapped = 0xE5; break; case 0x1ED5: mapped = 0xE6; break; case 0x1ED7: mapped = 0xE7; break; case 0x1ED1: mapped = 0xE8; break; case 0x1ED9: mapped = 0xE9; break;
+            case 0x1EDD: mapped = 0xEA; break; case 0x1EDF: mapped = 0xEB; break; case 0x1EE1: mapped = 0xEC; break; case 0x1EDB: mapped = 0xED; break; case 0x1EE3: mapped = 0xEE; break;
+            case 0x00F9: mapped = 0xEF; break; case 0x1EE7: mapped = 0xF1; break; case 0x0169: mapped = 0xF2; break; case 0x00FA: mapped = 0xF3; break; case 0x1EE5: mapped = 0xF4; break;
+            case 0x1EEB: mapped = 0xF5; break; case 0x1EED: mapped = 0xF6; break; case 0x1EEF: mapped = 0xF7; break; case 0x1EE9: mapped = 0xF8; break; case 0x1EF1: mapped = 0xF9; break;
+            case 0x1EF3: mapped = 0xFA; break; case 0x1EF7: mapped = 0xFB; break; case 0x1EF9: mapped = 0xFC; break; case 0x00FD: mapped = 0xFD; break; case 0x1EF5: mapped = 0xFE; break;
+            default: break;
+            }
+            break;
+        }
+        }
+        appendCodepointUtf8(out, mapped != 0 ? mapped : cp);
+    }
+    return out;
+}
+
+std::string unicodeToVniWindowsUtf8(const std::string &input) {
+    if (input.empty()) return input;
+    const std::string nfc = normalizeNfcUtf8(input);
+    const std::vector<uint32_t> cps = decodeUtf8Codepoints(nfc);
+    std::string out;
+    out.reserve(nfc.size() * 3);
+    for (uint32_t cp : cps) {
+        uint32_t single = 0;
+        switch (cp) {
+        case 0x0111: single = 0xF1; break; case 0x0110: single = 0xD1; break;
+        case 0x00EC: single = 0xEC; break; case 0x1EC9: single = 0xE6; break; case 0x0129: single = 0xF3; break; case 0x00ED: single = 0xED; break; case 0x1ECB: single = 0xF2; break;
+        case 0x00CC: single = 0xCC; break; case 0x1EC8: single = 0xC6; break; case 0x0128: single = 0xD3; break; case 0x00CD: single = 0xCD; break; case 0x1ECA: single = 0xD2; break;
+        case 0x01A1: single = 0xF4; break; case 0x01A0: single = 0xD4; break;
+        case 0x01B0: single = 0xF6; break; case 0x01AF: single = 0xD6; break;
+        case 0x1EF5: single = 0xEE; break; case 0x1EF4: single = 0xCE; break;
+        default: break;
+        }
+        if (single != 0) {
+            appendCodepointUtf8(out, single);
+            continue;
+        }
+
+        const uint32_t lo = toLowerCodepointVn(cp);
+        const bool isUp = (lo != cp);
+        uint32_t baseLo = 0;
+        uint32_t modLo = 0;
+        switch (lo) {
+        case 0x00E0: baseLo = 'a'; modLo = 0xF8; break; case 0x1EA3: baseLo = 'a'; modLo = 0xFB; break;
+        case 0x00E3: baseLo = 'a'; modLo = 0xF5; break; case 0x00E1: baseLo = 'a'; modLo = 0xF9; break; case 0x1EA1: baseLo = 'a'; modLo = 0xEF; break;
+        case 0x0103: baseLo = 'a'; modLo = 0xEA; break; case 0x1EB1: baseLo = 'a'; modLo = 0xE8; break;
+        case 0x1EB3: baseLo = 'a'; modLo = 0xFA; break; case 0x1EB5: baseLo = 'a'; modLo = 0xFC; break;
+        case 0x1EAF: baseLo = 'a'; modLo = 0xE9; break; case 0x1EB7: baseLo = 'a'; modLo = 0xEB; break;
+        case 0x00E2: baseLo = 'a'; modLo = 0xE2; break; case 0x1EA7: baseLo = 'a'; modLo = 0xE0; break;
+        case 0x1EA9: baseLo = 'a'; modLo = 0xE5; break; case 0x1EAB: baseLo = 'a'; modLo = 0xE3; break;
+        case 0x1EA5: baseLo = 'a'; modLo = 0xE1; break; case 0x1EAD: baseLo = 'a'; modLo = 0xE4; break;
+        case 0x00E8: baseLo = 'e'; modLo = 0xF8; break; case 0x1EBB: baseLo = 'e'; modLo = 0xFB; break;
+        case 0x1EBD: baseLo = 'e'; modLo = 0xF5; break; case 0x00E9: baseLo = 'e'; modLo = 0xF9; break; case 0x1EB9: baseLo = 'e'; modLo = 0xEF; break;
+        case 0x00EA: baseLo = 'e'; modLo = 0xE2; break; case 0x1EC1: baseLo = 'e'; modLo = 0xE0; break;
+        case 0x1EC3: baseLo = 'e'; modLo = 0xE5; break; case 0x1EC5: baseLo = 'e'; modLo = 0xE3; break;
+        case 0x1EBF: baseLo = 'e'; modLo = 0xE1; break; case 0x1EC7: baseLo = 'e'; modLo = 0xE4; break;
+        case 0x00F2: baseLo = 'o'; modLo = 0xF8; break; case 0x1ECF: baseLo = 'o'; modLo = 0xFB; break;
+        case 0x00F5: baseLo = 'o'; modLo = 0xF5; break; case 0x00F3: baseLo = 'o'; modLo = 0xF9; break; case 0x1ECD: baseLo = 'o'; modLo = 0xEF; break;
+        case 0x00F4: baseLo = 'o'; modLo = 0xE2; break; case 0x1ED3: baseLo = 'o'; modLo = 0xE0; break;
+        case 0x1ED5: baseLo = 'o'; modLo = 0xE5; break; case 0x1ED7: baseLo = 'o'; modLo = 0xE3; break;
+        case 0x1ED1: baseLo = 'o'; modLo = 0xE1; break; case 0x1ED9: baseLo = 'o'; modLo = 0xE4; break;
+        case 0x1EDD: baseLo = 0xF4; modLo = 0xF8; break; case 0x1EDF: baseLo = 0xF4; modLo = 0xFB; break;
+        case 0x1EE1: baseLo = 0xF4; modLo = 0xF5; break; case 0x1EDB: baseLo = 0xF4; modLo = 0xF9; break; case 0x1EE3: baseLo = 0xF4; modLo = 0xEF; break;
+        case 0x00F9: baseLo = 'u'; modLo = 0xF8; break; case 0x1EE7: baseLo = 'u'; modLo = 0xFB; break;
+        case 0x0169: baseLo = 'u'; modLo = 0xF5; break; case 0x00FA: baseLo = 'u'; modLo = 0xF9; break; case 0x1EE5: baseLo = 'u'; modLo = 0xEF; break;
+        case 0x1EEB: baseLo = 0xF6; modLo = 0xF8; break; case 0x1EED: baseLo = 0xF6; modLo = 0xFB; break;
+        case 0x1EEF: baseLo = 0xF6; modLo = 0xF5; break; case 0x1EE9: baseLo = 0xF6; modLo = 0xF9; break; case 0x1EF1: baseLo = 0xF6; modLo = 0xEF; break;
+        case 0x1EF3: baseLo = 'y'; modLo = 0xF8; break; case 0x1EF7: baseLo = 'y'; modLo = 0xFB; break;
+        case 0x1EF9: baseLo = 'y'; modLo = 0xF5; break; case 0x00FD: baseLo = 'y'; modLo = 0xF9; break;
+        default: break;
+        }
+        if (baseLo != 0 && modLo != 0) {
+            const uint32_t outBase = isUp
+                ? ((baseLo >= 'a' && baseLo <= 'z') ? (baseLo - ('a' - 'A')) : (baseLo - 0x20u))
+                : baseLo;
+            const uint32_t outMod = isUp ? (modLo - 0x20u) : modLo;
+            appendCodepointUtf8(out, outBase);
+            appendCodepointUtf8(out, outMod);
+        } else {
+            appendCodepointUtf8(out, cp);
+        }
     }
     return out;
 }
@@ -594,16 +1232,44 @@ public:
         return s;
     }
 
+    static int macroLangIndex(const std::string &code) {
+        if (code == "vi") return 0;
+        if (code == "en") return 1;
+        if (code == "es") return 2;
+        if (code == "pt") return 3;
+        if (code == "fr") return 4;
+        if (code == "de") return 5;
+        if (code == "id") return 6;
+        if (code == "it") return 7;
+        return -1;
+    }
+
     void resetToDefaults() {
         std::lock_guard<std::mutex> lock(m_mutex);
-        populateDefaultsUnlocked(m_macros);
+        populateDefaultsUnlocked(m_macrosByLang[0]);
+        for (int i = 1; i < 8; ++i) {
+            m_macrosByLang[i].clear();
+        }
     }
 
     bool loadJson(const char *jsonUtf8) {
         if (!jsonUtf8) return false;
-        std::unordered_map<std::string, std::string> parsed;
+#if defined(__cpp_exceptions)
+        try {
+#endif
+        static constexpr size_t kMaxMacroJsonBytes = 512u * 1024u;
+        static constexpr size_t kMaxEntriesPerLang = 2048u;
+        static constexpr size_t kMaxMacroKeyBytes = 128u;
+        static constexpr size_t kMaxMacroValueBytes = 2048u;
+        const size_t len = strnlen(jsonUtf8, kMaxMacroJsonBytes + 1u);
+        if (len == 0u || len > kMaxMacroJsonBytes) return false;
+        std::unordered_map<std::string, std::string> flatParsed;
+        std::unordered_map<std::string, std::string> langParsed[8];
+        bool sawMacrosObj = false;
+        bool sawSchemaVersion = false;
+        long long schemaVersion = 1;
+        bool hasViKey = false;
         size_t pos = 0;
-        const size_t len = std::strlen(jsonUtf8);
         if (len >= 3 &&
             static_cast<unsigned char>(jsonUtf8[0]) == 0xEF &&
             static_cast<unsigned char>(jsonUtf8[1]) == 0xBB &&
@@ -675,6 +1341,169 @@ public:
             return false;
         };
 
+        auto parseInt64 = [&](long long &outInt) -> bool {
+            skipWs();
+            if (pos >= len) return false;
+            size_t start = pos;
+            if (jsonUtf8[pos] == '-') ++pos;
+            if (pos >= len || jsonUtf8[pos] < '0' || jsonUtf8[pos] > '9') return false;
+            while (pos < len && jsonUtf8[pos] >= '0' && jsonUtf8[pos] <= '9') ++pos;
+            if (pos < len && (jsonUtf8[pos] == '.' || jsonUtf8[pos] == 'e' || jsonUtf8[pos] == 'E')) return false;
+            const bool neg = (jsonUtf8[start] == '-');
+            const size_t digStart = neg ? (start + 1) : start;
+            constexpr uint64_t kMaxI64 = 9223372036854775807ULL;
+            const uint64_t limit = neg ? (kMaxI64 + 1ULL) : kMaxI64;
+            uint64_t acc = 0;
+            for (size_t i = digStart; i < pos; ++i) {
+                const uint64_t d = static_cast<uint64_t>(jsonUtf8[i] - '0');
+                if (acc > (limit - d) / 10ULL) return false;
+                acc = acc * 10ULL + d;
+            }
+            if (neg) {
+                outInt = (acc == kMaxI64 + 1ULL)
+                    ? (-9223372036854775807LL - 1LL)
+                    : -static_cast<long long>(acc);
+            } else {
+                outInt = static_cast<long long>(acc);
+            }
+            return true;
+        };
+
+        auto skipJsonValue = [&](auto &self, int depth) -> bool {
+            if (depth > 16) return false;
+            skipWs();
+            if (pos >= len) return false;
+            char c = jsonUtf8[pos];
+            if (c == '"') {
+                std::string dummy;
+                return parseString(dummy);
+            }
+            if (c == '{') {
+                ++pos;
+                skipWs();
+                if (pos < len && jsonUtf8[pos] == '}') {
+                    ++pos;
+                    return true;
+                }
+                while (pos < len) {
+                    skipWs();
+                    std::string k;
+                    if (!parseString(k)) return false;
+                    skipWs();
+                    if (pos >= len || jsonUtf8[pos] != ':') return false;
+                    ++pos;
+                    if (!self(self, depth + 1)) return false;
+                    skipWs();
+                    if (pos >= len) return false;
+                    if (jsonUtf8[pos] == ',') {
+                        ++pos;
+                        continue;
+                    }
+                    if (jsonUtf8[pos] == '}') {
+                        ++pos;
+                        return true;
+                    }
+                    return false;
+                }
+                return false;
+            }
+            if (c == '[') {
+                ++pos;
+                skipWs();
+                if (pos < len && jsonUtf8[pos] == ']') {
+                    ++pos;
+                    return true;
+                }
+                while (pos < len) {
+                    if (!self(self, depth + 1)) return false;
+                    skipWs();
+                    if (pos >= len) return false;
+                    if (jsonUtf8[pos] == ',') {
+                        ++pos;
+                        continue;
+                    }
+                    if (jsonUtf8[pos] == ']') {
+                        ++pos;
+                        return true;
+                    }
+                    return false;
+                }
+                return false;
+            }
+            if (pos + 4 <= len && std::strncmp(jsonUtf8 + pos, "true", 4) == 0) {
+                pos += 4;
+                return true;
+            }
+            if (pos + 5 <= len && std::strncmp(jsonUtf8 + pos, "false", 5) == 0) {
+                pos += 5;
+                return true;
+            }
+            if (pos + 4 <= len && std::strncmp(jsonUtf8 + pos, "null", 4) == 0) {
+                pos += 4;
+                return true;
+            }
+            if (c == '-' || (c >= '0' && c <= '9')) {
+                if (jsonUtf8[pos] == '-') ++pos;
+                if (pos >= len || jsonUtf8[pos] < '0' || jsonUtf8[pos] > '9') return false;
+                while (pos < len && jsonUtf8[pos] >= '0' && jsonUtf8[pos] <= '9') ++pos;
+                if (pos < len && jsonUtf8[pos] == '.') {
+                    ++pos;
+                    if (pos >= len || jsonUtf8[pos] < '0' || jsonUtf8[pos] > '9') return false;
+                    while (pos < len && jsonUtf8[pos] >= '0' && jsonUtf8[pos] <= '9') ++pos;
+                }
+                if (pos < len && (jsonUtf8[pos] == 'e' || jsonUtf8[pos] == 'E')) {
+                    ++pos;
+                    if (pos < len && (jsonUtf8[pos] == '+' || jsonUtf8[pos] == '-')) ++pos;
+                    if (pos >= len || jsonUtf8[pos] < '0' || jsonUtf8[pos] > '9') return false;
+                    while (pos < len && jsonUtf8[pos] >= '0' && jsonUtf8[pos] <= '9') ++pos;
+                }
+                return true;
+            }
+            return false;
+        };
+
+        auto parseStringMapObject = [&](std::unordered_map<std::string, std::string> &outMap) -> bool {
+            skipWs();
+            if (pos >= len || jsonUtf8[pos] != '{') return false;
+            ++pos;
+            skipWs();
+            if (pos < len && jsonUtf8[pos] == '}') {
+                ++pos;
+                return true;
+            }
+            while (pos < len) {
+                skipWs();
+                std::string k;
+                if (!parseString(k)) return false;
+                skipWs();
+                if (pos >= len || jsonUtf8[pos] != ':') return false;
+                ++pos;
+                skipWs();
+                std::string v;
+                if (!parseString(v)) return false;
+                std::string cleanK = utf8ToLowerGlobal(utf8TrimAscii(k));
+                std::string cleanV = utf8TrimAscii(v);
+                if (!cleanK.empty() && !cleanV.empty() &&
+                    cleanK.size() <= kMaxMacroKeyBytes &&
+                    cleanV.size() <= kMaxMacroValueBytes &&
+                    (outMap.size() < kMaxEntriesPerLang || outMap.find(cleanK) != outMap.end())) {
+                    outMap[cleanK] = cleanV;
+                }
+                skipWs();
+                if (pos >= len) return false;
+                if (jsonUtf8[pos] == ',') {
+                    ++pos;
+                    continue;
+                }
+                if (jsonUtf8[pos] == '}') {
+                    ++pos;
+                    return true;
+                }
+                return false;
+            }
+            return false;
+        };
+
         skipWs();
         if (pos >= len || jsonUtf8[pos] != '{') return false;
         ++pos;
@@ -684,7 +1513,8 @@ public:
             skipWs();
             if (pos != len) return false;
             std::lock_guard<std::mutex> lock(m_mutex);
-            m_macros.swap(parsed);
+            m_macrosByLang[0].swap(flatParsed);
+            for (int i = 1; i < 8; ++i) m_macrosByLang[i].clear();
             return true;
         }
         while (pos < len) {
@@ -695,13 +1525,61 @@ public:
             if (pos >= len || jsonUtf8[pos] != ':') return false;
             ++pos;
             skipWs();
-            std::string rawVal;
-            if (!parseString(rawVal)) return false;
-            std::string cleanK = utf8ToLowerVn(utf8TrimAscii(rawKey));
-            std::string cleanV = utf8TrimAscii(rawVal);
-            if (!cleanK.empty() && !cleanV.empty()) {
-                parsed[cleanK] = cleanV;
+            if (pos >= len) return false;
+
+            if (rawKey == "schemaVersion" && (jsonUtf8[pos] == '-' || (jsonUtf8[pos] >= '0' && jsonUtf8[pos] <= '9'))) {
+                if (!parseInt64(schemaVersion)) return false;
+                sawSchemaVersion = true;
+            } else if (rawKey == "macros" && jsonUtf8[pos] == '{') {
+                sawMacrosObj = true;
+                ++pos;
+                skipWs();
+                if (pos < len && jsonUtf8[pos] == '}') {
+                    ++pos;
+                } else {
+                    while (pos < len) {
+                        skipWs();
+                        std::string langKey;
+                        if (!parseString(langKey)) return false;
+                        skipWs();
+                        if (pos >= len || jsonUtf8[pos] != ':') return false;
+                        ++pos;
+                        skipWs();
+                        const int langIdx = macroLangIndex(langKey);
+                        if (langIdx >= 0 && langIdx < 8) {
+                            if (langIdx == 0) hasViKey = true;
+                            if (!parseStringMapObject(langParsed[langIdx])) return false;
+                        } else {
+                            if (!skipJsonValue(skipJsonValue, 2)) return false;
+                        }
+                        skipWs();
+                        if (pos >= len) return false;
+                        if (jsonUtf8[pos] == ',') {
+                            ++pos;
+                            continue;
+                        }
+                        if (jsonUtf8[pos] == '}') {
+                            ++pos;
+                            break;
+                        }
+                        return false;
+                    }
+                }
+            } else if (jsonUtf8[pos] == '"') {
+                std::string rawVal;
+                if (!parseString(rawVal)) return false;
+                std::string cleanK = utf8ToLowerVn(utf8TrimAscii(rawKey));
+                std::string cleanV = utf8TrimAscii(rawVal);
+                if (!cleanK.empty() && !cleanV.empty() &&
+                    cleanK.size() <= kMaxMacroKeyBytes &&
+                    cleanV.size() <= kMaxMacroValueBytes &&
+                    (flatParsed.size() < kMaxEntriesPerLang || flatParsed.find(cleanK) != flatParsed.end())) {
+                    flatParsed[cleanK] = cleanV;
+                }
+            } else {
+                if (!skipJsonValue(skipJsonValue, 1)) return false;
             }
+
             skipWs();
             if (pos >= len) return false;
             if (jsonUtf8[pos] == ',') {
@@ -712,43 +1590,65 @@ public:
                 ++pos;
                 skipWs();
                 if (pos != len) return false;
+                if (sawSchemaVersion && schemaVersion != 1 && schemaVersion != 2) return false;
+                if (sawMacrosObj) {
+                    std::lock_guard<std::mutex> lock(m_mutex);
+                    for (int i = 0; i < 8; ++i) {
+                        m_macrosByLang[i].swap(langParsed[i]);
+                    }
+                    if (!hasViKey && m_macrosByLang[0].empty() && !m_macrosByLang[1].empty() && schemaVersion == 1) {
+                        m_macrosByLang[0] = m_macrosByLang[1];
+                    }
+                    return true;
+                }
                 std::lock_guard<std::mutex> lock(m_mutex);
-                m_macros.swap(parsed);
+                m_macrosByLang[0].swap(flatParsed);
+                for (int i = 1; i < 8; ++i) m_macrosByLang[i].clear();
                 return true;
             }
             return false;
         }
         return false;
+#if defined(__cpp_exceptions)
+        } catch (...) {
+            return false;
+        }
+#endif
     }
 
     bool lookup(const std::string &wordUtf8, std::string &outExpanded) {
-        if (wordUtf8.empty()) return false;
+        return lookup(0, wordUtf8, outExpanded);
+    }
+
+    bool lookup(int langId, const std::string &wordUtf8, std::string &outExpanded) {
+        if (wordUtf8.empty() || langId < 0 || langId >= 8) return false;
         std::lock_guard<std::mutex> lock(m_mutex);
-        auto directIt = m_macros.find(wordUtf8);
-        if (directIt != m_macros.end()) {
+        const auto &tbl = m_macrosByLang[langId];
+        auto directIt = tbl.find(wordUtf8);
+        if (directIt != tbl.end()) {
             outExpanded = directIt->second;
             return true;
         }
-        std::string lowerKey = utf8ToLowerVn(wordUtf8);
-        auto lowerIt = m_macros.find(lowerKey);
-        if (lowerIt == m_macros.end()) return false;
+        std::string lowerKey = utf8ToLowerGlobal(wordUtf8);
+        auto lowerIt = tbl.find(lowerKey);
+        if (lowerIt == tbl.end()) return false;
 
         const std::string &expansion = lowerIt->second;
         auto cps = decodeUtf8Codepoints(wordUtf8);
-        std::string upperWord = utf8ToUpperVn(wordUtf8);
+        std::string upperWord = utf8ToUpperGlobal(wordUtf8);
         bool hasLetter = false;
         for (uint32_t cp : cps) {
-            if (isLetterCodepointVn(cp)) {
+            if (isLetterCodepointGlobal(cp)) {
                 hasLetter = true;
                 break;
             }
         }
         if (cps.size() >= 2 && hasLetter && wordUtf8 == upperWord) {
-            outExpanded = utf8ToUpperVn(expansion);
+            outExpanded = utf8ToUpperGlobal(expansion);
             return true;
         }
-        if (!cps.empty() && isUpperCodepointVn(cps[0])) {
-            outExpanded = utf8UpperFirstVn(expansion);
+        if (!cps.empty() && isUpperCodepointGlobal(cps[0])) {
+            outExpanded = utf8UpperFirstGlobal(expansion);
             return true;
         }
         outExpanded = expansion;
@@ -757,7 +1657,7 @@ public:
 
 private:
     GlobalMacroStore() {
-        populateDefaultsUnlocked(m_macros);
+        populateDefaultsUnlocked(m_macrosByLang[0]);
     }
 
     static void populateDefaultsUnlocked(std::unordered_map<std::string, std::string> &m) {
@@ -814,7 +1714,7 @@ private:
     }
 
     std::mutex m_mutex;
-    std::unordered_map<std::string, std::string> m_macros;
+    std::unordered_map<std::string, std::string> m_macrosByLang[8];
 };
 
 // Per-character syllable token:
@@ -827,10 +1727,13 @@ struct SyllableToken {
 
 struct NativeEngineState {
     InputMethod m_inputMethod{InputMethod::Telex};
+    TypingLanguage m_typingLanguage{TypingLanguage::Vietnamese};
+    bool m_latinAutoAccent{true};
     int32_t m_grammarProfile{1};
     bool m_smartBilingual{true};
     bool m_modernOrthography{true};
     bool m_quickTelex{false};
+    bool m_extendedTelexW{false};
     bool m_relaxedCoda{false};
     bool m_macroEnabled{false};
 
@@ -920,7 +1823,49 @@ struct NativeEngineState {
     wchar_t m_prevCollisionRaw[16]{};
     int m_prevCollisionRawLen{0};
 
+    // Fixed-size state for non-Vietnamese Global Keyboard modes (EN/ES/PT/FR/DE/ID/IT).
+    wchar_t m_latinToken[64]{};
+    int m_latinTokenLen{0};
+    bool m_latinWordTouchedByEdit{false};
+    bool m_latinInBacktick{false};
+    bool m_latinTechSuppressed{false};
+    bool m_latinPrecededByMacroDelimiter{false};
+    bool m_latinHasPendingUndo{false};
+    wchar_t m_latinPendingRaw[64]{};
+    int m_latinPendingRawLen{0};
+    wchar_t m_latinPendingReplacement[128]{};
+    int m_latinPendingReplacementLen{0};
+    uint32_t m_latinPendingBoundaryCp{0};
+    uint64_t m_latinIgnoredHashes[64]{};
+    int m_latinIgnoredHead{0};
+    int m_latinIgnoredCount{0};
+
+    void clearLatinWordState() {
+        m_latinTokenLen = 0;
+        m_latinToken[0] = 0;
+        m_latinWordTouchedByEdit = false;
+        m_latinHasPendingUndo = false;
+        m_latinPendingRawLen = 0;
+        m_latinPendingRaw[0] = 0;
+        m_latinPendingReplacementLen = 0;
+        m_latinPendingReplacement[0] = 0;
+        m_latinPendingBoundaryCp = 0;
+    }
+
+    void resetAllState() {
+        clearWordState();
+        clearLatinWordState();
+        m_latinInBacktick = false;
+        m_latinTechSuppressed = false;
+        m_latinPrecededByMacroDelimiter = false;
+        m_latinIgnoredHead = 0;
+        m_latinIgnoredCount = 0;
+    }
+
     void clearWordState() {
+        if (m_typingLanguage != TypingLanguage::Vietnamese) {
+            clearLatinWordState();
+        }
         m_rawLen = 0;
         m_rawWord[0] = 0;
         m_displayedLen = 0;
@@ -1104,6 +2049,12 @@ struct NativeEngineState {
 
     void saveUndoSnapshot();
     void setInputMethod(InputMethod method);
+    void setTypingLanguage(TypingLanguage language);
+    void rememberLatinIgnoredHash(uint64_t h);
+    bool isLatinIgnoredHash(uint64_t h) const;
+    int32_t commitLatinWord(uint32_t boundaryCp);
+    int32_t feedLatinChar(uint32_t codepoint);
+    int32_t feedLatinBackspace();
     static bool isWordBoundaryDelimiter(uint32_t cp);
     static bool isAsciiBaseVowel(wchar_t lowerCh);
     static wchar_t renderTokenWithTone(const SyllableToken &tok, int tone);
@@ -1146,6 +2097,387 @@ void NativeEngineState::setInputMethod(InputMethod method) {
         m_inputMethod = method;
         clearWordState();
     }
+}
+
+void NativeEngineState::setTypingLanguage(TypingLanguage language) {
+    if (m_typingLanguage != language) {
+        m_typingLanguage = language;
+        clearWordState();
+        clearLatinWordState();
+        m_latinInBacktick = false;
+        m_latinTechSuppressed = false;
+        m_latinPrecededByMacroDelimiter = false;
+        m_afterDigit = false;
+    }
+}
+
+void NativeEngineState::rememberLatinIgnoredHash(uint64_t h) {
+    for (int i = 0; i < m_latinIgnoredCount; ++i) {
+        const int idx = (m_latinIgnoredHead + i) % 64;
+        if (m_latinIgnoredHashes[idx] == h) return;
+    }
+    if (m_latinIgnoredCount < 64) {
+        const int idx = (m_latinIgnoredHead + m_latinIgnoredCount) % 64;
+        m_latinIgnoredHashes[idx] = h;
+        ++m_latinIgnoredCount;
+    } else {
+        m_latinIgnoredHashes[m_latinIgnoredHead] = h;
+        m_latinIgnoredHead = (m_latinIgnoredHead + 1) % 64;
+    }
+}
+
+bool NativeEngineState::isLatinIgnoredHash(uint64_t h) const {
+    for (int i = 0; i < m_latinIgnoredCount; ++i) {
+        const int idx = (m_latinIgnoredHead + i) % 64;
+        if (m_latinIgnoredHashes[idx] == h) return true;
+    }
+    return false;
+}
+
+static bool isLatinElisionPrefix(TypingLanguage lang, const wchar_t *tok, int len) {
+    if (len < 1 || len > 4) return false;
+    wchar_t lo[8]{};
+    for (int i = 0; i < len; ++i) lo[i] = static_cast<wchar_t>(toLowerCodepointGlobal(static_cast<uint32_t>(tok[i])));
+    if (lang == TypingLanguage::French) {
+        if (len == 1) {
+            return lo[0] == L'l' || lo[0] == L'd' || lo[0] == L'j' || lo[0] == L'c' ||
+                   lo[0] == L'm' || lo[0] == L't' || lo[0] == L's' || lo[0] == L'n';
+        }
+        return (len == 2 && lo[0] == L'q' && lo[1] == L'u');
+    }
+    if (lang == TypingLanguage::Italian) {
+        if (len == 1) return lo[0] == L'l' || lo[0] == L'd' || lo[0] == L'c' || lo[0] == L's';
+        if (len == 2) return lo[0] == L'u' && lo[1] == L'n';
+        if (len == 3) return lo[0] == L'a' && lo[1] == L'l' && lo[2] == L'l';
+        if (len == 4) {
+            return (lo[0] == L'n' && lo[1] == L'e' && lo[2] == L'l' && lo[3] == L'l') ||
+                   (lo[0] == L'd' && lo[1] == L'a' && lo[2] == L'l' && lo[3] == L'l') ||
+                   (lo[0] == L's' && lo[1] == L'u' && lo[2] == L'l' && lo[3] == L'l') ||
+                   (lo[0] == L'd' && lo[1] == L'e' && lo[2] == L'l' && lo[3] == L'l') ||
+                   (lo[0] == L'c' && lo[1] == L'o' && lo[2] == L'l' && lo[3] == L'l');
+        }
+    }
+    return false;
+}
+
+static bool isLatinWordBoundaryChar(uint32_t cp) {
+    if (cp == ' ' || cp == '\t' || cp == '\r' || cp == '\n') return true;
+    switch (cp) {
+    case ',': case '.': case '!': case '?': case ';': case ':':
+    case ')': case ']': case '}': case '"': case 0x00BB: case 0x201D:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool isLatinTechnicalSuppressor(uint32_t cp) {
+    if (cp >= '0' && cp <= '9') return true;
+    switch (cp) {
+    case '/': case '\\': case '_': case '-': case '=': case '@':
+    case '#': case '$': case '%': case '^': case '&': case '*':
+    case '+': case '<': case '>': case '|': case '~':
+        return true;
+    default:
+        return false;
+    }
+}
+
+static int32_t countWideUtf16Units(const wchar_t *wstr, int len) {
+    int32_t units = 0;
+    for (int i = 0; i < len; ++i) {
+        const uint32_t cp = static_cast<uint32_t>(wstr[i]);
+        units += (cp > 0xFFFFu) ? 2 : 1;
+    }
+    return units;
+}
+
+int32_t NativeEngineState::commitLatinWord(uint32_t boundaryCp) {
+    m_lastBackspaces = 0;
+    m_lastTextUtf8[0] = '\0';
+    m_lastCommitDiffBackspaces = 0;
+    m_lastCommitDiffTextUtf8[0] = '\0';
+    m_lastIsOverride = false;
+
+    const int rawLen = m_latinTokenLen;
+    if (rawLen <= 0) {
+        m_latinWordTouchedByEdit = false;
+        m_latinPrecededByMacroDelimiter = isMacroTechnicalDelimiter(boundaryCp);
+        if (boundaryCp == ' ' || boundaryCp == '\t' || boundaryCp == '\r' || boundaryCp == '\n') {
+            m_latinTechSuppressed = false;
+        }
+        if (boundaryCp == '\r' || boundaryCp == '\n') {
+            m_latinInBacktick = false;
+        }
+        if (boundaryCp == '.') {
+            m_latinTechSuppressed = true;
+        }
+        return static_cast<int32_t>(Action::PassThrough);
+    }
+
+    char rawUtf8[kMaxUtf8Bytes]{};
+    encodeWideToUtf8(m_latinToken, rawLen, rawUtf8, kMaxUtf8Bytes);
+    const std::string rawStr(rawUtf8);
+    const int langId = static_cast<int>(m_typingLanguage);
+
+    std::string replacementUtf8;
+    bool hit = false;
+
+    // 1. Per-language macro expansion first
+    if (m_macroEnabled && !shouldSuppressMacroExpansion(m_latinPrecededByMacroDelimiter, boundaryCp)) {
+        hit = GlobalMacroStore::instance().lookup(langId, rawStr, replacementUtf8);
+    }
+
+    // 2. Auto-Accent / Auto-Fix lookup
+    if (!hit && m_latinAutoAccent && !m_latinInBacktick && !m_latinTechSuppressed && !m_latinWordTouchedByEdit) {
+        const std::vector<uint32_t> cps = decodeUtf8Codepoints(rawStr);
+        bool hasLetter = false;
+        bool hasDigit = false;
+        bool seenUpper = false;
+        bool seenLower = false;
+        bool camelCase = false;
+        for (size_t i = 0; i < cps.size(); ++i) {
+            const uint32_t c = cps[i];
+            if (c >= '0' && c <= '9') {
+                hasDigit = true;
+                break;
+            }
+            if (isLetterCodepointGlobal(c)) {
+                hasLetter = true;
+                if (isUpperCodepointGlobal(c)) {
+                    if (seenLower) {
+                        camelCase = true;
+                        break;
+                    }
+                    seenUpper = true;
+                } else {
+                    seenLower = true;
+                }
+            }
+        }
+
+        const bool allCaps = seenUpper && !seenLower;
+        const bool skipShortAcronym = allCaps && ((langId == 1 && cps.size() < 4) || (langId != 1 && cps.size() < 5));
+        if (hasLetter && !hasDigit && !camelCase && !skipShortAcronym) {
+            const std::string lowerUtf8 = utf8ToLowerGlobal(rawStr);
+            const std::vector<uint32_t> lowerCps = decodeUtf8Codepoints(lowerUtf8);
+            wchar_t lowerWide[64]{};
+            int lowerWideLen = 0;
+            bool allBmp = true;
+            for (uint32_t c : lowerCps) {
+                if (c > 0xFFFFu || lowerWideLen >= 63) { allBmp = false; break; }
+                lowerWide[lowerWideLen++] = static_cast<wchar_t>(c);
+            }
+            if (allBmp && lowerWideLen > 0) {
+                const uint64_t h = fnv1aHash(lowerWide, lowerWideLen);
+                if (!isLatinIgnoredHash(h)) {
+                    std::string candUtf8;
+                    if (lookupGlobalLatinPair(langId, lowerUtf8, h, candUtf8)) {
+                        if (allCaps) {
+                            const bool hasGermanSharpS = (candUtf8.find("\xC3\x9F") != std::string::npos);
+                            if (!hasGermanSharpS) {
+                                replacementUtf8 = utf8ToUpperGlobal(candUtf8);
+                                hit = true;
+                            }
+                        } else if (!cps.empty() && isUpperCodepointGlobal(cps[0])) {
+                            replacementUtf8 = utf8UpperFirstGlobal(candUtf8);
+                            hit = true;
+                        } else {
+                            replacementUtf8 = candUtf8;
+                            hit = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    int32_t result = static_cast<int32_t>(Action::PassThrough);
+    if (hit && !replacementUtf8.empty() && replacementUtf8 != rawStr) {
+        const std::vector<uint32_t> repCps = decodeUtf8Codepoints(replacementUtf8);
+        wchar_t repWide[128]{};
+        int repWideLen = 0;
+        for (uint32_t c : repCps) {
+            if (repWideLen >= 127) break;
+            repWide[repWideLen++] = static_cast<wchar_t>(c);
+        }
+        repWide[repWideLen] = 0;
+
+        m_latinHasPendingUndo = (rawLen < 64 && repWideLen < 128);
+        if (m_latinHasPendingUndo) {
+            for (int i = 0; i < rawLen; ++i) m_latinPendingRaw[i] = m_latinToken[i];
+            m_latinPendingRaw[rawLen] = 0;
+            m_latinPendingRawLen = rawLen;
+            for (int i = 0; i < repWideLen; ++i) m_latinPendingReplacement[i] = repWide[i];
+            m_latinPendingReplacement[repWideLen] = 0;
+            m_latinPendingReplacementLen = repWideLen;
+            m_latinPendingBoundaryCp = boundaryCp;
+        }
+
+        const int32_t fullBs = countWideUtf16Units(m_latinToken, rawLen);
+        int commonPrefix = 0;
+        const int minLen = (rawLen < repWideLen) ? rawLen : repWideLen;
+        while (commonPrefix < minLen && m_latinToken[commonPrefix] == repWide[commonPrefix]) {
+            ++commonPrefix;
+        }
+        const int32_t diffBs = countWideUtf16Units(m_latinToken + commonPrefix, rawLen - commonPrefix);
+        char diffUtf8[kMaxUtf8Bytes]{};
+        encodeWideToUtf8(repWide + commonPrefix, repWideLen - commonPrefix, diffUtf8, kMaxUtf8Bytes);
+
+        m_lastBackspaces = fullBs;
+        std::strncpy(m_lastTextUtf8, replacementUtf8.c_str(), kMaxUtf8Bytes - 1);
+        m_lastTextUtf8[kMaxUtf8Bytes - 1] = '\0';
+        m_lastCommitDiffBackspaces = diffBs;
+        std::strncpy(m_lastCommitDiffTextUtf8, diffUtf8, kMaxUtf8Bytes - 1);
+        m_lastCommitDiffTextUtf8[kMaxUtf8Bytes - 1] = '\0';
+        m_lastIsOverride = true;
+        result = static_cast<int32_t>(Action::Commit);
+    }
+
+    m_latinTokenLen = 0;
+    m_latinToken[0] = 0;
+    m_latinWordTouchedByEdit = false;
+    m_latinPrecededByMacroDelimiter = isMacroTechnicalDelimiter(boundaryCp);
+    if (boundaryCp == '.') {
+        m_latinTechSuppressed = true;
+    } else if (boundaryCp == ' ' || boundaryCp == '\t' || boundaryCp == '\r' || boundaryCp == '\n') {
+        m_latinTechSuppressed = false;
+    }
+    if (boundaryCp == '\r' || boundaryCp == '\n') {
+        m_latinInBacktick = false;
+    }
+    return result;
+}
+
+int32_t NativeEngineState::feedLatinChar(uint32_t codepoint) {
+    m_latinHasPendingUndo = false;
+    m_lastBackspaces = 0;
+    m_lastTextUtf8[0] = '\0';
+    m_lastCommitDiffBackspaces = 0;
+    m_lastCommitDiffTextUtf8[0] = '\0';
+    m_lastIsOverride = false;
+
+    if (codepoint == '`') {
+        m_latinInBacktick = !m_latinInBacktick;
+        m_latinTokenLen = 0;
+        m_latinToken[0] = 0;
+        m_latinWordTouchedByEdit = false;
+        m_latinTechSuppressed = false;
+        m_latinPrecededByMacroDelimiter = true;
+        return static_cast<int32_t>(Action::PassThrough);
+    }
+
+    if (codepoint == '\'' || codepoint == 0x2019) {
+        if ((m_typingLanguage == TypingLanguage::French || m_typingLanguage == TypingLanguage::Italian) &&
+            isLatinElisionPrefix(m_typingLanguage, m_latinToken, m_latinTokenLen)) {
+            m_latinTokenLen = 0;
+            m_latinToken[0] = 0;
+            m_latinWordTouchedByEdit = false;
+            m_latinTechSuppressed = false;
+            m_latinPrecededByMacroDelimiter = false;
+            return static_cast<int32_t>(Action::PassThrough);
+        }
+        if (m_latinTokenLen < 63 && !m_latinTechSuppressed && !m_latinInBacktick) {
+            m_latinToken[m_latinTokenLen++] = static_cast<wchar_t>(codepoint);
+            m_latinToken[m_latinTokenLen] = 0;
+        } else {
+            m_latinTokenLen = 0;
+            m_latinToken[0] = 0;
+        }
+        return static_cast<int32_t>(Action::PassThrough);
+    }
+
+    if (isLatinWordBoundaryChar(codepoint)) {
+        return commitLatinWord(codepoint);
+    }
+
+    if (isLatinTechnicalSuppressor(codepoint)) {
+        m_latinTokenLen = 0;
+        m_latinToken[0] = 0;
+        m_latinWordTouchedByEdit = false;
+        m_latinTechSuppressed = true;
+        m_latinPrecededByMacroDelimiter = isMacroTechnicalDelimiter(codepoint);
+        return static_cast<int32_t>(Action::PassThrough);
+    }
+
+    if (codepoint == '(' || codepoint == '[' || codepoint == '{') {
+        m_latinTokenLen = 0;
+        m_latinToken[0] = 0;
+        m_latinWordTouchedByEdit = false;
+        m_latinTechSuppressed = false;
+        m_latinPrecededByMacroDelimiter = true;
+        return static_cast<int32_t>(Action::PassThrough);
+    }
+
+    if (isLetterCodepointGlobal(codepoint)) {
+        if (!m_latinInBacktick && !m_latinTechSuppressed) {
+            if (m_latinTokenLen < 63) {
+                m_latinToken[m_latinTokenLen++] = static_cast<wchar_t>(codepoint);
+                m_latinToken[m_latinTokenLen] = 0;
+            } else {
+                m_latinWordTouchedByEdit = true;
+            }
+        }
+        return static_cast<int32_t>(Action::PassThrough);
+    }
+
+    m_latinTokenLen = 0;
+    m_latinToken[0] = 0;
+    m_latinWordTouchedByEdit = false;
+    m_latinPrecededByMacroDelimiter = isMacroTechnicalDelimiter(codepoint);
+    return static_cast<int32_t>(Action::PassThrough);
+}
+
+int32_t NativeEngineState::feedLatinBackspace() {
+    m_lastBackspaces = 0;
+    m_lastTextUtf8[0] = '\0';
+    m_lastCommitDiffBackspaces = 0;
+    m_lastCommitDiffTextUtf8[0] = '\0';
+    m_lastIsOverride = false;
+
+    if (m_latinHasPendingUndo && m_latinTokenLen == 0) {
+        wchar_t lowerWide[64]{};
+        for (int i = 0; i < m_latinPendingRawLen; ++i) {
+            lowerWide[i] = static_cast<wchar_t>(toLowerCodepointGlobal(static_cast<uint32_t>(m_latinPendingRaw[i])));
+        }
+        if (m_latinPendingRawLen > 0) {
+            rememberLatinIgnoredHash(fnv1aHash(lowerWide, m_latinPendingRawLen));
+        }
+
+        const int32_t bs = countWideUtf16Units(m_latinPendingReplacement, m_latinPendingReplacementLen) +
+                           (m_latinPendingBoundaryCp != 0 ? 1 : 0);
+        char rawUtf8[kMaxUtf8Bytes]{};
+        encodeWideToUtf8(m_latinPendingRaw, m_latinPendingRawLen, rawUtf8, kMaxUtf8Bytes);
+
+        for (int i = 0; i < m_latinPendingRawLen; ++i) m_latinToken[i] = m_latinPendingRaw[i];
+        m_latinTokenLen = m_latinPendingRawLen;
+        m_latinToken[m_latinTokenLen] = 0;
+        m_latinWordTouchedByEdit = true;
+
+        m_latinHasPendingUndo = false;
+        m_latinPendingRawLen = 0;
+        m_latinPendingReplacementLen = 0;
+        m_latinPendingBoundaryCp = 0;
+
+        m_lastBackspaces = bs;
+        m_lastCommitDiffBackspaces = bs;
+        std::strncpy(m_lastTextUtf8, rawUtf8, kMaxUtf8Bytes - 1);
+        m_lastTextUtf8[kMaxUtf8Bytes - 1] = '\0';
+        std::strncpy(m_lastCommitDiffTextUtf8, rawUtf8, kMaxUtf8Bytes - 1);
+        m_lastCommitDiffTextUtf8[kMaxUtf8Bytes - 1] = '\0';
+        m_lastIsOverride = true;
+        return static_cast<int32_t>(Action::Replace);
+    }
+
+    m_latinHasPendingUndo = false;
+    if (m_latinTokenLen > 0) {
+        --m_latinTokenLen;
+        m_latinToken[m_latinTokenLen] = 0;
+        m_latinWordTouchedByEdit = true;
+    } else {
+        m_latinWordTouchedByEdit = false;
+    }
+    return static_cast<int32_t>(Action::PassThrough);
 }
 
 bool NativeEngineState::isWordBoundaryDelimiter(uint32_t cp) {
@@ -2336,6 +3668,7 @@ bool NativeEngineState::tryComposeMixedCaseCompound(wchar_t *outBuf, int maxLen)
         sub.m_smartBilingual = m_smartBilingual;
         sub.m_modernOrthography = m_modernOrthography;
         sub.m_quickTelex = m_quickTelex;
+        sub.m_extendedTelexW = m_extendedTelexW;
         sub.m_relaxedCoda = false;
         sub.m_inEnglishContext = !isVni;
         sub.m_lastWordWasEnglishAnchor = !isVni;
@@ -2520,8 +3853,9 @@ bool NativeEngineState::applyTelexCharacter(wchar_t ch, wchar_t lowerCh, bool is
                 if (m_tokens[0].shape == 0 && (hasVnFeature || allowPlainPostCodaStrokeD) && !m_nonAdjacentCircumflex) {
                     wchar_t rawLower[kMaxWordTokens]{};
                     for (int i = 0; i < m_rawLen; ++i) rawLower[i] = toLowerAscii(m_rawWord[i]);
-                    if (!isUnconditionalEnglishWord(rawLower, m_rawLen) &&
-                        !isContextEnglishCollisionWord(rawLower, m_rawLen)) {
+                    if (!m_smartBilingual ||
+                        (!isUnconditionalEnglishWord(rawLower, m_rawLen) &&
+                         !isContextEnglishCollisionWord(rawLower, m_rawLen))) {
                         m_tokens[0].shape = 4;
                         if (hasVnFeature || isValidVietnameseSyllable()) {
                             m_lastShapeKey = L'd';
@@ -2826,7 +4160,7 @@ bool NativeEngineState::applyTelexCharacter(wchar_t ch, wchar_t lowerCh, bool is
                 const bool stemWasValidVn = rawWordStartsNonW() && isValidVietnameseSyllable();
                 if ((hasCoda || vEnd > vStart) && stemWasValidVn) {
                     bool isEnglishUntonedHornBreveCodaStem = false;
-                    if (hasCoda && m_tone == 0 && !hasCompoundUoOrStrokeD() && m_rawLen >= 2) {
+                    if (m_smartBilingual && hasCoda && m_tone == 0 && !hasCompoundUoOrStrokeD() && m_rawLen >= 2) {
                         wchar_t stemLower[kMaxWordTokens]{};
                         const int stemRawLen = m_rawLen - 1;
                         for (int i = 0; i < stemRawLen; ++i) {
@@ -2943,7 +4277,9 @@ bool NativeEngineState::applyTelexCharacter(wchar_t ch, wchar_t lowerCh, bool is
             }
             bool hasStrokeD = (m_tokenLen == 1 && m_tokens[0].baseLower == L'd' && m_tokens[0].shape == 4);
             bool isSingleOnsetPreVowelToneBeforeW = (m_preVowelTone && m_tokenLen == 1 && m_lastToneKey == L's' && m_tokens[0].baseLower != L's');
-            if (!hasStrokeD && !isSingleOnsetPreVowelToneBeforeW && isValidInitialOnset(initStr, initLen, false) && m_tokenLen < kMaxWordTokens) {
+            if ((!hasStrokeD || m_extendedTelexW) && !isSingleOnsetPreVowelToneBeforeW &&
+                isValidInitialOnset(initStr, initLen, hasStrokeD && m_extendedTelexW) &&
+                m_tokenLen < kMaxWordTokens) {
                 m_tokens[m_tokenLen++] = SyllableToken{ L'u', isUpper, 2 };
                 m_lastShapeKey = L'w';
                 m_lastToneKey = 0;
@@ -3528,6 +4864,9 @@ int32_t NativeEngineState::emitIncrementalReplacement(const wchar_t *priorDispla
 }
 
 int32_t NativeEngineState::feedChar(uint32_t codepoint) {
+    if (m_typingLanguage != TypingLanguage::Vietnamese) {
+        return feedLatinChar(codepoint);
+    }
     if (m_armedAfterSpace) {
         m_armedAfterSpace = false;
         m_hasUndoSnapshot = false;
@@ -3725,7 +5064,7 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
                 }
                 wchar_t rawLowerTmp[kMaxWordTokens]{};
                 for (int i = 0; i < m_rawLen; ++i) rawLowerTmp[i] = toLowerAscii(m_rawWord[i]);
-                if (hasShapeOrTone && !isUnconditionalEnglishWord(rawLowerTmp, m_rawLen)) {
+                if (hasShapeOrTone && (!m_smartBilingual || !isUnconditionalEnglishWord(rawLowerTmp, m_rawLen))) {
                     saveUndoSnapshot();
                     m_tokens[m_tokenLen++] = SyllableToken{ L'n', isUpper, 0 };
                     m_tokens[m_tokenLen++] = SyllableToken{ L'g', isUpper, 0 };
@@ -3827,9 +5166,15 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
                 vEndNow == m_tokenLen - 1 &&
                 lowerCh == m_tokens[vEndNow].baseLower &&
                 rawWordStartsNonW();
+            const bool isSyntheticUHornPendingU =
+                m_uHornFromOwnW &&
+                vStartNow >= 0 && vStartNow == vEndNow &&
+                m_tokens[vEndNow].baseLower == L'u' && m_tokens[vEndNow].shape == 2 &&
+                lowerCh == L'u';
             const bool isTonedOpenSameVowelRepeat =
                 (!hasCodaNow &&
                  m_tone != 0 &&
+                 !isSyntheticUHornPendingU &&
                  (vStartNow > 0 || (vStartNow == 0 && m_tokens[vEndNow].shape != 0)) &&
                  vEndNow == m_tokenLen - 1 &&
                  lowerCh == m_tokens[vEndNow].baseLower &&
@@ -3945,6 +5290,9 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
 }
 
 int32_t NativeEngineState::feedBackspace() {
+    if (m_typingLanguage != TypingLanguage::Vietnamese) {
+        return feedLatinBackspace();
+    }
     if (!isComposing()) {
         m_afterDigit = false;
         m_precededByLeadingSlash = false;
@@ -4038,6 +5386,7 @@ int32_t NativeEngineState::feedBackspace() {
                 sub.m_smartBilingual = m_smartBilingual;
                 sub.m_modernOrthography = m_modernOrthography;
                 sub.m_quickTelex = m_quickTelex;
+                sub.m_extendedTelexW = m_extendedTelexW;
                 sub.m_relaxedCoda = false;
                 sub.m_inEnglishContext = !isVni;
                 sub.m_lastWordWasEnglishAnchor = !isVni;
@@ -4246,6 +5595,9 @@ int32_t NativeEngineState::feedBackspace() {
 }
 
 int32_t NativeEngineState::commitWord() {
+    if (m_typingLanguage != TypingLanguage::Vietnamese) {
+        return commitLatinWord(0);
+    }
     if (m_displayedLen == 0) {
         m_afterDigit = false;
         m_armedAfterSpace = false;
@@ -4625,7 +5977,7 @@ int32_t NativeEngineState::commitWord() {
     } else {
         const bool isInlineTelexDigitTech =
             (m_inputMethod == InputMethod::Telex && isAsciiDigit(m_pendingBoundaryCp) && m_hadVietnameseInSentence);
-        if (!isInlineTelexDigitTech &&
+        if (m_smartBilingual && !isInlineTelexDigitTech &&
             (wasBilingualRestore || (!isValidVietnameseSyllable() && !m_classicOrVniEscape && !m_telexToneEscape && !m_overflowLocked && !isOpenSameVowelExtension() && !isSingleModifiedVowelOverflow() && finalLen >= 2) || isUnconditionalEnglishWord(rawLower, m_rawLen) || isAnchor)) {
             m_inEnglishContext = true;
             m_inVietnameseContext = false;
@@ -4762,7 +6114,7 @@ int32_t NativeEngineState::commitWord() {
 
 
 
-static_assert(sizeof(NativeEngineState) <= 4608, "NativeEngineState exceeds m_opaqueState buffer");
+static_assert(sizeof(NativeEngineState) <= 6656, "NativeEngineState exceeds m_opaqueState buffer");
 
 inline NativeEngineState *getImpl(uint8_t *buf) {
     return reinterpret_cast<NativeEngineState *>(buf);
@@ -4819,6 +6171,7 @@ void WindowsNativeEngine::reset() {
     impl->m_pendingBoundaryCp = 0;
     impl->m_prevCollisionDisplayedLen = 0;
     impl->m_prevCollisionRawLen = 0;
+    impl->resetAllState();
     clearWordState();
 }
 
@@ -4829,8 +6182,11 @@ void WindowsNativeEngine::clearWordState() {
     impl->m_modernOrthography = m_modernOrthography;
     impl->m_grammarProfile = m_grammarProfile;
     impl->m_quickTelex = m_quickTelex;
+    impl->m_extendedTelexW = m_extendedTelexW;
     impl->m_relaxedCoda = m_relaxedCoda;
     impl->m_macroEnabled = m_macroEnabled;
+    impl->setTypingLanguage(m_typingLanguage);
+    impl->m_latinAutoAccent = m_latinAutoAccent;
     impl->clearWordState();
     m_composingFlag = false;
     m_activeWordFlag = false;
@@ -4859,8 +6215,11 @@ int32_t WindowsNativeEngine::feedChar(uint32_t codepoint) {
     impl->m_modernOrthography = m_modernOrthography;
     impl->m_grammarProfile = m_grammarProfile;
     impl->m_quickTelex = m_quickTelex;
+    impl->m_extendedTelexW = m_extendedTelexW;
     impl->m_relaxedCoda = m_relaxedCoda;
     impl->m_macroEnabled = m_macroEnabled;
+    impl->setTypingLanguage(m_typingLanguage);
+    impl->m_latinAutoAccent = m_latinAutoAccent;
     int32_t act = impl->feedChar(codepoint);
     syncOut(this, impl, m_lastBackspaces, m_lastTextUtf8, m_lastCommitDiffBackspaces, m_lastCommitDiffTextUtf8, m_composingFlag, m_activeWordFlag);
     return act;
@@ -4873,8 +6232,11 @@ int32_t WindowsNativeEngine::feedBackspace() {
     impl->m_modernOrthography = m_modernOrthography;
     impl->m_grammarProfile = m_grammarProfile;
     impl->m_quickTelex = m_quickTelex;
+    impl->m_extendedTelexW = m_extendedTelexW;
     impl->m_relaxedCoda = m_relaxedCoda;
     impl->m_macroEnabled = m_macroEnabled;
+    impl->setTypingLanguage(m_typingLanguage);
+    impl->m_latinAutoAccent = m_latinAutoAccent;
     int32_t act = impl->feedBackspace();
     syncOut(this, impl, m_lastBackspaces, m_lastTextUtf8, m_lastCommitDiffBackspaces, m_lastCommitDiffTextUtf8, m_composingFlag, m_activeWordFlag);
     return act;
@@ -4887,8 +6249,11 @@ int32_t WindowsNativeEngine::commitWord() {
     impl->m_modernOrthography = m_modernOrthography;
     impl->m_grammarProfile = m_grammarProfile;
     impl->m_quickTelex = m_quickTelex;
+    impl->m_extendedTelexW = m_extendedTelexW;
     impl->m_relaxedCoda = m_relaxedCoda;
     impl->m_macroEnabled = m_macroEnabled;
+    impl->setTypingLanguage(m_typingLanguage);
+    impl->m_latinAutoAccent = m_latinAutoAccent;
     int32_t act = impl->commitWord();
     syncOut(this, impl, m_lastBackspaces, m_lastTextUtf8, m_lastCommitDiffBackspaces, m_lastCommitDiffTextUtf8, m_composingFlag, m_activeWordFlag);
     return act;
@@ -4904,6 +6269,9 @@ void WindowsNativeEngine::resetDefaultMacros() {
 
 bool WindowsNativeEngine::willRestoreOnTelexDigit() const {
     const auto *impl = reinterpret_cast<const NativeEngineState *>(m_opaqueState);
+    if (impl->m_typingLanguage != TypingLanguage::Vietnamese) {
+        return false;
+    }
     if (impl->m_inputMethod != InputMethod::Telex || !impl->m_smartBilingual || impl->m_displayedLen <= 0) {
         return false;
     }
@@ -4913,6 +6281,142 @@ bool WindowsNativeEngine::willRestoreOnTelexDigit() const {
     wchar_t rawLower[kMaxWordTokens]{};
     for (int i = 0; i < impl->m_rawLen; ++i) rawLower[i] = toLowerAscii(impl->m_rawWord[i]);
     return shouldRestoreRawBeforeTelexDigit(rawLower, impl->m_rawLen);
+}
+
+void WindowsNativeEngine::setTypingLanguage(TypingLanguage language) {
+    const int32_t rawLang = static_cast<int32_t>(language);
+    TypingLanguage normalized = (rawLang >= 0 && rawLang <= 7) ? language : TypingLanguage::Vietnamese;
+    m_typingLanguage = normalized;
+    auto *impl = getImpl(m_opaqueState);
+    impl->setTypingLanguage(normalized);
+    syncOut(this, impl, m_lastBackspaces, m_lastTextUtf8, m_lastCommitDiffBackspaces, m_lastCommitDiffTextUtf8, m_composingFlag, m_activeWordFlag);
+}
+
+TypingLanguage WindowsNativeEngine::getTypingLanguage() const {
+    return m_typingLanguage;
+}
+
+void WindowsNativeEngine::setLatinAutoAccent(bool enabled) {
+    m_latinAutoAccent = enabled;
+    getImpl(m_opaqueState)->m_latinAutoAccent = enabled;
+}
+
+bool WindowsNativeEngine::getLatinAutoAccent() const {
+    return m_latinAutoAccent;
+}
+
+bool WindowsNativeEngine::hasLatinPendingUndo() const {
+    const auto *impl = reinterpret_cast<const NativeEngineState *>(m_opaqueState);
+    return impl->m_typingLanguage != TypingLanguage::Vietnamese && impl->m_latinHasPendingUndo && impl->m_latinTokenLen == 0;
+}
+
+bool WindowsNativeEngine::willLatinBoundaryReplace(uint32_t codepoint) const {
+    const auto *impl = reinterpret_cast<const NativeEngineState *>(m_opaqueState);
+    if (impl->m_typingLanguage == TypingLanguage::Vietnamese) {
+        return false;
+    }
+    NativeEngineState tmp = *impl;
+    tmp.m_inputMethod = m_inputMethod;
+    tmp.m_smartBilingual = m_smartBilingual;
+    tmp.m_modernOrthography = m_modernOrthography;
+    tmp.m_grammarProfile = m_grammarProfile;
+    tmp.m_quickTelex = m_quickTelex;
+    tmp.m_extendedTelexW = m_extendedTelexW;
+    tmp.m_relaxedCoda = m_relaxedCoda;
+    tmp.m_macroEnabled = m_macroEnabled;
+    tmp.m_typingLanguage = m_typingLanguage;
+    tmp.m_latinAutoAccent = m_latinAutoAccent;
+    return tmp.feedLatinChar(codepoint) == static_cast<int32_t>(Action::Commit);
+}
+
+uint32_t WindowsNativeEngine::supportedClipboardModes(TypingLanguage language) {
+    constexpr uint32_t kCaseMask = (1u << 4) | (1u << 5) | (1u << 6);
+    switch (language) {
+    case TypingLanguage::Vietnamese:
+        return (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | kCaseMask | (1u << 7) | (1u << 8);
+    case TypingLanguage::Spanish:
+    case TypingLanguage::Portuguese:
+    case TypingLanguage::French:
+    case TypingLanguage::German:
+    case TypingLanguage::Italian:
+        return (1u << 0) | (1u << 3) | kCaseMask;
+    case TypingLanguage::English:
+    case TypingLanguage::Indonesian:
+        return kCaseMask;
+    default:
+        return 0u;
+    }
+}
+
+bool WindowsNativeEngine::convertClipboardUtf8(
+    const char *inputUtf8,
+    ClipboardCharsetMode mode,
+    TypingLanguage language,
+    char *outUtf8,
+    int32_t maxOut,
+    int32_t *outLen
+) {
+    if (outLen) *outLen = 0;
+    if (!inputUtf8 || !outUtf8 || maxOut <= 0) return false;
+    const int32_t m = static_cast<int32_t>(mode);
+    if (m < 0 || m > 8) return false;
+    if ((supportedClipboardModes(language) & (1u << static_cast<uint32_t>(m))) == 0u) {
+        return false;
+    }
+    static constexpr size_t kMaxClipboardUtf8InputBytes = 8u * 1024u * 1024u;
+    const size_t inLen = strnlen(inputUtf8, kMaxClipboardUtf8InputBytes + 1u);
+    if (inLen == 0u || inLen > kMaxClipboardUtf8InputBytes) {
+        return false;
+    }
+#if defined(__cpp_exceptions)
+    try {
+#endif
+    const std::string inStr(inputUtf8, inLen);
+    std::string converted;
+    switch (mode) {
+    case ClipboardCharsetMode::AutoNormalize:
+        converted = normalizeNfcUtf8(inStr);
+        break;
+    case ClipboardCharsetMode::Tcvn3ToUnicode:
+        converted = tcvn3ToUnicodeUtf8(inStr);
+        break;
+    case ClipboardCharsetMode::VniWindowsToUnicode:
+        converted = vniWindowsToUnicodeUtf8(inStr);
+        break;
+    case ClipboardCharsetMode::StripDiacritics:
+        converted = stripDiacriticsUtf8(inStr);
+        break;
+    case ClipboardCharsetMode::Uppercase:
+        converted = convertCaseUtf8(inStr, 4);
+        break;
+    case ClipboardCharsetMode::Lowercase:
+        converted = convertCaseUtf8(inStr, 5);
+        break;
+    case ClipboardCharsetMode::TitleCase:
+        converted = convertCaseUtf8(inStr, 6);
+        break;
+    case ClipboardCharsetMode::UnicodeToTcvn3:
+        converted = unicodeToTcvn3Utf8(inStr);
+        break;
+    case ClipboardCharsetMode::UnicodeToVniWindows:
+        converted = unicodeToVniWindowsUtf8(inStr);
+        break;
+    default:
+        return false;
+    }
+    if (converted.size() >= static_cast<size_t>(maxOut)) {
+        return false;
+    }
+    std::memcpy(outUtf8, converted.data(), converted.size());
+    outUtf8[converted.size()] = '\0';
+    if (outLen) *outLen = static_cast<int32_t>(converted.size());
+    return true;
+#if defined(__cpp_exceptions)
+    } catch (...) {
+        if (outLen) *outLen = 0;
+        return false;
+    }
+#endif
 }
 
 void NativeEngineState::appendContextWord(const char *contextWord) {
@@ -5220,6 +6724,7 @@ void WindowsNativeEngine::syncSurroundingContext(const char *beforeContextUtf8) 
     impl->m_modernOrthography = m_modernOrthography;
     impl->m_grammarProfile = m_grammarProfile;
     impl->m_quickTelex = m_quickTelex;
+    impl->m_extendedTelexW = m_extendedTelexW;
     impl->m_relaxedCoda = m_relaxedCoda;
     impl->m_macroEnabled = m_macroEnabled;
     impl->syncSurroundingContext(beforeContextUtf8);
@@ -5326,7 +6831,7 @@ bool NativeEngineState::tryRehydrateAndFeed(const wchar_t *precedingWord, int wo
         return false;
     }
 
-    if (!hasPreExistingVn) {
+    if (m_smartBilingual && !hasPreExistingVn) {
         wchar_t rawLower[kMaxWordTokens]{};
         for (int i = 0; i < temp.m_rawLen; ++i) {
             rawLower[i] = toLowerAscii(temp.m_rawWord[i]);
@@ -5361,6 +6866,7 @@ bool WindowsNativeEngine::tryRehydrateAndFeed(const wchar_t *precedingWord, int 
     impl->m_modernOrthography = m_modernOrthography;
     impl->m_grammarProfile = m_grammarProfile;
     impl->m_quickTelex = m_quickTelex;
+    impl->m_extendedTelexW = m_extendedTelexW;
     impl->m_relaxedCoda = m_relaxedCoda;
     impl->m_macroEnabled = m_macroEnabled;
     if (!impl->tryRehydrateAndFeed(precedingWord, wordLen, codepoint)) {
@@ -5417,7 +6923,7 @@ VIELOTUS_CAPI_EXPORT void vielotus_destroy_session(void *session) {
 VIELOTUS_CAPI_EXPORT void vielotus_reset_session(void *session) {
     auto *s = asSession(session);
     if (!s) return;
-    s->impl.clearWordState();
+    s->impl.resetAllState();
     s->impl.m_afterDigit = false;
     s->impl.m_precededByLeadingSlash = false;
     s->impl.m_precededByMacroDelimiter = false;
@@ -5465,6 +6971,12 @@ VIELOTUS_CAPI_EXPORT void vielotus_set_quick_telex(void *session, bool enabled) 
     auto *s = asSession(session);
     if (!s) return;
     s->impl.m_quickTelex = enabled;
+}
+
+VIELOTUS_CAPI_EXPORT void vielotus_set_extended_telex_w(void *session, bool enabled) {
+    auto *s = asSession(session);
+    if (!s) return;
+    s->impl.m_extendedTelexW = enabled;
 }
 
 VIELOTUS_CAPI_EXPORT void vielotus_set_macro_enabled(void *session, bool enabled) {
@@ -5530,6 +7042,12 @@ VIELOTUS_CAPI_EXPORT int32_t vielotus_commit_word(void *session) {
 VIELOTUS_CAPI_EXPORT int32_t vielotus_feed_backspace(void *session) {
     auto *s = asSession(session);
     if (!s) return 0;
+    if (s->impl.m_typingLanguage != vielotus_win::TypingLanguage::Vietnamese) {
+        int32_t act = s->impl.feedBackspace();
+        s->lastAction = act;
+        s->syncStrings();
+        return act;
+    }
     if (s->impl.m_displayedLen == 0) {
         if (s->postCommitBackspaceStep == 1 && s->impl.m_armedAfterSpace) {
             s->postCommitBackspaceStep = 2;
@@ -5707,9 +7225,71 @@ VIELOTUS_CAPI_EXPORT void vielotus_sync_armed_word(void *session, const char *be
 }
 
 VIELOTUS_CAPI_EXPORT const char *vielotus_get_version(void) {
-    return "2.0.11";
+    return "2.0.13";
 }
 
 VIELOTUS_CAPI_EXPORT const char *vielotus_get_build_stamp(void) {
-    return "2.0.11-r19 (PureTSF+OutOfProcSettings+Tray)";
+    return "2.0.13-r24 (PureTSF+DirectMode+DisplayAttrNoUL+WOW64+AppContainerPrefs)";
+}
+
+VIELOTUS_CAPI_EXPORT void vielotus_set_typing_language(void *session, int32_t language) {
+    auto *s = asSession(session);
+    if (!s) return;
+    const int32_t clamped = (language >= 0 && language <= 7) ? language : 0;
+    s->impl.setTypingLanguage(static_cast<vielotus_win::TypingLanguage>(clamped));
+    s->postCommitBackspaceStep = 0;
+    s->lastAction = 4;
+    s->syncStrings();
+}
+
+VIELOTUS_CAPI_EXPORT int32_t vielotus_get_typing_language(void *session) {
+    auto *s = asSession(session);
+    if (!s) return 0;
+    return static_cast<int32_t>(s->impl.m_typingLanguage);
+}
+
+VIELOTUS_CAPI_EXPORT void vielotus_set_latin_auto_accent(void *session, bool enabled) {
+    auto *s = asSession(session);
+    if (!s) return;
+    s->impl.m_latinAutoAccent = enabled;
+}
+
+VIELOTUS_CAPI_EXPORT bool vielotus_get_latin_auto_accent(void *session) {
+    auto *s = asSession(session);
+    if (!s) return true;
+    return s->impl.m_latinAutoAccent;
+}
+
+VIELOTUS_CAPI_EXPORT bool vielotus_has_latin_pending_undo(void *session) {
+    auto *s = asSession(session);
+    if (!s) return false;
+    return s->impl.m_typingLanguage != vielotus_win::TypingLanguage::Vietnamese &&
+           s->impl.m_latinHasPendingUndo &&
+           s->impl.m_latinTokenLen == 0;
+}
+
+VIELOTUS_CAPI_EXPORT uint32_t vielotus_supported_clipboard_modes(int32_t language) {
+    const int32_t clamped = (language >= 0 && language <= 7) ? language : 0;
+    return vielotus_win::WindowsNativeEngine::supportedClipboardModes(
+        static_cast<vielotus_win::TypingLanguage>(clamped)
+    );
+}
+
+VIELOTUS_CAPI_EXPORT bool vielotus_convert_text_charset(
+    const char *input_utf8,
+    int32_t mode,
+    int32_t language,
+    char *out_utf8,
+    int32_t max_out,
+    int32_t *out_len
+) {
+    const int32_t clampedLang = (language >= 0 && language <= 7) ? language : 0;
+    return vielotus_win::WindowsNativeEngine::convertClipboardUtf8(
+        input_utf8,
+        static_cast<vielotus_win::ClipboardCharsetMode>(mode),
+        static_cast<vielotus_win::TypingLanguage>(clampedLang),
+        out_utf8,
+        max_out,
+        out_len
+    );
 }

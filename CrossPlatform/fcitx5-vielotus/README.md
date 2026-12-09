@@ -1,6 +1,6 @@
-# fcitx5-vielotus (Sen Việt for Linux & Windows)
+# fcitx5-vielotus (VieLotus for Linux & Windows)
 
-Plugin tích hợp bộ gõ tiếng Việt thế hệ mới **VieLotus (Sen Việt)** vào hệ thống **Fcitx5**, hỗ trợ cả **Linux (Wayland & X11)** và **Windows (thông qua `fcitx5-windows` / TSF)**.
+Plugin bộ gõ **VieLotus (VieLotusIM)** dành cho hệ thống **Fcitx5**, hỗ trợ cả **Linux (Wayland & X11)** và **Windows (thông qua `fcitx5-windows` / TSF)**, mặc định Tiếng Việt Telex/VNI + Song ngữ thông minh kèm tuỳ chọn 7 ngôn ngữ Latin.
 
 ---
 
@@ -16,11 +16,11 @@ Plugin tích hợp bộ gõ tiếng Việt thế hệ mới **VieLotus (Sen Vi�
 [ fcitx5-vielotus (C++ Engine Plugin) ]
          │
          ▼ (C-ABI vielotus.h)
-[ libVieLotusCAPI (Swift 6 Core Engine) ]
+[ libVieLotusCAPI (Pure C++20 Core Engine — Sources/VieLotusCoreWindows) ]
 ```
 
-* **Core Engine**: Engine C++20 được duy trì riêng cho Linux và Windows. Kết quả benchmark Swift trong README gốc không đại diện cho engine C++ này.
-* **Non-invasive**: Sử dụng chuẩn `Preedit` và `CommitString` của Fcitx5, không giả lập phím ảo Backspace, không nháy chữ trong trình duyệt hay terminal.
+* **Core Engine**: Đồng bộ thuật toán 100% với lõi Swift 6 của macOS, biên dịch thuần C++20 không phụ thuộc Swift toolchain trên Linux/Windows (Primary regression suite: **100.00% — 9.091/9.091**; đối xứng không ngữ cảnh `ambiguous_both_sides`: **97.33% — 365/375**; bảo toàn âm tiết đường gõ duy nhất `whitelist_safe = never`: **100.00% — 182/182**, đo ngày 2026-10-19).
+* **Non-invasive**: Sử dụng chuẩn `Preedit` (`TextFormatFlag::NoFlag` mặc định, có thể bật gạch chân trong cấu hình) và `CommitString` của Fcitx5, không dùng `uinput`, không giả lập phím ảo Backspace.
 
 ---
 
@@ -29,19 +29,21 @@ Plugin tích hợp bộ gõ tiếng Việt thế hệ mới **VieLotus (Sen Vi�
 ### Bước 1: Cài đặt công cụ và thư viện Fcitx5
 * **Ubuntu / Debian**:
   ```bash
-  sudo apt install -y cmake extra-cmake-modules fcitx5 fcitx5-modules-dev libfcitx5core-dev libfcitx5utils-dev
+  sudo apt install -y cmake g++ python3 extra-cmake-modules fcitx5 fcitx5-modules-dev libfcitx5core-dev libfcitx5utils-dev
   ```
 * **Arch Linux**:
   ```bash
-  sudo pacman -S --needed cmake extra-cmake-modules fcitx5 fcitx5-devel
+  sudo pacman -S --needed cmake gcc python extra-cmake-modules fcitx5 fcitx5-devel
   ```
 
-### Bước 2: Biên dịch thư viện lõi `libVieLotusCAPI`
+### Bước 2: Biên dịch thư viện lõi `libVieLotusCAPI` (C++20)
 Từ thư mục gốc của repository:
 ```bash
-swift build -c release --product VieLotusCAPI
+cmake -S CrossPlatform/capi-native -B build/capi-native -DCMAKE_BUILD_TYPE=Release -DVIELOTUS_INSTALL_DEV=ON
+cmake --build build/capi-native -j$(nproc)
+sudo cmake --install build/capi-native
 ```
-Thư viện `.so` sẽ được tạo tại `.build/release/libVieLotusCAPI.so`.
+Thư viện chia sẻ `libVieLotusCAPI.so` sẽ được biên dịch trực tiếp từ `Sources/VieLotusCoreWindows/WindowsNativeEngine.cpp` và cài đặt vào hệ thống.
 
 ### Bước 3: Biên dịch và cài đặt Fcitx5 plugin
 ```bash
@@ -56,18 +58,19 @@ sudo make install
 ```bash
 fcitx5 -r -d
 ```
-Mở `fcitx5-configtool`, thêm **Sen Việt (Telex)** hoặc **Sen Việt (VNI)** vào danh sách bộ gõ.
+Mở `fcitx5-configtool`, thêm **VieLotus (Telex)** hoặc **VieLotus (VNI)** vào danh sách bộ gõ. Nếu cài lẻ `fcitx5-vielotus` trên Debian mà không cài `ibus-vielotus` (nơi chứa `vielotus-settings`), các nút chuyển mã clipboard trên khay Fcitx5 sẽ tự ẩn và nút cài đặt sẽ mở `fcitx5-configtool` nếu có. Để giữ tiếng Việt đồng bộ giữa mọi ứng dụng, đặt `ActiveByDefault=True` và `ShareInputState=All` trong `[Behavior]` của `~/.config/fcitx5/config`.
 
 ---
 
 ## 3. Hướng Dẫn Biên Dịch trên Windows (`fcitx5-windows`)
 
 1. Cài đặt môi trường `MSYS2` / `MinGW-w64` hoặc `MSVC Clang`.
-2. Biên dịch lõi `VieLotusCAPI` trên Windows bằng Swift 6:
+2. Biên dịch lõi `VieLotusCAPI` (C++20) bằng CMake:
    ```cmd
-   swift build -c release --product VieLotusCAPI
+   cmake -S CrossPlatform/capi-native -B build/capi-native -G "Ninja" -DCMAKE_BUILD_TYPE=Release
+   cmake --build build/capi-native
    ```
-   Tạo ra `VieLotusCAPI.dll`.
+   Tạo ra `libVieLotusCAPI.dll` / `VieLotusCAPI.dll`.
 3. Biên dịch addon Fcitx5 với `fcitx5-windows` SDK:
    ```cmd
    cmake -B build -G "Ninja" -DCMAKE_PREFIX_PATH="C:/path/to/fcitx5-windows-sdk"

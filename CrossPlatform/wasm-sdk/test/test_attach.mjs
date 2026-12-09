@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 /*
  * VieLotusIM (Sen Việt) — DOM Adapter (attach) & OS-IME Auto-Yield Test Suite
  * Exercises <input>, <textarea>, contenteditable, input type guardrails,

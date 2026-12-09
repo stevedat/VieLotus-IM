@@ -2,7 +2,9 @@
 """Superficial DEP-8 autopkgtest verifying symbol resolution and package files."""
 
 import ctypes
+import glob
 import os
+import re
 import subprocess
 import sys
 
@@ -26,13 +28,29 @@ def main():
         print(f"Loaded Fcitx5 addon (RTLD_NOW): {lib_path}")
 
     ibus_bin = "/usr/libexec/ibus-engine-vielotus"
+    if not os.path.isfile(ibus_bin):
+        ibus_bin = "/usr/lib/ibus/ibus-engine-vielotus"
     assert os.path.isfile(ibus_bin) and os.access(ibus_bin, os.X_OK), f"Missing {ibus_bin}"
+    fcitx_candidates = glob.glob("/usr/lib/*/fcitx5/vielotus.so") + glob.glob("/usr/lib/fcitx5/vielotus.so")
+    assert fcitx_candidates, "Missing fcitx5/vielotus.so"
+    for elf_path in [ibus_bin, *fcitx_candidates]:
+        undef_syms = subprocess.check_output(["nm", "-D", "-u", elf_path], text=True, errors="replace")
+        for line in undef_syms.splitlines():
+            assert not re.search(r"(preedit|InputPanel)", line, re.IGNORECASE), (
+                f"Forbidden preedit/InputPanel symbol in {elf_path}: {line}"
+            )
     env = os.environ.copy()
     env["LC_ALL"] = "C"
     ldd_out = subprocess.check_output(["ldd", "-r", ibus_bin], env=env, text=True)
     for bad in ("not found", "undefined symbol"):
         assert bad not in ldd_out, f"Dynamic linker error ({bad}) in {ibus_bin}:\n{ldd_out}"
     print(f"Verified dynamic symbols (ldd -r): {ibus_bin}")
+
+    for forbidden in (
+        "/usr/lib/udev/rules.d/70-vielotus-uinput.rules",
+        "/usr/lib/modules-load.d/vielotus-uinput.conf",
+    ):
+        assert not os.path.exists(forbidden), f"Active uinput config should be opt-in only: {forbidden}"
 
     required_files = [
         "/usr/share/fcitx5/addon/vielotus.conf",
@@ -41,6 +59,9 @@ def main():
         "/usr/share/fcitx5/vielotus/typing-modes.yml",
         "/usr/share/ibus/component/vielotus.xml",
         "/usr/share/ibus-vielotus/typing-modes.yml",
+        "/usr/share/doc/libvielotus0/examples/70-vielotus-uinput.rules",
+        "/usr/share/doc/libvielotus0/examples/vielotus-uinput.conf",
+        "/usr/share/doc/libvielotus0/README.Debian",
         "/usr/bin/vielotus-settings",
     ]
     for path in required_files:

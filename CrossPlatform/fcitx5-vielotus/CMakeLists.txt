@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(fcitx5-vielotus VERSION 2.0.11 LANGUAGES C CXX)
+project(fcitx5-vielotus VERSION 2.0.13 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -49,6 +49,7 @@ endif()
 
 include_directories(
     ${VIELOTUS_INCLUDE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/../capi-native/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../common
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
@@ -69,6 +70,7 @@ set_target_properties(vielotus-addon PROPERTIES
     PREFIX ""
     OUTPUT_NAME "vielotus"
 )
+
 # Install addon & inputmethod configuration metadata
 configure_file(vielotus.conf.in vielotus.conf @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/vielotus.conf" DESTINATION "${FCITX_INSTALL_PKGDATADIR}/addon")
