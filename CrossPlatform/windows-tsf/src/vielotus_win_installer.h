@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial */
+/* Copyright (c) 2026 Trần Phát Đạt (Steve Dat) */
 #pragma once
 
 #include <windows.h>
@@ -350,15 +352,22 @@ inline bool IsRunningFromMsixPackage() {
 inline void RemoveClassicStartMenuAndDesktopShortcuts() {
     WCHAR commonProgs[MAX_PATH] = {};
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_COMMON_PROGRAMS, nullptr, 0, commonProgs)) && commonProgs[0] != L'\0') {
-        std::wstring groupDir = std::wstring(commonProgs) + L"\\Sen Vi\u1EC7t (VieLotusIM)";
-        DeleteFileW((groupDir + L"\\C\u00E0i \u0111\u1EB7t Sen Vi\u1EC7t (VieLotusIM).lnk").c_str());
-        DeleteFileW((groupDir + L"\\G\u1EE1 c\u00E0i \u0111\u1EB7t Sen Vi\u1EC7t (VieLotusIM).lnk").c_str());
-        RemoveDirectoryW(groupDir.c_str());
+        std::wstring legacyDir = std::wstring(commonProgs) + L"\\Sen Vi\u1EC7t (VieLotusIM)";
+        DeleteFileW((legacyDir + L"\\C\u00E0i \u0111\u1EB7t Sen Vi\u1EC7t (VieLotusIM).lnk").c_str());
+        DeleteFileW((legacyDir + L"\\G\u1EE1 c\u00E0i \u0111\u1EB7t Sen Vi\u1EC7t (VieLotusIM).lnk").c_str());
+        RemoveDirectoryW(legacyDir.c_str());
         DeleteFileW((std::wstring(commonProgs) + L"\\Sen Vi\u1EC7t (VieLotusIM).lnk").c_str());
+
+        std::wstring groupDir = std::wstring(commonProgs) + L"\\SenBoard";
+        DeleteFileW((groupDir + L"\\C\u00E0i \u0111\u1EB7t SenBoard (VieLotus).lnk").c_str());
+        DeleteFileW((groupDir + L"\\G\u1EE1 c\u00E0i \u0111\u1EB7t SenBoard.lnk").c_str());
+        RemoveDirectoryW(groupDir.c_str());
+        DeleteFileW((std::wstring(commonProgs) + L"\\SenBoard.lnk").c_str());
     }
     WCHAR commonDesktop[MAX_PATH] = {};
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_COMMON_DESKTOPDIRECTORY, nullptr, 0, commonDesktop)) && commonDesktop[0] != L'\0') {
         DeleteFileW((std::wstring(commonDesktop) + L"\\Sen Vi\u1EC7t (VieLotusIM).lnk").c_str());
+        DeleteFileW((std::wstring(commonDesktop) + L"\\SenBoard.lnk").c_str());
     }
 }
 
@@ -416,10 +425,10 @@ inline void RegisterWindowsInstalledAppAndShortcuts(const std::wstring &installD
             &hKey,
             nullptr
         ) == ERROR_SUCCESS && hKey) {
-        static const WCHAR kDisplayName[] = L"Sen Vi\u1EC7t (VieLotusIM) \u2014 B\u1ED9 g\u00F5 Ti\u1EBFng Vi\u1EC7t";
-        static const WCHAR kDisplayVersion[] = L"2.0.11";
-        static const WCHAR kPublisher[] = L"Sen Vi\u1EC7t (VieLotusIM)";
-        static const WCHAR kUrlInfo[] = L"https://github.com/stevedat/VieLotus-IM";
+        static const WCHAR kDisplayName[] = L"SenBoard \u2014 Powered by VieLotus Engine";
+        static const WCHAR kDisplayVersion[] = L"2.1.0";
+        static const WCHAR kPublisher[] = L"SenBoard (VieLotus Engine)";
+        static const WCHAR kUrlInfo[] = L"https://senboard.app";
 
         RegSetValueExW(hKey, L"DisplayName", 0, REG_SZ, reinterpret_cast<const BYTE *>(kDisplayName), static_cast<DWORD>(sizeof(kDisplayName)));
         RegSetValueExW(hKey, L"DisplayVersion", 0, REG_SZ, reinterpret_cast<const BYTE *>(kDisplayVersion), static_cast<DWORD>(sizeof(kDisplayVersion)));
@@ -449,22 +458,22 @@ inline void RegisterWindowsInstalledAppAndShortcuts(const std::wstring &installD
     // Create Start Menu Program Group & Shortcuts
     WCHAR commonProgs[MAX_PATH] = {};
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_COMMON_PROGRAMS, nullptr, 0, commonProgs)) && commonProgs[0] != L'\0') {
-        std::wstring groupDir = std::wstring(commonProgs) + L"\\Sen Vi\u1EC7t (VieLotusIM)";
+        std::wstring groupDir = std::wstring(commonProgs) + L"\\SenBoard";
         CreateDirectoryW(groupDir.c_str(), nullptr);
         CreateShortcutLink(
-            groupDir + L"\\C\u00E0i \u0111\u1EB7t Sen Vi\u1EC7t (VieLotusIM).lnk",
+            groupDir + L"\\C\u00E0i \u0111\u1EB7t SenBoard (VieLotus).lnk",
             iconExe,
             L"--settings",
             installDir,
-            L"M\u1EDF b\u1EA3ng \u0111i\u1EC1u khi\u1EC3n b\u1ED9 g\u00F5 Ti\u1EBFng Vi\u1EC7t Sen Vi\u1EC7t",
+            L"M\u1EDF b\u1EA3ng \u0111i\u1EC1u khi\u1EC3n SenBoard (VieLotus Engine)",
             icoFile
         );
         CreateShortcutLink(
-            groupDir + L"\\G\u1EE1 c\u00E0i \u0111\u1EB7t Sen Vi\u1EC7t (VieLotusIM).lnk",
+            groupDir + L"\\G\u1EE1 c\u00E0i \u0111\u1EB7t SenBoard.lnk",
             uninstallerExe,
             L"--uninstall",
             installDir,
-            L"G\u1EE1 c\u00E0i \u0111\u1EB7t b\u1ED9 g\u00F5 Sen Vi\u1EC7t (VieLotusIM)",
+            L"G\u1EE1 c\u00E0i \u0111\u1EB7t SenBoard (VieLotus Engine)",
             icoFile
         );
     }
@@ -577,8 +586,8 @@ inline int RunFullUninstallFlow(bool quiet) {
     if (!quiet) {
         int ans = MessageBoxW(
             nullptr,
-            L"B\u1EA1n c\u00F3 ch\u1EAFc ch\u1EAFn mu\u1ED1n g\u1EE1 c\u00E0i \u0111\u1EB7t b\u1ED9 g\u00F5 Ti\u1EBFng Vi\u1EC7t Sen Vi\u1EC7t (VieLotusIM) kh\u1ECFi m\u00E1y t\u00EDnh kh\u00F4ng?",
-            L"G\u1EE1 c\u00E0i \u0111\u1EB7t Sen Vi\u1EC7t (VieLotusIM)",
+            L"B\u1EA1n c\u00F3 ch\u1EAFc ch\u1EAFn mu\u1ED1n g\u1EE1 c\u00E0i \u0111\u1EB7t SenBoard (VieLotus Engine) kh\u1ECFi m\u00E1y t\u00EDnh kh\u00F4ng?",
+            L"G\u1EE1 c\u00E0i \u0111\u1EB7t SenBoard",
             MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2 | MB_SETFOREGROUND
         );
         if (ans != IDYES) {
@@ -632,8 +641,8 @@ inline int RunFullUninstallFlow(bool quiet) {
     if (!quiet) {
         MessageBoxW(
             nullptr,
-            L"\u0110\u00E3 g\u1EE1 c\u00E0i \u0111\u1EB7t b\u1ED9 g\u00F5 Sen Vi\u1EC7t (VieLotusIM) kh\u1ECFi h\u1EC7 th\u1ED1ng th\u00E0nh c\u00F4ng.",
-            L"G\u1EE1 c\u00E0i \u0111\u1EB7t Sen Vi\u1EC7t (VieLotusIM)",
+            L"\u0110\u00E3 g\u1EE1 c\u00E0i \u0111\u1EB7t SenBoard (VieLotus Engine) kh\u1ECFi h\u1EC7 th\u1ED1ng th\u00E0nh c\u00F4ng.",
+            L"G\u1EE1 c\u00E0i \u0111\u1EB7t SenBoard",
             MB_ICONINFORMATION | MB_OK | MB_SETFOREGROUND
         );
     }

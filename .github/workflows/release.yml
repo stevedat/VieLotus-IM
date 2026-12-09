@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 2.0.11)'
+        description: 'Release version (e.g. 2.1.0)'
         required: false
         default: ''
 
@@ -34,7 +34,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.0.11}"
+            VERSION="${VERSION:-2.1.0}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -88,7 +88,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.0.11}"
+            VERSION="${VERSION:-2.1.0}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -171,7 +171,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Sources/VieLotusIM/Info.plist)"
-            VERSION="${VERSION:-2.0.11}"
+            VERSION="${VERSION:-2.1.0}"
             TAG="v${VERSION}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -339,16 +339,17 @@ jobs:
 
           ## What's New in {os.environ["TAG"]}
 
-          - **Desktop VI–EN Localization & Settings Polish (macOS, Windows, Linux):**
-            - Added full Auto / Vietnamese / English UI localization (`UILanguagePreference` / `WinL10n` / Linux Settings) across macOS, Windows TSF Control Panel, and Linux Settings.
-            - Added unified Auto launch-at-login toggle, cleaner About tabs, tightened memory lifecycle, macOS Settings focus & slim menu improvements, and a Linux single-instance guard.
-          - **Smart Bilingual Precision (`arm64` & `been`/`bên`):**
-            - Prioritized digit-boundary restoration for hardware & architecture tokens (`arm64`, `x64`, `utf8`).
-            - Added grammatical perfect-tense context arbitration for `"been"` vs Vietnamese `"bên"` (`have/has/had been` and progressive/participle phrases restore `"been"`, while `"bên"` stays Vietnamese in non-perfect contexts).
-          - **Windows Store, Smart App Control & TSF Live Sync:**
-            - Registered Microsoft Store MSIX `VieLotusTIP.dll` and `VieLotusTIP32.dll` in-place inside `WindowsApps` (`CodeIntegrity.cat` preserved) to prevent Smart App Control `0xc0e90002` launch blocks on Windows 11 25H2 (`26200+`).
-            - Synchronized Windows TSF Control Panel UI live with active Windows Taskbar Telex/VNI profiles.
-            - Homebrew Tap (macOS): `brew install --cask stevedat/tap/vielotusim` (or `brew upgrade --cask vielotusim`).
+          - **SenBoard Brand Refresh & Dual-License (`GPL-3.0-only OR LicenseRef-VieLotus-Commercial`):**
+            - Unified **SenBoard** product identity and icon suite across macOS, Windows, and Linux (retaining `VieLotus` / `org.vielotus.*` technical compatibility IDs).
+            - Adopted dual-licensing under unrestricted `GPL-3.0-only` for open-source and Linux distributions alongside optional `LicenseRef-VieLotus-Commercial`.
+          - **Linux Zero-Underline Direct-Commit (IBus & Fcitx5) & Debian Hardening:**
+            - Unified IBus and Fcitx5 on Zero-Underline Direct-Commit defaulting to `forwardKey` with strict opt-in `/dev/uinput`, Fcitx5 per-context config sync & global `ShareInputState`, DFSG-clean lexicon, and `vielotus-settings` v2.1 (8 Latin languages, opt-in autostart, safe GNOME `gsettings` handling).
+          - **Core Engine & Bilingual Precision (Swift & C++20):**
+            - Added language-aware `MacroEngine` lookup (isolating Vietnamese vs English macros).
+            - Updated C++20 core (`extendedTelexW` + 8 Latin languages), split `vielotus_native.h` with additive C-ABI exports, updated freestanding `wasm32` sysroot, and refined bilingual collocation arbitration (`make/want sex`).
+          - **Windows TSF Cross-Process Global VI/EN Persistence:**
+            - Synchronized VI/EN mode toggles across running apps via settings revision tracking while preserving per-app bypass and Remote Desktop isolation (`TSF 38`).
+          - Homebrew Tap (macOS): `brew install --cask stevedat/tap/vielotusim` (or `brew upgrade --cask vielotusim`).
 
           ## Swift CLI regression benchmark
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 # ==============================================================================
-# Sen Việt (VieLotusIM) v2.0.11 — Universal Linux (Multi-Distro & Multi-Arch)
+# SenBoard (Powered by VieLotus Engine) v2.1.0 — Universal Linux (Multi-Distro & Multi-Arch)
 # & macOS One-Line Installer / Uninstaller
 #
 # Supported Linux Distros:
@@ -126,14 +126,14 @@ finalize_linux_integration() {
 uninstall_vielotus() {
     OS_NAME="$(uname -s)"
     if [ "${OS_NAME}" = "Darwin" ]; then
-        echo "🧹 === Đang gỡ cài đặt Sen Việt (VieLotusIM) trên macOS ==="
+        echo "🧹 === Đang gỡ cài đặt SenBoard (Powered by VieLotus Engine) trên macOS ==="
         ${SUDO} pkill -9 -x "VieLotusIM" >/dev/null 2>&1 || true
         ${SUDO} rm -rf "/Library/Input Methods/VieLotusIM.app"
-        echo "✅ Đã gỡ cài đặt Sen Việt trên macOS."
+        echo "✅ Đã gỡ cài đặt SenBoard trên macOS."
         exit 0
     fi
 
-    echo "🧹 === Đang gỡ cài đặt Sen Việt (VieLotusIM) trên Linux ==="
+    echo "🧹 === Đang gỡ cài đặt SenBoard (Powered by VieLotus Engine) trên Linux ==="
     if command -v pkill >/dev/null 2>&1; then
         ${SUDO} pkill -9 -f "[i]bus-engine-vielotus" >/dev/null 2>&1 || true
     fi
@@ -263,7 +263,7 @@ CLEAN_GNOME_PY
         fcitx5 -r -d >/dev/null 2>&1 || true
     fi
 
-    echo "✅ Đã gỡ cài đặt Sen Việt hoàn tất (giữ nguyên cấu hình cá nhân tại ~/.config/vielotus nếu có)."
+    echo "✅ Đã gỡ cài đặt SenBoard hoàn tất (giữ nguyên cấu hình cá nhân tại ~/.config/vielotus nếu có)."
     exit 0
 }
 
@@ -496,7 +496,7 @@ try_native_cmake_build() {
         return 1
     fi
 
-    echo "🛠️  Đang biên dịch C++20 bản địa (Native ABI cho $(uname -m)) trực tiếp từ mã nguồn MIT..."
+    echo "🛠️  Đang biên dịch C++20 bản địa (Native ABI cho $(uname -m)) trực tiếp từ mã nguồn mở..."
     LIBDIR_REL="lib"
     if command -v dpkg-architecture >/dev/null 2>&1; then
         MULTIARCH_TRIPLET="$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || true)"
@@ -564,12 +564,20 @@ try_native_cmake_build() {
              "${STAGE_DIR}/usr/share/applications" \
              "${STAGE_DIR}/usr/share/metainfo" \
              "${STAGE_DIR}/usr/share/man/man1" \
-             "${STAGE_DIR}/usr/share/vielotus/VietLotusIM_VieLotusCore.resources"
+             "${STAGE_DIR}/usr/share/vielotus/VietLotusIM_VieLotusCore.resources" \
+             "${STAGE_DIR}/etc/fonts/conf.d" \
+             "${STAGE_DIR}/etc/xdg/autostart"
 
     cp "${SRC_ROOT}/CrossPlatform/packaging/linux/vielotus-settings" "${STAGE_DIR}/usr/bin/vielotus-settings"
     chmod 0755 "${STAGE_DIR}/usr/bin/vielotus-settings"
     ln -sf vielotus-settings "${STAGE_DIR}/usr/bin/vielotus"
     cp "${SRC_ROOT}/CrossPlatform/packaging/linux/vielotus.desktop" "${STAGE_DIR}/usr/share/applications/vielotus.desktop"
+    if [ -f "${SRC_ROOT}/CrossPlatform/packaging/linux/vielotus-onboard.desktop" ]; then
+        cp "${SRC_ROOT}/CrossPlatform/packaging/linux/vielotus-onboard.desktop" "${STAGE_DIR}/etc/xdg/autostart/vielotus-onboard.desktop"
+    fi
+    if [ -f "${SRC_ROOT}/CrossPlatform/packaging/linux/51-vielotus-vietnamese.conf" ]; then
+        cp "${SRC_ROOT}/CrossPlatform/packaging/linux/51-vielotus-vietnamese.conf" "${STAGE_DIR}/etc/fonts/conf.d/51-vielotus-vietnamese.conf"
+    fi
     cp "${SRC_ROOT}/CrossPlatform/packaging/linux/org.vielotus.VieLotus.metainfo.xml" "${STAGE_DIR}/usr/share/metainfo/org.vielotus.VieLotus.metainfo.xml"
     if [ -f "${SRC_ROOT}/CrossPlatform/packaging/linux/vielotus-settings.1" ]; then
         cp "${SRC_ROOT}/CrossPlatform/packaging/linux/vielotus-settings.1" "${STAGE_DIR}/usr/share/man/man1/vielotus-settings.1"
@@ -671,7 +679,7 @@ if [ "$(id -u)" -ne 0 ]; then
     if command -v sudo >/dev/null 2>&1; then
         SUDO="sudo"
         if ! ${SUDO} -n true >/dev/null 2>&1 && [ -c /dev/tty ]; then
-            echo "🔐 Cần quyền quản trị (sudo) để cài đặt bộ gõ Sen Việt vào hệ thống..."
+            echo "🔐 Cần quyền quản trị (sudo) để cài đặt bộ gõ SenBoard vào hệ thống..."
             ${SUDO} -v </dev/tty || exit 1
         fi
     else
@@ -693,7 +701,7 @@ else
     if command -v curl >/dev/null 2>&1 && [ -z "${VIELOTUS_DEB_PATH:-}" ]; then
         LATEST_TAG="$(curl -fsSL --max-time 4 https://api.github.com/repos/stevedat/VieLotus-IM/releases/latest 2>/dev/null | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\{0,1\}\([^"]*\)".*/\1/p' | head -n 1 || true)"
     fi
-    VERSION="${LATEST_TAG:-2.0.11}"
+    VERSION="${LATEST_TAG:-2.1.0}"
 fi
 OS_NAME="$(uname -s)"
 ARCH_RAW="$(uname -m)"
@@ -702,7 +710,7 @@ ARCH_RAW="$(uname -m)"
 # macOS Support (if invoked on Darwin)
 # ------------------------------------------------------------------------------
 if [ "${OS_NAME}" = "Darwin" ]; then
-    echo "🌸 === Cài đặt Sen Việt (VieLotusIM v${VERSION}) cho macOS ==="
+    echo "🌸 === Cài đặt SenBoard (VieLotusIM v${VERSION}) cho macOS ==="
     MAC_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vielotus-pkg.XXXXXXXX")"
     chmod 0700 "${MAC_TMP_DIR}"
     trap 'rm -rf "${MAC_TMP_DIR}"' EXIT HUP INT TERM
@@ -717,7 +725,7 @@ if [ "${OS_NAME}" = "Darwin" ]; then
     ${SUDO} installer -pkg "${TMP_PKG}" -target /
     rm -rf "${MAC_TMP_DIR}"
     trap - EXIT HUP INT TERM
-    echo "✅ Cài đặt Sen Việt trên macOS hoàn tất!"
+    echo "✅ Cài đặt SenBoard trên macOS hoàn tất!"
     exit 0
 fi
 
@@ -754,7 +762,7 @@ if [ "${HAS_PREBUILT_DEB}" = "0" ]; then
     VIELOTUS_BUILD_FROM_SOURCE="1"
 fi
 
-echo "🌸 === Cài đặt Sen Việt (VieLotusIM v${VERSION}) cho Linux (${DEB_ARCH} / ${ARCH_RAW}) ==="
+echo "🌸 === Cài đặt SenBoard (VieLotusIM v${VERSION}) cho Linux (${DEB_ARCH} / ${ARCH_RAW}) ==="
 
 # Clean up any legacy user-local Snap export overrides (~/.local/lib/vielotus)
 REAL_USER="${SUDO_USER:-$(id -un)}"
@@ -894,7 +902,7 @@ if command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1; then
     PKG_DEPENDS="/usr/share/language-selector/data/pkg_depends"
     if [ -f "${PKG_DEPENDS}" ]; then
         if ! grep -q "im:vi::vielotus" "${PKG_DEPENDS}" 2>/dev/null; then
-            printf "\n# Sen Việt (VieLotusIM) Vietnamese Input Method\nim:vi::vielotus\nim:vi:fcitx5:fcitx5-vielotus\nim:vi:ibus:ibus-vielotus\n" | ${SUDO} tee -a "${PKG_DEPENDS}" >/dev/null || true
+            printf "\n# SenBoard (Powered by VieLotus Engine) Vietnamese Input Method\nim:vi::vielotus\nim:vi:fcitx5:fcitx5-vielotus\nim:vi:ibus:ibus-vielotus\n" | ${SUDO} tee -a "${PKG_DEPENDS}" >/dev/null || true
         fi
     fi
     if [ -f /etc/apt/sources.list.d/vielotus.list ] || [ -f /etc/apt/sources.list.d/vielotus.sources ]; then
@@ -1173,7 +1181,7 @@ fi
 rm -rf "${LINUX_TMP_DIR}"
 trap - EXIT HUP INT TERM
 
-if [ "${VIELOTUS_ACTIVATE:-0}" = "1" ] && [ -x /usr/bin/vielotus-settings ]; then
+if [ -x /usr/bin/vielotus-settings ]; then
     BOOTSTRAP_FCITX5="0"
     if [ -z "${CI:-}" ] && [ -n "${REAL_DISPLAY}${REAL_WAYLAND}" ] && ! printf '%s' "${REAL_DESKTOP}" | grep -qi "gnome"; then
         if ! pgrep -x ibus-daemon >/dev/null 2>&1 || printf '%s' "${REAL_DESKTOP}" | grep -Eqi 'kde|plasma|hyprland|sway|lxqt'; then
@@ -1183,18 +1191,28 @@ if [ "${VIELOTUS_ACTIVATE:-0}" = "1" ] && [ -x /usr/bin/vielotus-settings ]; the
     run_as_real_user env VIELOTUS_BOOTSTRAP_FCITX5="${BOOTSTRAP_FCITX5}" /usr/bin/vielotus-settings --activate || true
 fi
 
+SETTINGS_OPENED="0"
+if [ "${VIELOTUS_NO_OPEN_SETTINGS:-0}" != "1" ] && [ -z "${CI:-}" ] && [ -x /usr/bin/vielotus-settings ]; then
+    if [ -n "${REAL_DISPLAY}${REAL_WAYLAND}" ]; then
+        ( run_as_real_user nohup /usr/bin/vielotus-settings </dev/null >/dev/null 2>&1 & ) || true
+        SETTINGS_OPENED="1"
+    fi
+fi
+
 echo ""
 echo "======================================================================"
-echo "✅ Cài đặt Sen Việt (VieLotusIM v${VERSION}) hoàn tất!"
+echo "✅ Cài đặt & kích hoạt SenBoard (VieLotusIM v${VERSION}) hoàn tất!"
 echo "  • Kiến trúc CPU                 : ${DEB_ARCH} (${ARCH_RAW})"
-echo "  • Kích hoạt bộ gõ (tùy chọn)    : Thêm 'Sen Việt' trong Cài đặt Bàn phím (GNOME/Fcitx5)"
-echo "                                    hoặc chạy chủ động: vielotus-settings --activate"
+if [ "${SETTINGS_OPENED}" = "1" ]; then
+    echo "  • Cửa sổ Cài đặt SenBoard       : Đã tự động mở — chọn Telex / VNI và gõ ngay!"
+fi
 echo "  • Đổi bộ gõ nhanh trên màn hình : Super + Space / Ctrl + Space"
-echo "  • Mở ứng dụng cài đặt (GUI)     : Tìm 'Sen Việt' trong Menu ứng dụng (hoặc gõ: vielotus)"
-echo "  • Chuyển kiểu gõ Telex / VNI    : vielotus --telex  |  vielotus --vni"
+echo "  • Mở ứng dụng cài đặt (GUI)     : Tìm 'SenBoard' trong Menu ứng dụng (hoặc gõ: vielotus)"
+echo "  • Chuyển sang kiểu gõ Telex     : vielotus --telex"
+echo "  • Chuyển sang kiểu gõ VNI       : vielotus --vni"
 echo "  • Chẩn đoán môi trường Linux    : vielotus --doctor"
-echo "  • Lưu ý lần đầu cài (Wayland)   : Nếu nguồn gõ mới chưa hiện hoặc ứng dụng đang mở chưa nhận,"
-echo "                                    hãy Log Out & Log In 1 lần."
+echo "  • Lưu ý lần đầu cài (Wayland)   : Nếu thanh trên cùng chưa hiện '🇻🇳 tex' hoặc"
+echo "                                    ứng dụng đang mở chưa nhận bộ gõ, hãy Log Out & Log In 1 lần."
 echo "  • Gỡ cài đặt sạch               : sh install.sh --uninstall"
 echo "======================================================================"
 }

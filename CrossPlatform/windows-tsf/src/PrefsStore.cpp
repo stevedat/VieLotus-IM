@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 #include "PrefsStore.h"
 #include "TsfGameGuardLogic.h"
 #include <atomic>
@@ -319,6 +321,10 @@ void SaveVieLotusPrefs(const VieLotusWindowsPrefs &prefs, bool fromSettingsApp) 
         const bool hadPrevInputMethod = ReadRegDword(hKey, c_szPrefsInputMethodVal, prevInputMethod);
         inputMethodChanged = !hadPrevInputMethod || ((prevInputMethod == 1u) != prefs.isVni);
 
+        DWORD prevVnEnabled = 1u;
+        const bool hadPrevVnEnabled = ReadRegDword(hKey, c_szPrefsVnEnabledVal, prevVnEnabled);
+        const bool vnModeChanged = !hadPrevVnEnabled || ((prevVnEnabled != 0u) != prefs.vietnameseEnabled);
+
         WriteRegDword(hKey, c_szPrefsDefaultMigrationVal, 13u);
         WriteRegDword(hKey, c_szPrefsInputMethodVal, prefs.isVni ? 1u : 0u);
         WriteRegDword(hKey, c_szPrefsVnEnabledVal, prefs.vietnameseEnabled ? 1u : 0u);
@@ -332,7 +338,7 @@ void SaveVieLotusPrefs(const VieLotusWindowsPrefs &prefs, bool fromSettingsApp) 
         WriteRegDword(hKey, c_szPrefsAutoBypassRemoteVal, prefs.autoBypassRemoteApps ? 1u : 0u);
         WriteRegDword(hKey, c_szPrefsStartWithWindowsVal, prefs.startWithWindows ? 1u : 0u);
         WriteRegDword(hKey, c_szPrefsUiLanguageVal, (prefs.uiLanguage <= 2u) ? prefs.uiLanguage : 0u);
-        if (fromSettingsApp) {
+        if (vielotus_tsf_guard::ShouldBumpSettingsRevisionOnSave(fromSettingsApp, vnModeChanged)) {
             DWORD curRev = 0;
             ReadRegDword(hKey, c_szPrefsSettingsRevisionVal, curRev);
             DWORD nextRev = (curRev == 0xFFFFFFFFu) ? 1u : (curRev + 1u);

@@ -1,3 +1,27 @@
+vielotus (2.1.0-1) unstable; urgency=medium
+
+  * New upstream release 2.1.0 (SenBoard desktop release):
+    - Brand refresh & dual-license: adopt SenBoard desktop identity and icon
+      suite (retaining VieLotus / org.vielotus.* technical IDs) under
+      GPL-3.0-only OR LicenseRef-VieLotus-Commercial.
+    - Linux Zero-Underline Direct-Commit (IBus & Fcitx5) & Debian hardening:
+      integrate 2.0.13-1 updates, forwardKey default with strict opt-in
+      /dev/uinput, Fcitx5 per-context config sync & global ShareInputState,
+      DFSG-clean lexicon, and vielotus-settings v2.1.0.
+    - Core engine & bilingual precision (Swift 6 & C++20): language-aware
+      MacroEngine lookup (Vietnamese vs English isolation), C++20
+      extendedTelexW + 8 Latin languages + additive C-ABI, updated
+      freestanding wasm32 sysroot, and refined collocation arbitration.
+    - Windows TSF: cross-process global VI/EN persistence via settings
+      revision tracking with per-app bypass and Remote Desktop isolation.
+  * Benchmark snapshot (2026-12-10):
+    - Swift CLI: 9,091/9,091 (100.00%) primary, 362/369 (98.10%)
+      ambiguous_both_sides, 179/179 (100.00%) whitelist_safe=never.
+    - Native C++20: 9,091/9,091 (100.00%) primary, 369/369 (100.00%)
+      ambiguous_both_sides, 179/179 (100.00%) whitelist_safe=never.
+
+ -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Thu, 10 Dec 2026 05:06:00 +0700
+
 vielotus (2.0.13-1) unstable; urgency=medium
 
   * New upstream release 2.0.13 (Debian/Linux updates since 2.0.8-1):

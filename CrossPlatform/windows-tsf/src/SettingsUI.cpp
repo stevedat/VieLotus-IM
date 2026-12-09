@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00
 #endif
@@ -1127,14 +1129,14 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
         SolidBrush secondaryBrush(fgSecondary);
         SolidBrush blueBrush(blueCol);
 
-        RectF brandRect(64.0f * s, 8.0f * s, 78.0f * s, 20.0f * s);
-        g.DrawString(L"Sen Vi\u1EC7t", -1, &fBrand, brandRect, &sfLeft, &primaryBrush);
+        RectF brandRect(64.0f * s, 8.0f * s, 90.0f * s, 20.0f * s);
+        g.DrawString(L"SenBoard", -1, &fBrand, brandRect, &sfLeft, &primaryBrush);
 
-        RectF verPill(142.0f * s, 10.0f * s, 48.0f * s, 17.0f * s);
+        RectF verPill(155.0f * s, 10.0f * s, 48.0f * s, 17.0f * s);
         FillRoundRect(g, verPill, 8.5f * s, Color(isDark ? 55 : 36, blueCol.GetR(), blueCol.GetG(), blueCol.GetB()));
-        g.DrawString(L"v2.0.11", -1, &fVersion, verPill, &sfCenter, &blueBrush);
+        g.DrawString(L"v2.1.0", -1, &fVersion, verPill, &sfCenter, &blueBrush);
 
-        RectF modePill(195.0f * s, 10.0f * s, 132.0f * s, 17.0f * s);
+        RectF modePill(208.0f * s, 10.0f * s, 128.0f * s, 17.0f * s);
         FillRoundRect(g, modePill, 8.5f * s, isDark ? Color(255, 28, 54, 42) : Color(255, 232, 250, 238));
         SolidBrush greenTextBrush(isDark ? Color(255, 74, 222, 128) : Color(255, 22, 163, 74));
         g.DrawString(
@@ -1145,7 +1147,7 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
         );
 
         {
-            RectF updPill(332.0f * s, 10.0f * s, 114.0f * s, 17.0f * s);
+            RectF updPill(341.0f * s, 10.0f * s, 108.0f * s, 17.0f * s);
             bool updHovered = (st->hoveredRegion == HitRegion::BtnCheckUpdate);
             Color updFill = updHovered
                 ? (isDark ? Color(255, 54, 54, 70) : Color(255, 228, 230, 238))
@@ -1155,12 +1157,12 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
             g.DrawString(L"Microsoft Store \u2197", -1, &fVersion, updPill, &sfCenter, &updBrush);
         }
 
-        RectF subBrandRect(64.0f * s, 29.0f * s, 380.0f * s, 17.0f * s);
+        RectF subBrandRect(64.0f * s, 29.0f * s, 386.0f * s, 17.0f * s);
         g.DrawString(
             win_l10n::Tr(
                 isEn,
-                L"B\u1ED9 g\u00F5 ti\u1EBFng Vi\u1EC7t thu\u1EA7n chu\u1EA9n Native TSF \u2022 100% Offline",
-                L"Native Windows TSF Vietnamese IME \u2022 100% Offline"
+                L"V\u1EADn h\u00E0nh b\u1EDFi l\u00F5i VieLotus \u2022 Native TSF \u2022 100% Offline",
+                L"Powered by VieLotus Engine \u2022 Native TSF \u2022 100% Offline"
             ),
             -1, &fHeaderSub, subBrandRect, &sfLeft, &secondaryBrush
         );
@@ -1388,22 +1390,22 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
 
             DrawCard(g, RectF(20.0f * s, 68.0f * s, 640.0f * s, 88.0f * s), 10.0f * s, cardCol, cardBorderCol);
             g.DrawString(
-                win_l10n::Tr(isEn, L"\u2726 S\u1EE8 M\u1EC6NH SEN VI\u1EC6T", L"\u2726 SEN VI\u1EC6T MISSION"),
+                win_l10n::Tr(isEn, L"\u2726 S\u1EE8 M\u1EC6NH SENBOARD", L"\u2726 SENBOARD MISSION"),
                 -1, &fSecHdr, RectF(34.0f * s, 77.0f * s, 220.0f * s, 18.0f * s), &sfLeft, &indigoBrush
             );
             g.DrawString(
                 win_l10n::Tr(
                     isEn,
-                    L"Windows TSF Native \u2022 100% Offline \u2022 An to\u00E0n tuy\u1EC7t \u0111\u1ED1i",
-                    L"Windows TSF Native \u2022 100% Offline \u2022 Private"
+                    L"V\u1EADn h\u00E0nh b\u1EDFi VieLotus \u2022 Native TSF \u2022 100% Offline",
+                    L"Powered by VieLotus Engine \u2022 Native TSF \u2022 100% Offline"
                 ),
                 -1, &fSub, RectF(280.0f * s, 77.0f * s, 366.0f * s, 18.0f * s), &sfRight, &secondaryBrush
             );
             g.DrawString(
                 win_l10n::Tr(
                     isEn,
-                    L"\"H\u00E3y \u0111\u1EC3 vi\u1EC7c g\u00F5 l\u00E0 g\u00F5 \u2014 d\u00F9 b\u1EA1n g\u00F5 ti\u1EBFng Vi\u1EC7t hay ti\u1EBFng Anh; nhanh hay ch\u1EADm; g\u00F5 l\u00E0 Sen Vi\u1EC7t.\"",
-                    L"\"Just type naturally \u2014 Vietnamese or English, fast or slow; Sen Vi\u1EC7t handles the rest seamlessly.\""
+                    L"\"H\u00E3y \u0111\u1EC3 vi\u1EC7c g\u00F5 l\u00E0 g\u00F5 \u2014 d\u00F9 b\u1EA1n g\u00F5 ti\u1EBFng Vi\u1EC7t hay ti\u1EBFng Anh; nhanh hay ch\u1EADm; g\u00F5 l\u00E0 SenBoard.\"",
+                    L"\"Just type naturally \u2014 Vietnamese or English, fast or slow; SenBoard handles the rest seamlessly.\""
                 ),
                 -1, &fTileTitle, RectF(34.0f * s, 102.0f * s, 612.0f * s, 44.0f * s), &sfWrap, &primaryBrush
             );
@@ -1440,7 +1442,7 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
             );
             RectF ossBadge(548.0f * s, 181.0f * s, 98.0f * s, 18.0f * s);
             FillRoundRect(g, ossBadge, 9.0f * s, Color(isDark ? 55 : 36, blueCol.GetR(), blueCol.GetG(), blueCol.GetB()));
-            g.DrawString(L"MIT LICENSE", -1, &fPill, ossBadge, &sfCenter, &blueBrush);
+            g.DrawString(L"GPL-3.0 DUAL", -1, &fPill, ossBadge, &sfCenter, &blueBrush);
             g.DrawString(
                 win_l10n::Tr(
                     isEn,
@@ -1636,8 +1638,8 @@ static std::wstring GetWindowsDiagnosticsSummary(const VieLotusWindowsPrefs &pre
         ARRAYSIZE(summary),
         win_l10n::Tr(
             isEn,
-            L"Sen Vi\u1EC7t v2.0.11 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 D\u1EA5u tr\u01B0\u1EDBc \u00E2m: %s \u2022 G\u00F5 t\u1EAFt: %s",
-            L"Sen Vi\u1EC7t v2.0.11 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 Tone-First: %s \u2022 Macros: %s"
+            L"SenBoard v2.1.0 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 D\u1EA5u tr\u01B0\u1EDBc \u00E2m: %s \u2022 G\u00F5 t\u1EAFt: %s",
+            L"SenBoard v2.1.0 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 Tone-First: %s \u2022 Macros: %s"
         ),
         (buildNum >= 22000) ? L"11" : L"10",
         static_cast<unsigned long>(buildNum),
@@ -1685,14 +1687,14 @@ static std::wstring BuildFeedbackReportMarkdown(FeedbackDialogState *st, bool in
     std::wstring contact = includeContact ? GetEditControlText(st->hEditContact) : L"";
     std::wstring notes = GetEditControlText(st->hEditNotes);
 
-    std::wstring md = L"### [Sen Vi\u1EC7t Windows] ";
+    std::wstring md = L"### [SenBoard Windows] ";
     md += isEn ? catNamesEn[catIdx] : catNamesVi[catIdx];
     md += L"\r\n\r\n";
 
     if (!raw.empty() || !actual.empty() || !expected.empty()) {
         const wchar_t *emptyVal = win_l10n::Tr(isEn, L"(tr\u1ED1ng)", L"(empty)");
         md += win_l10n::Tr(isEn, L"- **Ph\u00EDm \u0111\u00E3 g\u00F5 (Raw):** `", L"- **Typed Keys (Raw):** `") + (raw.empty() ? emptyVal : raw) + L"`\r\n";
-        md += win_l10n::Tr(isEn, L"- **Sen Vi\u1EC7t hi\u1EC7n ra:** `", L"- **Actual Output:** `") + (actual.empty() ? emptyVal : actual) + L"`\r\n";
+        md += win_l10n::Tr(isEn, L"- **SenBoard hi\u1EC7n ra:** `", L"- **Actual Output:** `") + (actual.empty() ? emptyVal : actual) + L"`\r\n";
         md += win_l10n::Tr(isEn, L"- **Mong mu\u1ED1n \u0111\u00FAng:** `", L"- **Expected Output:** `") + (expected.empty() ? emptyVal : expected) + L"`\r\n";
     }
     if (!app.empty()) {
@@ -1714,7 +1716,7 @@ static std::wstring BuildFeedbackReportMarkdown(FeedbackDialogState *st, bool in
 }
 
 static std::wstring BuildFeedbackIssueTitle(FeedbackDialogState *st) {
-    if (!st) return L"[Windows] Sen Vi\u1EC7t Feedback";
+    if (!st) return L"[Windows] SenBoard Feedback";
     const bool isEn = win_l10n::ResolveWindowsIsEnglish(st->prefs.uiLanguage);
     const wchar_t *catShortVi[4] = {
         L"[Windows][L\u1ED7i g\u00F5 t\u1EEB] ",
@@ -1743,8 +1745,8 @@ static std::wstring BuildFeedbackIssueTitle(FeedbackDialogState *st) {
     } else {
         title += win_l10n::Tr(
             isEn,
-            L"B\u00E1o c\u00E1o t\u1EEB ng\u01B0\u1EDDi d\u00F9ng Sen Vi\u1EC7t v2.0.11",
-            L"User report from Sen Vi\u1EC7t v2.0.11"
+            L"B\u00E1o c\u00E1o t\u1EEB ng\u01B0\u1EDDi d\u00F9ng SenBoard v2.1.0",
+            L"User report from SenBoard v2.1.0"
         );
     }
     return title;
@@ -1911,8 +1913,8 @@ static void RenderFeedbackDialogUI(HWND hwnd, HDC hdc, FeedbackDialogState *st) 
         g.DrawString(
             win_l10n::Tr(
                 isEn,
-                L"\u00DD ki\u1EBFn c\u1EE7a b\u1EA1n gi\u00FAp Sen Vi\u1EC7t ho\u00E0n thi\u1EC7n m\u1ED7i ng\u00E0y \u2014 g\u1EEDi b\u00E1o c\u00E1o trong 10 gi\u00E2y.",
-                L"Your feedback helps Sen Vi\u1EC7t improve every day \u2014 submit a report in seconds."
+                L"\u00DD ki\u1EBFn c\u1EE7a b\u1EA1n gi\u00FAp SenBoard ho\u00E0n thi\u1EC7n m\u1ED7i ng\u00E0y \u2014 g\u1EEDi b\u00E1o c\u00E1o trong 10 gi\u00E2y.",
+                L"Your feedback helps SenBoard improve every day \u2014 submit a report in seconds."
             ),
             -1, &fSub, RectF(62.0f * s, 32.0f * s, 490.0f * s, 18.0f * s), &sfLeft, &secondaryBrush
         );
@@ -1969,7 +1971,7 @@ static void RenderFeedbackDialogUI(HWND hwnd, HDC hdc, FeedbackDialogState *st) 
         FillRoundRect(g, RectF(20.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBg);
         DrawRoundRect(g, RectF(20.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBorder, 1.0f * s);
 
-        g.DrawString(win_l10n::Tr(isEn, L"2. Sen Vi\u1EC7t hi\u1EC7n ra:", L"2. Actual Output:"), -1, &fLabel, RectF(223.0f * s, 114.0f * s, 194.0f * s, 18.0f * s), &sfLeft, &primaryBrush);
+        g.DrawString(win_l10n::Tr(isEn, L"2. SenBoard hi\u1EC7n ra:", L"2. Actual Output:"), -1, &fLabel, RectF(223.0f * s, 114.0f * s, 194.0f * s, 18.0f * s), &sfLeft, &primaryBrush);
         FillRoundRect(g, RectF(223.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBg);
         DrawRoundRect(g, RectF(223.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBorder, 1.0f * s);
 
@@ -2580,15 +2582,15 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
                 std::wstring names = vielotus_win_installer::FormatConflictingImeNames(conflicts);
                 std::wstring prompt = isEn
                     ? (L"Another IME (" + names +
-                       L") is running in the background and may intercept keys or double characters while using Sen Vi\u1EC7t.\n\n"
+                       L") is running in the background and may intercept keys or double characters while using SenBoard.\n\n"
                        L"Close " + names + L" now to avoid conflicts?")
                     : (L"Ph\u00E1t hi\u1EC7n b\u1ED9 g\u00F5 kh\u00E1c (" + names +
-                       L") \u0111ang ch\u1EA1y n\u1EC1n c\u00F3 th\u1EC3 ch\u1EB7n ph\u00EDm v\u00E0 g\u00E2y l\u1ED7i l\u1EB7p ch\u1EEF khi d\u00F9ng Sen Vi\u1EC7t.\n\n"
+                       L") \u0111ang ch\u1EA1y n\u1EC1n c\u00F3 th\u1EC3 ch\u1EB7n ph\u00EDm v\u00E0 g\u00E2y l\u1ED7i l\u1EB7p ch\u1EEF khi d\u00F9ng SenBoard.\n\n"
                        L"B\u1EA1n c\u00F3 mu\u1ED1n \u0111\u00F3ng " + names + L" \u0111\u1EC3 tr\u00E1nh xung \u0111\u1ED9t kh\u00F4ng?");
                 const wchar_t *msgTitle = win_l10n::Tr(
                     isEn,
-                    L"Sen Vi\u1EC7t \u2014 Tr\u00E1nh xung \u0111\u1ED9t b\u1ED9 g\u00F5",
-                    L"Sen Vi\u1EC7t \u2014 Resolve IME Conflict"
+                    L"SenBoard \u2014 Tr\u00E1nh xung \u0111\u1ED9t b\u1ED9 g\u00F5",
+                    L"SenBoard \u2014 Resolve IME Conflict"
                 );
                 if (MessageBoxW(hwnd, prompt.c_str(), msgTitle, MB_YESNO | MB_ICONWARNING) == IDYES) {
                     if (!vielotus_win_installer::CloseConflictingHookImes(conflicts)) {
@@ -2866,8 +2868,8 @@ void ShowVieLotusFeedbackDialog(HINSTANCE hInstance, HWND hwndParent, const VieL
         kFeedbackWndClassName,
         win_l10n::Tr(
             isEn,
-            L"G\u00F3p \u00FD & B\u00E1o l\u1ED7i \u2014 Sen Vi\u1EC7t (VieLotusIM)",
-            L"Feedback & Bugs \u2014 Sen Vi\u1EC7t (VieLotusIM)"
+            L"G\u00F3p \u00FD & B\u00E1o l\u1ED7i \u2014 SenBoard (VieLotus Engine)",
+            L"Feedback & Bugs \u2014 SenBoard (VieLotus Engine)"
         ),
         dwStyle,
         posX, posY, wndW, wndH,
@@ -2958,7 +2960,7 @@ void ShowVieLotusSettingsDialog(
     HWND hwnd = CreateWindowExW(
         dwExStyle,
         kSettingsWndClassName,
-        L"Sen Vi\u1EC7t (VieLotusIM)",
+        L"SenBoard (Powered by VieLotus Engine)",
         dwStyle,
         posX, posY, wndW, wndH,
         hwndParent, nullptr, appInst, &initParams

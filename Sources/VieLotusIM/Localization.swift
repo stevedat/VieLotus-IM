@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 import Foundation
 import VieLotusCore
 import VieLotusTrace
@@ -61,8 +63,8 @@ extension InputSourceStatus {
         }
         if isConflictingAppleVietnameseActive {
             return isEnglish
-                ? "Switch to Sen Việt from the menu bar to avoid conflicts"
-                : "Chuyển sang Sen Việt trên thanh menu để tránh xung đột"
+                ? "Switch to SenBoard from the menu bar to avoid conflicts"
+                : "Chuyển sang SenBoard trên thanh menu để tránh xung đột"
         }
         if !enabledAppleVietnameseNames.isEmpty {
             if enabledAppleVietnameseNames.count == 1 {
@@ -84,15 +86,15 @@ extension InputSourceStatus {
             if !runningThirdPartyIMEs.isEmpty {
                 let joined = runningThirdPartyIMEs.joined(separator: ", ")
                 return isEnglish
-                    ? "Sen Việt Active • Conflict: \(joined)"
-                    : "Đang dùng Sen Việt • Cảnh báo \(joined)"
+                    ? "SenBoard Active • Conflict: \(joined)"
+                    : "Đang dùng SenBoard • Cảnh báo \(joined)"
             }
             if !enabledAppleVietnameseNames.isEmpty {
                 return isEnglish
-                    ? "Sen Việt Active • Apple IME also enabled"
-                    : "Đang dùng Sen Việt • Bộ gõ Apple đang bật"
+                    ? "SenBoard Active • Apple IME also enabled"
+                    : "Đang dùng SenBoard • Bộ gõ Apple đang bật"
             }
-            return isEnglish ? "Sen Việt Active" : "Đang dùng Sen Việt"
+            return isEnglish ? "SenBoard Active" : "Đang dùng SenBoard"
         case .enabledAppleVietnameseActive:
             let name = activeInputSourceName ?? (isEnglish ? "Apple Vietnamese" : "Tiếng Việt Apple")
             return isEnglish
@@ -125,16 +127,16 @@ extension InputSourceStatus {
                 : "Fn / 🌐 hoặc Ctrl + Space để chuyển nhanh"
         case .enabledAppleVietnameseActive:
             return isEnglish
-                ? "Switch to Sen Việt from the menu bar to avoid conflicts"
-                : "Chuyển sang Sen Việt trên thanh menu để tránh xung đột"
+                ? "Switch to SenBoard from the menu bar to avoid conflicts"
+                : "Chuyển sang SenBoard trên thanh menu để tránh xung đột"
         case .enabledNotSelected:
             return isEnglish
-                ? "Press Fn / 🌐 or Ctrl + Space to switch to Sen Việt"
-                : "Bấm Fn / 🌐 hoặc Ctrl + Space để chuyển sang Sen Việt"
+                ? "Press Fn / 🌐 or Ctrl + Space to switch to SenBoard"
+                : "Bấm Fn / 🌐 hoặc Ctrl + Space để chuyển sang SenBoard"
         case .registeredNotEnabled:
             return isEnglish
-                ? "Open Keyboard Settings → Input Sources to add Sen Việt"
-                : "Mở Cài đặt Bàn phím → Nguồn đầu vào để thêm Sen Việt"
+                ? "Open Keyboard Settings → Input Sources to add SenBoard"
+                : "Mở Cài đặt Bàn phím → Nguồn đầu vào để thêm SenBoard"
         case .notRegistered:
             return isEnglish
                 ? "Install via VieLotusIM.pkg or log out and back in"

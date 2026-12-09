@@ -288,6 +288,111 @@ final class MacroEngineTests: XCTestCase {
         wait(for: [expectation], timeout: 1.0)
     }
 
+    func testViEnMacroIsolationDiskPersistenceAndLiteralModeNoCrossLanguageBleed() throws {
+        // 1. Default EN set is distinct, non-empty, and never collides with VI-only keys like "hue", "vs", "ko", "dc"
+        XCTAssertFalse(MacroEngine.defaultEnglishMacros.isEmpty)
+        XCTAssertEqual(MacroEngine.defaultEnglishMacros["omw"], "On my way!")
+        XCTAssertNil(MacroEngine.defaultEnglishMacros["hue"])
+        XCTAssertNil(MacroEngine.defaultEnglishMacros["vs"])
+        XCTAssertNil(MacroEngine.defaultEnglishMacros["ko"])
+        XCTAssertNil(MacroEngine.defaultEnglishMacros["dc"])
+
+        // 2. Separate VI and EN storage files & isolated mutations/resets
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacroViEnTest_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let viURL = tempDir.appendingPathComponent("macros.json")
+        let enURL = tempDir.appendingPathComponent("macros_en.json")
+
+        let engine = MacroEngine(storageURL: viURL, englishStorageURL: enURL, autoSaveToDisk: true)
+        engine.setMacro(key: "testvi", value: "Kiểm thử Việt", language: .vietnamese)
+        engine.setMacro(key: "testen", value: "English Test", language: .english)
+
+        XCTAssertEqual(engine.lookup(word: "testvi", language: .vietnamese), "Kiểm thử Việt")
+        XCTAssertNil(engine.lookup(word: "testvi", language: .english))
+        XCTAssertEqual(engine.lookup(word: "testen", language: .english), "English Test")
+        XCTAssertNil(engine.lookup(word: "testen", language: .vietnamese))
+        XCTAssertEqual(engine.lookup(word: "OMW", language: .english), "ON MY WAY!")
+        XCTAssertEqual(engine.lookup(word: "Asap", language: .english), "As soon as possible")
+
+        // Reloading from disk restores both files independently
+        let reader = MacroEngine(
+            initialMacros: [:],
+            initialEnglishMacros: [:],
+            storageURL: viURL,
+            englishStorageURL: enURL,
+            autoSaveToDisk: false
+        )
+        XCTAssertTrue(reader.reloadAllFromDiskIfChanged())
+        XCTAssertEqual(reader.lookup(word: "testvi", language: .vietnamese), "Kiểm thử Việt")
+        XCTAssertEqual(reader.lookup(word: "testen", language: .english), "English Test")
+
+        // Resetting EN preserves VI customizations
+        engine.resetToDefaults(language: .english)
+        XCTAssertNil(engine.lookup(word: "testen", language: .english))
+        XCTAssertEqual(engine.lookup(word: "omw", language: .english), "On my way!")
+        XCTAssertEqual(engine.lookup(word: "testvi", language: .vietnamese), "Kiểm thử Việt")
+
+        // 3. InputSessionManager: ABC/EN literal mode expands ONLY English macros and NEVER bleeds Vietnamese macros
+        let session = InputSessionManager()
+        session.macroEnabled = true
+        session.macroEngine = engine
+
+        // In ABC/EN literal mode: "hue", "vs", "ko", "dc" must remain untouched English/raw words
+        session.literalOverrideEnabled = true
+        for word in ["hue", "vs", "ko", "dc"] {
+            session.reset()
+            for ch in word { _ = session.handleCharacter(ch) }
+            let action = session.commitWord(smartBilingualEnabled: true, boundaryChar: " ")
+            switch action {
+            case .commit(_, let committed, _):
+                XCTAssertEqual(committed, word, "VI macro must not bleed into ABC/EN mode for '\(word)'")
+            case .replace(_, let replacement):
+                XCTAssertEqual(replacement, word, "VI macro must not bleed into ABC/EN mode for '\(word)'")
+            default:
+                break
+            }
+        }
+
+        // In ABC/EN literal mode: English shortcut "omw" expands cleanly
+        session.reset()
+        for ch in "omw" { _ = session.handleCharacter(ch) }
+        let enAction = session.commitWord(smartBilingualEnabled: true, boundaryChar: " ")
+        if case .replace(_, let replacement) = enAction {
+            XCTAssertEqual(replacement, "On my way!")
+        } else if case .commit(_, let committed, _) = enAction {
+            XCTAssertEqual(committed, "On my way!")
+        } else {
+            XCTFail("Expected English macro expansion for 'omw', got \(enAction)")
+        }
+
+        // In VI mode: "hue" expands to Vietnamese macro while English-only "omw" does NOT expand
+        session.literalOverrideEnabled = false
+        session.reset()
+        for ch in "hue" { _ = session.handleCharacter(ch) }
+        let viAction = session.commitWord(smartBilingualEnabled: true, boundaryChar: " ")
+        if case .replace(_, let replacement) = viAction {
+            XCTAssertEqual(replacement, "Thừa Thiên Huế")
+        } else if case .commit(_, let committed, _) = viAction {
+            XCTAssertEqual(committed, "Thừa Thiên Huế")
+        } else {
+            XCTFail("Expected Vietnamese macro expansion for 'hue', got \(viAction)")
+        }
+
+        session.reset()
+        for ch in "omw" { _ = session.handleCharacter(ch) }
+        let viOmwAction = session.commitWord(smartBilingualEnabled: true, boundaryChar: " ")
+        switch viOmwAction {
+        case .replace(_, let replacement):
+            XCTAssertNotEqual(replacement, "On my way!")
+        case .commit(_, let committed, _):
+            XCTAssertNotEqual(committed, "On my way!")
+        default:
+            break
+        }
+    }
+
     func testConcurrentReadWriteAndPropertyAccessThreadSafety() {
         let engine = MacroEngine(initialMacros: ["hn": "Hà Nội", "sg": "Sài Gòn"], autoSaveToDisk: false)
         let group = DispatchGroup()

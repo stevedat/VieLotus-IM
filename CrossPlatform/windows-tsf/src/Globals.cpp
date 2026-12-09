@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 #include "Globals.h"
 
 // {6E4E2102-F9CD-433D-B496-303CE03A6507}

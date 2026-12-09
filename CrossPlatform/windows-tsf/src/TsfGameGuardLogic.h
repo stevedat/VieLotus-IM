@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial */
+/* Copyright (c) 2026 Trần Phát Đạt (Steve Dat) */
 #pragma once
 
 #include <cstdint>
@@ -234,6 +236,41 @@ inline bool ShouldClearManualOverrideOnSettingsRevision(
     uint32_t currentSettingsRev
 ) {
     return currentSettingsRev != 0u && currentSettingsRev != lastSeenSettingsRev;
+}
+
+inline bool ShouldBumpSettingsRevisionOnSave(
+    bool fromSettingsApp,
+    bool vnModeChanged
+) {
+    return fromSettingsApp || vnModeChanged;
+}
+
+inline bool ShouldRetainManualProcessOverrideOnUiToggle(
+    bool isRemoteProcess,
+    bool hasExistingPerAppPref
+) {
+    return isRemoteProcess || hasExistingPerAppPref;
+}
+
+inline bool ResolveVietnameseModeAfterReload(
+    bool hasManualProcessOverride,
+    bool manualProcessVnMode,
+    bool hasPerAppPref,
+    bool perAppBypass,
+    bool isRemoteProcess,
+    bool autoBypassRemoteApps,
+    bool globalVnEnabled
+) {
+    if (hasManualProcessOverride) {
+        return manualProcessVnMode;
+    }
+    if (hasPerAppPref) {
+        return perAppBypass ? false : globalVnEnabled;
+    }
+    if (isRemoteProcess && autoBypassRemoteApps) {
+        return false;
+    }
+    return globalVnEnabled;
 }
 
 inline bool ShouldIncludeContactInFeedbackChannel(bool isPublicGitHubIssue) {

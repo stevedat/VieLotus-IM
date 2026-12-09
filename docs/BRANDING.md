@@ -1,51 +1,43 @@
-# Sen Việt (VieLotusIM) — Quy Chuẩn Thương Hiệu & Thiết Kế
+# SenBoard (Powered by VieLotus Engine) — Brand Kit v1.0 & Design Tokens
 
-Tài liệu quy chuẩn giao diện và nhận diện thương hiệu cho dự án mã nguồn mở **Sen Việt (VieLotusIM)** theo giấy phép **MIT License**.
-
----
-
-## 1. Định Danh Dự Án
-
-* **Tên hiển thị:** Sen Việt
-* **Tên kỹ thuật:** `VieLotusIM`
-* **Hệ sinh thái:** `YouPersona.com`
-* **Giấy phép:** MIT License
-* **Triết lý:** Native, Tối giản, Không gạch chân CJK, Không quyền Trợ năng, Zero-Logging.
+Quy chuẩn thiết kế và nhận diện thương hiệu thống nhất cho **SenBoard** (trước đây là **Sen Việt**, vận hành bởi lõi **VieLotus** / `VieLotusIM`) trên **6 nền tảng**: iOS, Android, macOS, Windows, Linux và Website (`https://senboard.app`).
 
 ---
 
-## 2. Bảng Màu Tối Giản (Design Tokens)
+## 1. Định Danh Thương Hiệu & Kỹ Thuật
 
-| Màu sắc | Mã HEX | Mục đích sử dụng |
+* **Tên hiển thị sản phẩm (UI, Store, Website):** `SenBoard`
+* **Dòng nhận diện lõi (Sub-label / About):** `Powered by VieLotus Engine` / `Vận hành bởi lõi VieLotus`
+* **Ghi chú chuyển đổi:** `Formerly Sen Việt` / `Trước đây là Sen Việt`
+* **Tên miền sản phẩm:** `https://senboard.app`
+* **Tên kỹ thuật (giữ nguyên tương thích tuyệt đối):**
+  * Apple Bundle IDs: `org.vielotus.inputmethod.VieLotusIM`, `org.vielotus.*`
+  * Android Package ID: `org.vielotus.hardwarekeyboard`
+  * Windows Binaries / COM: `VieLotusTIP.dll`, `VieLotusSettings.exe`, `Software\VieLotusIM`
+  * Linux Binary / IDs: `vielotus`, `vielotus-settings`, `org.vielotus.VieLotus`
+
+---
+
+## 2. Bảng Màu Chính Thức (`SenBoard-Brand-Kit/tokens/design-tokens.json`)
+
+| Token | Mã HEX | Mục đích sử dụng |
 | :--- | :---: | :--- |
-| **Lotus Accent** | `#FF5E8E` | Màu nhận diện chính, điểm nhấn hoa sen |
-| **Deep Magenta** | `#A828B8` | Chuyển sắc gradient biểu tượng |
-| **Royal Indigo** | `#4F46E5` | Màu công nghệ, điểm kết thúc gradient |
-| **Background Dark** | `#090714` | Nền tối sâu OLED |
-| **Card Surface** | `rgba(255, 255, 255, 0.03)` | Bề mặt thẻ kính mờ |
-| **Border Subtle** | `rgba(255, 255, 255, 0.08)` | Đường viền mảnh 1px |
+| **Charcoal Teal (Primary)** | `#0B4D43` | Màu thương hiệu chính, CTA, thanh nhấn |
+| **Deep Teal** | `#073A35` | Trạng thái nhấn (hover), nền đậm |
+| **Soft Mint** | `#A7E7C8` | Điểm nhấn cánh sen & accent chế độ tối |
+| **Graphite** | `#2B2F33` | Văn bản phụ & bề mặt trung tính tối |
+| **Off-White** | `#F8F7F2` | Nền sáng chính thức (Editorial / Mobile Canvas) |
+| **Brand Ink** | `#122C2D` | Văn bản chính trên nền sáng |
+| **Dark Canvas** | `#0D1917` | Nền tối sâu Obsidian Teal (iOS & Android) |
 
-```css
-/* Gradient thương hiệu */
-background: linear-gradient(135deg, #FF5E8E 0%, #A828B8 50%, #4F46E5 100%);
+---
+
+## 3. Đồng Bộ Tài Nguyên Từ Nguồn Duy Nhất
+
+Toàn bộ icon, logo, Adaptive Icon (Android), Dark/Tinted Icon (iOS), `.icns` (macOS), `.ico`/MSIX tiles (Windows), hicolor icons (Linux) và web favicon/OG card (`docs/assets/`) được sinh đồng bộ từ `SenBoard-Brand-Kit/` thông qua:
+
+```sh
+python3 scripts/sync_brand_kit.py --verify
 ```
 
----
-
-## 3. Typography & Câu Từ
-
-* **Phông hệ thống:** `-apple-system`, `SF Pro Display`, `SF Pro Text`.
-* **Quy chuẩn câu từ:**
-  * Viết câu thông thường (sentence case). Không viết hoa toàn bộ (ALL CAPS).
-  * Câu từ ngắn gọn, kỹ thuật chính xác, khiêm tốn, không quảng cáo phóng đại.
-  * Thông số nhận diện duy nhất trên chân trang: `YouPersona.com`.
-
----
-
-## 4. Danh Mục Tài Nguyên Vector & Hình Ảnh (`docs/assets/`)
-
-* **Biểu tượng gốc:** `docs/assets/symbol.svg`
-* **Favicon tab web:** `docs/assets/favicon.svg` (hoặc `favicon-32x32.png`)
-* **Logo thanh điều hướng:** `docs/assets/logo.svg` (Dark) / `logo-light.svg` (Light)
-* **Social Preview Card:** `docs/assets/og-card.png` (1200×630)
-* **Icon ứng dụng macOS:** `Sources/VieLotusIM/Resources/AppIcon.icns`
+Website (`docs/`) phục vụ cho Cloudflare Pages (`https://senboard.app`), kèm Cloudflare Functions tại `docs/functions/api/feedback.js`.

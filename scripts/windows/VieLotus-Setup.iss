@@ -1,5 +1,5 @@
 ; ============================================================================
-; Sen Việt (VieLotusIM) - Clean Native Windows Installer Script (Inno Setup 6)
+; SenBoard (Powered by VieLotus Engine) - Clean Native Windows Installer (Inno Setup 6)
 ; Produces: VieLotus-Setup-x64.exe & VieLotus-Setup-arm64.exe
 ; Bundles:
 ;   - x64 / ARM64X (ARM64 + ARM64EC) VieLotusTIP.dll (64-bit COM InprocServer32)
@@ -7,9 +7,9 @@
 ;   - VieLotusSettings.exe (Native Win32 Security ACL + TSF registration, zero LOLBins)
 ; ============================================================================
 
-#define MyAppName "Sen Việt (VieLotusIM)"
+#define MyAppName "SenBoard (Powered by VieLotus Engine)"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.0.11"
+  #define MyAppVersion "2.1.0"
 #endif
 #ifndef MyAppArch
   #define MyAppArch "x64"
@@ -32,7 +32,7 @@ AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 DefaultDirName={autopf}\VieLotusIM
-DefaultGroupName=Sen Việt (VieLotusIM)
+DefaultGroupName=SenBoard
 DisableProgramGroupPage=yes
 OutputDir=..\..\dist\windows
 OutputBaseFilename=VieLotus-Setup-{#MyAppArch}
@@ -52,14 +52,14 @@ CloseApplications=no
 RestartApplications=no
 Uninstallable=yes
 UninstallDisplayIcon={app}\VieLotusIM.ico
-UninstallDisplayName=Sen Việt (VieLotusIM) — Bộ gõ Tiếng Việt
+UninstallDisplayName=SenBoard — Powered by VieLotus Engine
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Icons]
-Name: "{group}\Cài đặt Sen Việt (VieLotusIM)"; Filename: "{app}\VieLotusSettings.exe"; Parameters: "--settings"; WorkingDir: "{app}"; IconFilename: "{app}\VieLotusIM.ico"
-Name: "{group}\Gỡ cài đặt Sen Việt (VieLotusIM)"; Filename: "{uninstallexe}"; IconFilename: "{app}\VieLotusIM.ico"
+Name: "{group}\Cài đặt SenBoard (VieLotus)"; Filename: "{app}\VieLotusSettings.exe"; Parameters: "--settings"; WorkingDir: "{app}"; IconFilename: "{app}\VieLotusIM.ico"
+Name: "{group}\Gỡ cài đặt SenBoard"; Filename: "{uninstallexe}"; IconFilename: "{app}\VieLotusIM.ico"
 
 [Files]
 ; 64-bit Native TSF COM TIP DLL (x64 on x64, ARM64X [ARM64 + ARM64EC] on ARM64)
@@ -82,10 +82,10 @@ Source: "assets\*.png"; DestDir: "{app}\assets"; Flags: ignoreversion
 ; Native Win32 provisioning: grants AppContainer RX ACLs via SetNamedSecurityInfoW and registers
 ; 64-bit (KEY_WOW64_64KEY) + 32-bit WOW6432Node (KEY_WOW64_32KEY) COM/TSF entries cleanly.
 Filename: "{app}\VieLotusSettings.exe"; Parameters: "--register-tsf"; Flags: waituntilterminated
-; Activate Sen Việt Telex/VNI profiles in the logged-in user's Windows Language Bar (Win + Space)
+; Activate SenBoard Telex/VNI profiles in the logged-in user's Windows Language Bar (Win + Space)
 Filename: "{app}\VieLotusSettings.exe"; Parameters: "--activate"; Flags: runasoriginaluser waituntilterminated
 ; Open Settings UI after interactive install (skipped during silent /VERYSILENT install)
-Filename: "{app}\VieLotusSettings.exe"; Parameters: "--settings"; Description: "Mở bảng Cài đặt Sen Việt (VieLotusIM)"; Flags: postinstall nowait skipifsilent runasoriginaluser
+Filename: "{app}\VieLotusSettings.exe"; Parameters: "--settings"; Description: "Mở bảng Cài đặt SenBoard (VieLotus Engine)"; Flags: postinstall nowait skipifsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "{app}\VieLotusSettings.exe"; Parameters: "--unregister-tsf"; RunOnceId: "VieLotusUnregisterTsf"; Flags: waituntilterminated

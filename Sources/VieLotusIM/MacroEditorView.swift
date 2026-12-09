@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 import SwiftUI
 import VieLotusCore
 
@@ -197,8 +199,8 @@ struct MacroEditorView: View {
             Button(prefs.tr("Huỷ", "Cancel"), role: .cancel) {}
         } message: {
             Text(prefs.tr(
-                "Toàn bộ các từ gõ tắt tự thêm sẽ bị thay thế bằng danh sách mặc định của Sen Việt.",
-                "All custom shortcuts will be replaced with Sen Việt's built-in defaults."
+                "Toàn bộ các từ gõ tắt tự thêm sẽ bị thay thế bằng danh sách mặc định của SenBoard.",
+                "All custom shortcuts will be replaced with SenBoard's built-in defaults."
             ))
         }
         .onAppear {

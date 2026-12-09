@@ -3,10 +3,10 @@
   <assemblyIdentity
     type="win32"
     name="VieLotus.SenViet.Settings"
-    version="2.0.11.0"
+    version="2.1.0.0"
     processorArchitecture="*"
   />
-  <description>Sen Viet (VieLotusIM) Settings</description>
+  <description>SenBoard (Powered by VieLotus Engine) Settings</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>

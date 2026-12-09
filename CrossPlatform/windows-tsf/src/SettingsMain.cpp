@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00
 #endif
@@ -550,13 +552,13 @@ static void ExecuteWizardInstallSteps(SetupWizardState *st) {
     auto conflicts = vielotus_win_installer::DetectConflictingHookImes();
     if (!conflicts.empty()) {
         std::wstring names = vielotus_win_installer::FormatConflictingImeNames(conflicts);
-        std::wstring warnLine = L"[!] Ph\u00E1t hi\u1EC7n b\u1ED9 g\u00F5 kh\u00E1c (" + names + L") \u0111ang ch\u1EA1y n\u1EC1n c\u00F3 th\u1EC3 g\u00E2y xung \u0111\u1ED9t ph\u00EDm v\u1EDBi Sen Vi\u1EC7t.\r\n";
+        std::wstring warnLine = L"[!] Ph\u00E1t hi\u1EC7n b\u1ED9 g\u00F5 kh\u00E1c (" + names + L") \u0111ang ch\u1EA1y n\u1EC1n c\u00F3 th\u1EC3 g\u00E2y xung \u0111\u1ED9t ph\u00EDm v\u1EDBi SenBoard.\r\n";
         AppendWizardLog(st->hLogEdit, warnLine.c_str());
         std::wstring prompt =
             L"M\u00E1y t\u00EDnh \u0111ang ch\u1EA1y " + names +
             L". Hai b\u1ED9 g\u00F5 b\u1EADt c\u00F9ng l\u00FAc s\u1EBD b\u1ECB l\u1EB7p ch\u1EEF ho\u1EB7c m\u1EA5t d\u1EA5u.\n\n"
-            L"B\u1EA1n c\u00F3 mu\u1ED1n \u0111\u00F3ng " + names + L" \u0111\u1EC3 d\u00F9ng Sen Vi\u1EC7t \u1ED5n \u0111\u1ECBnh kh\u00F4ng?";
-        if (MessageBoxW(st->hWnd, prompt.c_str(), L"Sen Vi\u1EC7t \u2014 Tr\u00E1nh xung \u0111\u1ED9t b\u1ED9 g\u00F5", MB_YESNO | MB_ICONWARNING) == IDYES) {
+            L"B\u1EA1n c\u00F3 mu\u1ED1n \u0111\u00F3ng " + names + L" \u0111\u1EC3 d\u00F9ng SenBoard \u1ED5n \u0111\u1ECBnh kh\u00F4ng?";
+        if (MessageBoxW(st->hWnd, prompt.c_str(), L"SenBoard \u2014 Tr\u00E1nh xung \u0111\u1ED9t b\u1ED9 g\u00F5", MB_YESNO | MB_ICONWARNING) == IDYES) {
             if (vielotus_win_installer::CloseConflictingHookImes(conflicts)) {
                 std::wstring closedLine = L"    \u2713 \u0110\u00E3 \u0111\u00F3ng " + names + L" an to\u00E0n.\r\n";
                 AppendWizardLog(st->hLogEdit, closedLine.c_str());
@@ -567,7 +569,7 @@ static void ExecuteWizardInstallSteps(SetupWizardState *st) {
         }
     }
 
-    AppendWizardLog(st->hLogEdit, L"[4/4] \u0110ang d\u1ECDn d\u1EB9p b\u00E0n ph\u00EDm VIE-US th\u1EEBa v\u00E0 k\u00EDch ho\u1EA1t TSF \"Ti\u1EBFng Vi\u1EC7t (Sen Vi\u1EC7t - Telex)\" cho phi\u00EAn ng\u01B0\u1EDDi d\u00F9ng...\r\n");
+    AppendWizardLog(st->hLogEdit, L"[4/4] \u0110ang d\u1ECDn d\u1EB9p b\u00E0n ph\u00EDm VIE-US th\u1EEBa v\u00E0 k\u00EDch ho\u1EA1t TSF \"Ti\u1EBFng Vi\u1EC7t (SenBoard - Telex)\" cho phi\u00EAn ng\u01B0\u1EDDi d\u00F9ng...\r\n");
 
     ResetWinLangListCleanStamp();
 
@@ -582,7 +584,7 @@ static void ExecuteWizardInstallSteps(SetupWizardState *st) {
         FreeLibrary(hDll);
     }
 
-    AppendWizardLog(st->hLogEdit, L"\r\n\u2728 C\u00C0I \u0110\u1EB6T HO\u00C0N T\u1EA4T 100%! B\u1ED9 g\u00F5 Sen Vi\u1EC7t (Telex / VNI) \u0111\u00E3 s\u1EB5n s\u00E0ng tr\u00EAn m\u1ECDi \u1EE9ng d\u1EE5ng Windows.\r\n");
+    AppendWizardLog(st->hLogEdit, L"\r\n\u2728 C\u00C0I \u0110\u1EB6T HO\u00C0N T\u1EA4T 100%! SenBoard (Telex / VNI) \u0111\u00E3 s\u1EB5n s\u00E0ng tr\u00EAn m\u1ECDi \u1EE9ng d\u1EE5ng Windows.\r\n");
     st->installCompleted = true;
     SetWindowTextW(st->hBtnInstall, L"Ho\u00E0n t\u1EA5t \u2713");
     EnableWindow(st->hBtnInstall, TRUE);
@@ -612,7 +614,7 @@ static LRESULT CALLBACK SetupWizardWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
 
         st->hTitle = CreateWindowExW(
             0, L"STATIC",
-            L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t Sen Vi\u1EC7t (VieLotusIM) v2.0.11",
+            L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t SenBoard (VieLotus Engine) v2.1.0",
             WS_CHILD | WS_VISIBLE,
             pad, pad, w, static_cast<int>(28 * s),
             hwnd, nullptr, cs->hInstance, nullptr
@@ -621,7 +623,7 @@ static LRESULT CALLBACK SetupWizardWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
 
         st->hSubTitle = CreateWindowExW(
             0, L"STATIC",
-            L"B\u1ED9 g\u00F5 Ti\u1EBFng Vi\u1EC7t th\u1EBF h\u1EC7 m\u1EDBi (Pure TSF 64-bit \u2022 Song ng\u1EEF Anh-Vi\u1EC7t Th\u00F4ng minh)\r\n"
+            L"B\u1ED9 g\u00F5 th\u1EBF h\u1EC7 m\u1EDBi (Pure TSF 64-bit \u2022 Song ng\u1EEF Anh-Vi\u1EC7t Th\u00F4ng minh)\r\n"
             L"Th\u01B0 m\u1EE5c \u0111\u00EDch: C:\\Program Files\\VieLotusIM",
             WS_CHILD | WS_VISIBLE,
             pad, pad + static_cast<int>(32 * s), w, static_cast<int>(40 * s),
@@ -631,10 +633,10 @@ static LRESULT CALLBACK SetupWizardWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
 
         st->hLogEdit = CreateWindowExW(
             WS_EX_CLIENTEDGE, L"EDIT",
-            L"Nh\u1EA5n \"C\u00E0i \u0111\u1EB7t ngay\" \u0111\u1EC3 c\u00E0i \u0111\u1EB7t ho\u1EB7c c\u1EADp nh\u1EADt Sen Vi\u1EC7t (VieLotusIM) v\u00E0o Windows:\r\n"
+            L"Nh\u1EA5n \"C\u00E0i \u0111\u1EB7t ngay\" \u0111\u1EC3 c\u00E0i \u0111\u1EB7t ho\u1EB7c c\u1EADp nh\u1EADt SenBoard (VieLotus Engine) v\u00E0o Windows:\r\n"
             L"  \u2022 C\u00E0i \u0111\u1EB7t nh\u00E2n VieLotusTIP.dll v\u00E0o C:\\Program Files\\VieLotusIM\r\n"
             L"  \u2022 D\u1ECDn s\u1EA1ch b\u00E0n ph\u00EDm VIE-US / ENG th\u1EEBa tr\u00EAn thanh Win + Spacebar\r\n"
-            L"  \u2022 K\u00EDch ho\u1EA1t \"Ti\u1EBFng Vi\u1EC7t (Sen Vi\u1EC7t - Telex)\" tr\u00EAn to\u00E0n b\u1ED9 \u1EE9ng d\u1EE5ng\r\n"
+            L"  \u2022 K\u00EDch ho\u1EA1t \"Ti\u1EBFng Vi\u1EC7t (SenBoard - Telex)\" tr\u00EAn to\u00E0n b\u1ED9 \u1EE9ng d\u1EE5ng\r\n"
             L"  \u2022 \u0110\u0103ng k\u00FD v\u00E0o Windows Installed Apps (h\u1ED7 tr\u1EE3 G\u1EE1 c\u00E0i \u0111\u1EB7t ch\u00EDnh th\u1ED1ng)\r\n",
             WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY,
             pad, pad + static_cast<int>(78 * s), w, static_cast<int>(165 * s),
@@ -644,7 +646,7 @@ static LRESULT CALLBACK SetupWizardWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
 
         st->hChkOpenSettings = CreateWindowExW(
             0, L"BUTTON",
-            L"M\u1EDF B\u1EA3ng \u0110i\u1EC1u Khi\u1EC3n Sen Vi\u1EC7t sau khi c\u00E0i \u0111\u1EB7t ho\u00E0n t\u1EA5t",
+            L"M\u1EDF B\u1EA3ng \u0110i\u1EC1u Khi\u1EC3n SenBoard sau khi c\u00E0i \u0111\u1EB7t ho\u00E0n t\u1EA5t",
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX | WS_TABSTOP,
             pad, pad + static_cast<int>(254 * s), w, static_cast<int>(24 * s),
             hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_WIZ_CHK_OPEN_UI)), cs->hInstance, nullptr
@@ -747,7 +749,7 @@ static bool RunInteractiveSetupWizard(HINSTANCE hInstance, bool &outOpenSettings
     HWND hwnd = CreateWindowExW(
         WS_EX_APPWINDOW,
         L"VieLotusSetupWizardWndClass",
-        L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t Sen Vi\u1EC7t (VieLotusIM) v2.0.11",
+        L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t SenBoard (VieLotus Engine) v2.1.0",
         dwStyle,
         posX, posY, winW, winH,
         nullptr, nullptr, hInstance, &st
@@ -896,7 +898,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
                 L"Kh\u00F4ng t\u00ECm th\u1EA5y t\u1EC7p nh\u00E2n b\u1ED9 g\u00F5 VieLotusTIP.dll.",
                 L"Could not find VieLotusTIP.dll."
             ),
-            L"Sen Vi\u1EC7t (VieLotusIM)",
+            L"SenBoard (VieLotus Engine)",
             MB_ICONERROR | MB_OK
         );
         return 1;

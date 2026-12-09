@@ -1311,6 +1311,45 @@ final class SmartBilingualDetectorTests: XCTestCase {
             XCTAssertEqual(screen, token, "VNI mismatch for \(token.debugDescription)")
         }
     }
+
+    func testMakeSexCollocationAfterVietnameseAndEnglishContextPreservesSexAndVietnameseSe() {
+        func drive(_ input: String, inlineBilingual: Bool) -> String {
+            let s = InputSessionManager()
+            s.clearContext()
+            s.macroEnabled = false
+            s.setSmartBilingualEnabled(true)
+            s.inlineBilingualEnabled = inlineBilingual
+            var screen = ""
+            for ch in input {
+                if ch == " " {
+                    if case let .commit(bs, txt, true) = s.commitWord(smartBilingualEnabled: true, boundaryChar: ch) {
+                        if bs > 0 { screen.removeLast(min(bs, screen.count)) }
+                        screen += txt
+                    }
+                    screen.append(ch)
+                } else {
+                    switch s.handleCharacter(ch) {
+                    case let .replace(bs, txt):
+                        if bs > 0 { screen.removeLast(min(bs, screen.count)) }
+                        screen += txt
+                    case .passThrough:
+                        screen.append(ch)
+                    default: break
+                    }
+                }
+            }
+            return screen
+        }
+
+        for inline in [false, true] {
+            XCTAssertEqual(drive("make sex ", inlineBilingual: inline), "make sex ")
+            XCTAssertEqual(drive("dduocwj laf nhunwgx thuws last make sex ", inlineBilingual: inline), "được là những thứ last make sex ")
+            XCTAssertEqual(drive("tooi nghix we can make sex ", inlineBilingual: inline), "tôi nghĩ we can make sex ")
+            XCTAssertEqual(drive("tooi dungf iPhone sex ddepj ", inlineBilingual: inline), "tôi dùng iPhone sẽ đẹp ")
+            XCTAssertEqual(drive("tooi dungf React Native sex nhanh ", inlineBilingual: inline), "tôi dùng React Native sẽ nhanh ")
+            XCTAssertEqual(drive("tooi sex ddi ", inlineBilingual: inline), "tôi sẽ đi ")
+        }
+    }
 }
 
 

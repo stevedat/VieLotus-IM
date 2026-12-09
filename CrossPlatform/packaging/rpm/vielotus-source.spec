@@ -1,5 +1,5 @@
 Name:           vielotus
-Version:        2.0.11
+Version:        2.1.0
 Release:        1%{?dist}
 Summary:        VieLotusIM (Sen Viet) — Next-Gen Vietnamese Input Method for IBus & Fcitx5
 License:        GPL-3.0-only AND FSFAP
@@ -126,6 +126,9 @@ install -Dm644 CrossPlatform/packaging/linux/org.vielotus.VieLotus.metainfo.xml 
 %{_datadir}/icons/hicolor/*/apps/fcitx-vielotus.png
 
 %changelog
+* Thu Dec 10 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.0-1
+- Release 2.1.0: Pure C++20 source-built release with Zero-Underline IBus/Fcitx5, 8 Latin languages + additive C-ABI, and dual-license GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+
 * Thu Nov 26 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.0.11-1
 - Official Pure C++20 source-built release of Sen Việt (VieLotusIM) 2.0.11
 

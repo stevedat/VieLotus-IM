@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial */
+/* Copyright (c) 2026 Trần Phát Đạt (Steve Dat) */
 #pragma once
 
 #ifndef _WIN32_WINNT

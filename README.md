@@ -1,10 +1,18 @@
-# VieLotusIM (Sen Việt)
+# SenBoard (VieLotusIM)
 
 <p align="center"><strong>English</strong> · <a href="README.vi.md">Tiếng Việt</a></p>
 
-Vietnamese input methods for macOS, Windows, and Linux.
+**SenBoard** (formerly Sen Việt, powered by the **VieLotus Engine**) — native Vietnamese input methods for macOS, Windows, and Linux (**v2.1.0** · [senboard.app](https://senboard.app)).
 
-This repository contains the Swift engine and macOS InputMethodKit shell, plus the C++20 Windows and Linux engines and adapters. iOS and Android applications are distributed separately; their application source is not in this repository.
+This repository contains the Swift engine and macOS InputMethodKit shell, plus the C++20 Windows and Linux engines, adapters, and freestanding `wasm32` SDK. iOS and Android applications are distributed separately; their application source is not in this repository.
+
+## What's new in v2.1.0
+
+- **SenBoard brand & unified icons:** Refreshed desktop identity and icon assets across macOS, Windows, and Linux while preserving `VieLotus` / `org.vielotus.*` technical compatibility IDs.
+- **Linux Zero-Underline Direct-Commit & Debian hardening:** Unified IBus and Fcitx5 on Zero-Underline Direct-Commit defaulting to `forwardKey` (strict opt-in `/dev/uinput`), Fcitx5 per-context config sync & global `ShareInputState`, DFSG-clean lexicon, safe GNOME `gsettings` handling, and `vielotus-settings` v2.1.0.
+- **Core engine & bilingual precision (Swift & C++20):** Language-aware `MacroEngine` lookup (isolating Vietnamese vs English macros), C++20 `extendedTelexW` + 8 Latin languages with additive C-ABI (`vielotus_native.h`), updated freestanding `wasm32` sysroot, and refined English/Vietnamese collocation rules.
+- **Windows TSF cross-process VI/EN persistence:** Synchronizes global Vietnamese/English toggles across running apps via settings revision tracking while preserving per-app bypass and Remote Desktop isolation.
+- **Dual-license model:** Unrestricted [`GPL-3.0-only`](LICENSE) for open-source and Linux distributions, or [`LicenseRef-VieLotus-Commercial`](LICENSE-COMMERCIAL.md) for commercial/proprietary licensing.
 
 ## Platforms
 
@@ -38,13 +46,13 @@ CI verifies Linux IBus/Fcitx5 typing in GTK3 and Qt5 test widgets. The maintaine
 
 ## Benchmark snapshot
 
-Measured on 2026-11-18 from the source snapshot published with this README using `swift run VieLotusCLI --benchmark --json`:
+Measured on 2026-12-10 from the `v2.1.0` source snapshot published with this README using `swift run VieLotusCLI --benchmark --json` (and the C++20 `VieLotusWinEngineLab` suite):
 
-| Metric | Result |
-| --- | ---: |
-| Primary suite | 9,091 / 9,091 (100.00%) |
-| Symmetric no-context collisions | 362 / 369 (98.10%) |
-| Unique Vietnamese paths (`whitelist_safe = never`) | 179 / 179 (100.00%) |
+| Metric | Swift CLI | C++20 Desktop Engine |
+| --- | ---: | ---: |
+| Primary suite | 9,091 / 9,091 (100.00%) | 9,091 / 9,091 (100.00%) |
+| Symmetric no-context collisions (`ambiguous_both_sides`) | 362 / 369 (98.10%) | 369 / 369 (100.00%) |
+| Unique Vietnamese paths (`whitelist_safe = never`) | 179 / 179 (100.00%) | 179 / 179 (100.00%) |
 
 These are regression-suite results, not a claim of error-free typing in every application or device. See [`docs/BENCHMARK_REPORT.md`](docs/BENCHMARK_REPORT.md) for the test conditions.
 

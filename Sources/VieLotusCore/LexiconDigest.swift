@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 import Foundation
 
 /// Constant-time 64-bit salted FNV-1a + MurmurHash3 finalizer digest for zero-allocation lexical table lookups.

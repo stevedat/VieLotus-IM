@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 import Foundation
 
 // MARK: - P0.3 Frequency-Aware Bilingual Intent Arbitration
@@ -918,9 +920,10 @@ public struct BilingualIntentArbiter: Sendable {
         "búp bê", "đồ chơi", "scandal", "nghiện", "tình dục và", "quan hệ"
     ]
 
-    /// English pre-modifiers and verbs that collocate directly with `"sex"` (e.g. `"safe sex"`, `"have sex"`, `"opposite sex"`).
+    /// English pre-modifiers and verbs that collocate directly with `"sex"` (e.g. `"safe sex"`, `"have sex"`, `"make sex"`, `"opposite sex"`).
     private static let englishSexCollocationPrecedingWords: Set<String> = [
-        "safe", "unsafe", "have", "having", "had", "about", "biological",
+        "safe", "unsafe", "have", "having", "had", "make", "making", "made",
+        "want", "wants", "wanted", "about", "biological",
         "opposite", "same", "casual", "consensual", "premarital", "oral"
     ]
 

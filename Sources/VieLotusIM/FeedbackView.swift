@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 import AppKit
 import Foundation
 import SwiftUI
@@ -89,7 +91,7 @@ struct FeedbackSheetView: View {
     }
 
     private var systemBadgeText: String {
-        "Sen Việt v\(AppInfo.appVersion) (\(AppInfo.buildNumber)) • macOS \(AppInfo.osVersionString) • \(AppInfo.architecture) • \(inputMethodTitle)"
+        "SenBoard (VieLotus Engine) v\(AppInfo.appVersion) (\(AppInfo.buildNumber)) • macOS \(AppInfo.osVersionString) • \(AppInfo.architecture) • \(inputMethodTitle)"
     }
 
     private var imeDiagnosticBlock: String {
@@ -140,7 +142,7 @@ struct FeedbackSheetView: View {
 
         if !trimmedKeys.isEmpty || !trimmedActual.isEmpty || !trimmedExpected.isEmpty {
             lines.append("- **Chuỗi phím đã gõ (Typed Keys):** `\(trimmedKeys.isEmpty ? "—" : trimmedKeys)`")
-            lines.append("- **Sen Việt hiện ra (Actual Output):** `\(trimmedActual.isEmpty ? "—" : trimmedActual)`")
+            lines.append("- **SenBoard hiện ra (Actual Output):** `\(trimmedActual.isEmpty ? "—" : trimmedActual)`")
             lines.append("- **Kết quả mong muốn (Expected Output):** `\(trimmedExpected.isEmpty ? "—" : trimmedExpected)`")
         }
         if !trimmedTopic.isEmpty {
@@ -289,7 +291,7 @@ struct FeedbackSheetView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(prefs.tr("Sen Việt hiện ra", "Actual Output"))
+                        Text(prefs.tr("SenBoard hiện ra", "Actual Output"))
                             .font(.system(size: 11, weight: .medium))
                         TextField(prefs.tr("VD: jút...", "e.g. jút..."), text: $actualOutput)
                             .textFieldStyle(.roundedBorder)

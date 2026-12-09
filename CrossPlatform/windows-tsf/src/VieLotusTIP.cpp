@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 #include "VieLotusTIP.h"
 #include "EditSession.h"
 #include "LangBarButton.h"
@@ -476,15 +478,15 @@ void CVieLotusTIP::ReloadUserPreferences() {
 
     bool perAppBypass = false;
     bool hasPerAppPref = LoadPerAppBypassPreference(m_currentExeName.c_str(), perAppBypass);
-    if (m_hasManualProcessOverride) {
-        m_isVietnameseMode = m_manualProcessVietnameseMode;
-    } else if (hasPerAppPref) {
-        m_isVietnameseMode = perAppBypass ? false : prefs.vietnameseEnabled;
-    } else if (m_isRemoteProcess && prefs.autoBypassRemoteApps) {
-        m_isVietnameseMode = false;
-    } else {
-        m_isVietnameseMode = prefs.vietnameseEnabled;
-    }
+    m_isVietnameseMode = vielotus_tsf_guard::ResolveVietnameseModeAfterReload(
+        m_hasManualProcessOverride,
+        m_manualProcessVietnameseMode,
+        hasPerAppPref,
+        perAppBypass,
+        m_isRemoteProcess,
+        prefs.autoBypassRemoteApps,
+        prefs.vietnameseEnabled
+    );
 
 #if defined(VIELOTUS_EMBEDDED_ENGINE)
     m_nativeEngine.setInputMethod(m_isVniMode ? vielotus_win::InputMethod::VNI : vielotus_win::InputMethod::Telex);
@@ -1242,17 +1244,22 @@ HWND CVieLotusTIP::GetFocusedContextWindow() const {
 
 void CVieLotusTIP::SetVietnameseModeFromUi(bool enable, ITfContext *pic) {
     m_isVietnameseMode = enable;
-    m_hasManualProcessOverride = true;
-    m_manualProcessVietnameseMode = m_isVietnameseMode;
 
     VieLotusWindowsPrefs prefs{};
     LoadVieLotusPrefs(prefs);
     bool existingPerAppBypass = false;
-    if (m_isRemoteProcess || LoadPerAppBypassPreference(m_currentExeName.c_str(), existingPerAppBypass)) {
+    const bool hasPerAppPref = LoadPerAppBypassPreference(m_currentExeName.c_str(), existingPerAppBypass);
+    if (vielotus_tsf_guard::ShouldRetainManualProcessOverrideOnUiToggle(m_isRemoteProcess, hasPerAppPref)) {
+        m_hasManualProcessOverride = true;
+        m_manualProcessVietnameseMode = m_isVietnameseMode;
         SavePerAppBypassPreference(m_currentExeName.c_str(), !m_isVietnameseMode);
     } else {
+        m_hasManualProcessOverride = false;
         prefs.vietnameseEnabled = m_isVietnameseMode;
         SaveVieLotusPrefs(prefs);
+        m_lastSettingsRevision = LoadSettingsRevision();
+        m_hasInitializedSettingsRevision = true;
+        m_lastPrefsRevision = GetLocalPrefsRevision();
     }
 
     ResetComposingSession();

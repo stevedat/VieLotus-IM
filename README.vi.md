@@ -1,10 +1,18 @@
-# VieLotusIM (Sen Việt)
+# SenBoard (VieLotusIM)
 
 <p align="center"><a href="README.md">English</a> · <strong>Tiếng Việt</strong></p>
 
-Bộ gõ tiếng Việt cho macOS, Windows và Linux.
+**SenBoard** (trước đây là Sen Việt, vận hành bởi **lõi VieLotus**) — bộ gõ tiếng Việt thuần bản địa cho macOS, Windows và Linux (**v2.1.0** · [senboard.app](https://senboard.app)).
 
-Kho này có engine Swift và lớp InputMethodKit cho macOS, cùng engine C++20 và lớp tích hợp cho Windows, Linux. Ứng dụng iOS và Android được phân phối riêng; mã nguồn ứng dụng không nằm trong kho này.
+Kho này có engine Swift và lớp InputMethodKit cho macOS, cùng engine C++20, lớp tích hợp cho Windows/Linux và SDK WebAssembly `wasm32` độc lập. Ứng dụng iOS và Android được phân phối riêng; mã nguồn ứng dụng không nằm trong kho này.
+
+## Điểm mới trong v2.1.0
+
+- **Nhận diện SenBoard & bộ biểu tượng thống nhất:** Cập nhật tên hiển thị và bộ icon SenBoard trên macOS, Windows và Linux (giữ nguyên mã tương thích kỹ thuật `VieLotus` / `org.vielotus.*`).
+- **Linux Zero-Underline Direct-Commit & chuẩn hóa Debian:** Thống nhất IBus và Fcitx5 sang cơ chế Direct-Commit không gạch chân mặc định qua `forwardKey` (chỉ mở `/dev/uinput` khi người dùng chọn rõ), đồng bộ cấu hình theo từng ngữ cảnh trên Fcitx5 & `ShareInputState` toàn cục, lexicon sạch chuẩn DFSG, xử lý `gsettings` GNOME an toàn và `vielotus-settings` v2.1.0.
+- **Cải tiến lõi & song ngữ (Swift & C++20):** Tách phạm vi gõ tắt `MacroEngine` theo ngôn ngữ Việt/Anh, cập nhật lõi C++20 (`extendedTelexW` + 8 ngôn ngữ Latin) với C-ABI mở rộng (`vielotus_native.h`), sysroot `wasm32` độc lập và tinh chỉnh quy tắc ngữ cảnh song ngữ.
+- **Đồng bộ trạng thái VI/EN liên tiến trình trên Windows TSF:** Đồng bộ bật/tắt tiếng Việt giữa các cửa sổ ứng dụng qua settings revision, vẫn giữ tách biệt cấu hình theo ứng dụng và Remote Desktop.
+- **Mô hình giấy phép kép:** [`GPL-3.0-only`](LICENSE) không hạn chế cho mã nguồn mở và các bản phân phối Linux, hoặc [`LicenseRef-VieLotus-Commercial`](LICENSE-COMMERCIAL.md) cho nhu cầu thương mại/đóng nguồn.
 
 ## Nền tảng
 
@@ -38,13 +46,13 @@ CI đã kiểm tra gõ qua IBus/Fcitx5 trong widget GTK3 và Qt5 trên Ubuntu. M
 
 ## Kết quả benchmark
 
-Đo ngày 18/11/2026 trên source snapshot đi kèm README bằng `swift run VieLotusCLI --benchmark --json`:
+Đo ngày 10/12/2026 trên source snapshot `v2.1.0` đi kèm README bằng `swift run VieLotusCLI --benchmark --json` (và bộ kiểm thử C++20 `VieLotusWinEngineLab`):
 
-| Chỉ số | Kết quả |
-| --- | ---: |
-| Bộ hồi quy chính | 9.091 / 9.091 (100,00%) |
-| Va chạm song ngữ không ngữ cảnh | 362 / 369 (98,10%) |
-| Đường gõ tiếng Việt duy nhất (`whitelist_safe = never`) | 179 / 179 (100,00%) |
+| Chỉ số | Swift CLI | Engine C++20 Desktop |
+| --- | ---: | ---: |
+| Bộ hồi quy chính | 9.091 / 9.091 (100,00%) | 9.091 / 9.091 (100,00%) |
+| Va chạm song ngữ không ngữ cảnh (`ambiguous_both_sides`) | 362 / 369 (98,10%) | 369 / 369 (100,00%) |
+| Đường gõ tiếng Việt duy nhất (`whitelist_safe = never`) | 179 / 179 (100,00%) | 179 / 179 (100,00%) |
 
 Đây là kết quả của bộ kiểm thử hồi quy, không có nghĩa bộ gõ không lỗi trong mọi ứng dụng hoặc thiết bị. Xem điều kiện đo tại [`docs/BENCHMARK_REPORT.md`](docs/BENCHMARK_REPORT.md).
 

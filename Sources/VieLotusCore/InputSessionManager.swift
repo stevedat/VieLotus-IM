@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 import Foundation
 
 /// Action to be taken by the Client (UI or Test Harness) after processing a key.
@@ -2633,8 +2635,10 @@ public class InputSessionManager {
             boundaryChar: boundaryChar
         )
         let activeMacro = suppressMacro ? nil : (macroEngine ?? (self.macroEnabled ? self.macroEngine : nil))
+        let macroLanguage: MacroLanguage = engine.literalOverrideEnabled ? .english : .vietnamese
         let candidateKey = rawWord.isEmpty ? output : rawWord
-        let expansion = activeMacro?.lookup(word: candidateKey) ?? (output != candidateKey ? activeMacro?.lookup(word: output) : nil)
+        let expansion = activeMacro?.lookup(word: candidateKey, language: macroLanguage)
+            ?? (output != candidateKey ? activeMacro?.lookup(word: output, language: macroLanguage) : nil)
         
         // Code delimiter protection (e.g. cfung() -> cfung() without preceding space)
         let isCodeBoundary = smartBilingualEnabled && boundaryChar != nil && "([{".contains(boundaryChar!) &&

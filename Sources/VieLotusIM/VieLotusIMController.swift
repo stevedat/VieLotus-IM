@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 import VieLotusCore
 import Cocoa
 import InputMethodKit
@@ -3477,7 +3479,7 @@ final class VieLotusIMController: IMKInputController {
     // MARK: - Native Menu Bar Context Menu
 
     override func menu() -> NSMenu! {
-        let menu = NSMenu(title: "Sen Việt")
+        let menu = NSMenu(title: "SenBoard")
 
         let currentMethod = Preferences.shared.inputMethod
 
@@ -3524,7 +3526,7 @@ final class VieLotusIMController: IMKInputController {
         menu.addItem(.separator())
 
         let settingsItem = NSMenuItem(
-            title: L10n.tr("Cài đặt Sen Việt...", "Sen Việt Settings..."),
+            title: L10n.tr("Cài đặt SenBoard...", "SenBoard Settings..."),
             action: #selector(openSettings),
             keyEquivalent: ","
         )

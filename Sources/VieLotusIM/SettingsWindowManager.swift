@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 import Cocoa
 import SwiftUI
 
@@ -35,7 +37,7 @@ final class SettingsWindowManager: NSObject, NSWindowDelegate {
                 defer: false
             )
 
-            newWindow.title = L10n.tr("Cài đặt Sen Việt", "Sen Việt Settings")
+            newWindow.title = L10n.tr("Cài đặt SenBoard", "SenBoard Settings")
             newWindow.titlebarAppearsTransparent = false
             newWindow.isMovableByWindowBackground = true
             newWindow.collectionBehavior.insert([.moveToActiveSpace, .fullScreenAuxiliary])
@@ -53,7 +55,7 @@ final class SettingsWindowManager: NSObject, NSWindowDelegate {
                     object: nil,
                     queue: .main
                 ) { [weak newWindow] _ in
-                    newWindow?.title = L10n.tr("Cài đặt Sen Việt", "Sen Việt Settings")
+                    newWindow?.title = L10n.tr("Cài đặt SenBoard", "SenBoard Settings")
                 }
             }
             self.bringWindowToFront(newWindow)

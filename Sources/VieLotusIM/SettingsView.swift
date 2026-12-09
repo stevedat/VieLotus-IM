@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 import VieLotusCore
 import VieLotusTrace
 import SwiftUI
@@ -85,7 +87,7 @@ struct SettingsView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text("Sen Việt")
+                        Text("SenBoard")
                             .font(.system(size: 15.5, weight: .bold))
                         Text("v\(cleanDisplayVersion)")
                             .font(.system(size: 10.5, weight: .semibold, design: .rounded))
@@ -99,8 +101,8 @@ struct SettingsView: View {
                         headerUpdatePill
                     }
                     Text(prefs.tr(
-                        "Thuần chuẩn Apple • 100% Offline • Không quyền Trợ năng",
-                        "Pure Apple Native • 100% Offline • No Accessibility Needed"
+                        "Vận hành bởi lõi VieLotus • 100% Offline • Không quyền Trợ năng",
+                        "Powered by VieLotus Engine • 100% Offline • No Accessibility Needed"
                     ))
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
@@ -875,24 +877,24 @@ struct SettingsView: View {
     // MARK: - Tab 2: Thông tin (Bố cục ngang chữ nhật 3 tầng cân đối, không cần cuộn)
     private var aboutTabView: some View {
         VStack(spacing: 12) {
-            // Hàng 1: Thẻ Sứ mệnh & Chuẩn mực Kỹ thuật Sen Việt (Toàn chiều ngang)
+            // Hàng 1: Thẻ Sứ mệnh & Chuẩn mực Kỹ thuật SenBoard (Toàn chiều ngang)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    Label(prefs.tr("SỨ MỆNH SEN VIỆT", "SEN VIỆT MISSION"), systemImage: "sparkles")
+                    Label(prefs.tr("SỨ MỆNH SENBOARD", "SENBOARD MISSION"), systemImage: "sparkles")
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundColor(.indigo)
                     Spacer()
                     Text(prefs.tr(
-                        "InputMethodKit Chuẩn Apple • Pure Swift 6 • 100% Offline",
-                        "Apple InputMethodKit Native • Pure Swift 6 • 100% Offline"
+                        "Vận hành bởi lõi VieLotus • Pure Swift 6 • 100% Offline",
+                        "Powered by VieLotus Engine • Pure Swift 6 • 100% Offline"
                     ))
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(.secondary)
                 }
 
                 Text(prefs.tr(
-                    "\"Hãy để việc gõ là gõ — dù bạn gõ tiếng Việt hay tiếng Anh; nhanh hay chậm; gõ là Sen Việt.\"",
-                    "\"Just type naturally — Vietnamese or English, fast or slow; Sen Việt handles the rest seamlessly.\""
+                    "\"Hãy để việc gõ là gõ — dù bạn gõ tiếng Việt hay tiếng Anh; nhanh hay chậm; gõ là SenBoard.\"",
+                    "\"Just type naturally — Vietnamese or English, fast or slow; SenBoard handles the rest seamlessly.\""
                 ))
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundColor(.primary)
@@ -982,7 +984,7 @@ struct SettingsView: View {
                             HStack(spacing: 5) {
                                 Text(prefs.tr("Mã nguồn mở", "Open Source"))
                                     .font(.system(size: 12.5, weight: .bold))
-                                Text("MIT LICENSE")
+                                Text("GPL-3.0 DUAL")
                                     .font(.system(size: 8.5, weight: .bold))
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1.5)
@@ -999,8 +1001,8 @@ struct SettingsView: View {
                     }
 
                     Text(prefs.tr(
-                        "Sen Việt (VieLotusIM) phát hành miễn phí theo giấy phép MIT. Mã nguồn minh bạch, kiểm chứng công khai trên GitHub.",
-                        "Sen Việt (VieLotusIM) is free and open-source under the MIT License, with verifiable source code on GitHub."
+                        "SenBoard (vận hành bởi lõi VieLotusIM) cấp phép kép GPL-3.0-only (mã nguồn mở) và giấy phép thương mại trên GitHub.",
+                        "SenBoard (Powered by VieLotus Engine) is dual-licensed under GPL-3.0-only and Commercial Licensing on GitHub."
                     ))
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)

@@ -1,7 +1,7 @@
 # Maintainer: Trần Phát Đạt (Steve Dat) <https://github.com/stevedat/VieLotus-IM>
 pkgname=vielotus-bin
 _pkgname=vielotus
-pkgver=2.0.2
+pkgver=2.1.0
 pkgrel=1
 pkgdesc="Bộ gõ tiếng Việt Sen Việt (VieLotusIM) thế hệ mới cho Linux (IBus & Fcitx5, prebuilt .deb repack)"
 arch=('x86_64' 'aarch64')

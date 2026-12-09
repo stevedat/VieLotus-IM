@@ -25,7 +25,7 @@ sudo apt install vielotus
 Tải đúng gói `vielotus_<version>_<arch>.deb` từ bản phát hành mới nhất (`amd64` cho x86_64, `arm64` cho ARM64), rồi cài bằng APT. Thay giá trị bên dưới theo phiên bản và kiến trúc của tệp đã tải:
 
 ```sh
-version=2.0.3
+version=2.1.0
 arch=amd64 # dùng arm64 cho máy ARM64
 sudo apt install "./vielotus_${version}_${arch}.deb"
 ```

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 #include "Register.h"
 #include <strsafe.h>
 #include <string>
@@ -37,9 +39,9 @@ static const WCHAR c_szSubKeyPrefix[] = L"CLSID\\";
 static const WCHAR c_szInprocServer32[] = L"InprocServer32";
 static const WCHAR c_szThreadingModel[] = L"ThreadingModel";
 static const WCHAR c_szApartment[] = L"Apartment";
-static const WCHAR c_szDesc[] = L"Sen Vi\u1EC7t (VieLotusIM) Text Input Processor";
-static const WCHAR c_szProfileDesc[] = L"Ti\u1EBFng Vi\u1EC7t (Sen Vi\u1EC7t - Telex)";
-static const WCHAR c_szProfileVniDesc[] = L"Ti\u1EBFng Vi\u1EC7t (Sen Vi\u1EC7t - VNI)";
+static const WCHAR c_szDesc[] = L"SenBoard (Powered by VieLotus Engine) Text Input Processor";
+static const WCHAR c_szProfileDesc[] = L"Ti\u1EBFng Vi\u1EC7t (SenBoard - Telex)";
+static const WCHAR c_szProfileVniDesc[] = L"Ti\u1EBFng Vi\u1EC7t (SenBoard - VNI)";
 
 // Legacy LayoutOrTip strings (98DC, 98DD, 0409 English duplicates, and raw 042A:00000409 / 042A:0000042A layouts)
 static const LPCWSTR kLegacyLayoutOrTipStringsToUninstall[] = {

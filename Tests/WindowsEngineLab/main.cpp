@@ -204,6 +204,9 @@ const PhraseTest kBilingualPhrases[] = {
     { "canhr sex ",             "cảnh sex ",           "VN loanword collocation 'cảnh sex'" },
     { "safe sex ",              "safe sex ",           "EN collocation 'safe sex'" },
     { "have sex ",              "have sex ",           "EN collocation 'have sex'" },
+    { "make sex ",              "make sex ",           "EN collocation 'make sex'" },
+    { "dduocwj laf nhunwgx thuws make sex ", "được là những thứ make sex ", "Mixed VN->EN collocation 'make sex'" },
+    { "dduocwj laf nhunwgx thuws last make sex ", "được là những thứ last make sex ", "Mixed VN->EN phrase 'last make sex'" },
     { "sex education ",         "sex education ",      "Retroactive 2-word collocation 'sex education'" },
     { "sex toy ",               "sex toy ",            "Retroactive 2-word collocation 'sex toy'" },
     { "sex life ",              "sex life ",           "Retroactive 2-word collocation 'sex life'" },
@@ -1257,7 +1260,7 @@ int main(int argc, char **argv) {
         }
     };
 
-    int tsfTotal = 37, tsfPass = 0;
+    int tsfTotal = 38, tsfPass = 0;
     auto checkTsf = [&](int id, bool cond, const char *desc, const std::string &actual) {
         if (cond) {
             tsfPass++;
@@ -2155,6 +2158,76 @@ int main(int argc, char **argv) {
              !ShouldAutoActivateOnSettingsCreate(false, true);
 
         checkTsf(37, ok, "Bidirectional TSF <-> Control Panel input method sync state machine", ok ? "OK" : "MISMATCH");
+    }
+
+    // TSF 38: Cross-process global VI/EN persistence across running apps & restarts
+    {
+        using namespace vielotus_tsf_guard;
+        bool ok = true;
+
+        // 1. SettingsRevision bumps whenever Settings app saves OR global VI/EN changes
+        ok = ok && !ShouldBumpSettingsRevisionOnSave(false, false);
+        ok = ok && ShouldBumpSettingsRevisionOnSave(true, false);
+        ok = ok && ShouldBumpSettingsRevisionOnSave(false, true);
+        ok = ok && ShouldBumpSettingsRevisionOnSave(true, true);
+
+        // 2. Normal apps clear manual process override on UI toggle; remote/per-app processes retain it
+        ok = ok && !ShouldRetainManualProcessOverrideOnUiToggle(false, false);
+        ok = ok && ShouldRetainManualProcessOverrideOnUiToggle(true, false);
+        ok = ok && ShouldRetainManualProcessOverrideOnUiToggle(false, true);
+
+        // 3. Simulate App A (normal) and App B (normal) toggling VI -> EN -> VI across focus changes
+        bool globalVn = true;
+        uint32_t regRev = 1u;
+        bool overrideA = false, manualA = true;
+        uint32_t seenRevA = regRev;
+        bool overrideB = false, manualB = true;
+        uint32_t seenRevB = regRev;
+
+        // App A toggles VI -> EN
+        overrideA = ShouldRetainManualProcessOverrideOnUiToggle(false, false);
+        const bool changed1 = (globalVn != false);
+        globalVn = false;
+        if (ShouldBumpSettingsRevisionOnSave(false, changed1)) {
+            ++regRev;
+        }
+        seenRevA = regRev;
+        ok = ok && !overrideA && regRev == 2u;
+
+        // Focus moves to App B -> sees new revision, switches to EN
+        if (ShouldClearManualOverrideOnSettingsRevision(seenRevB, regRev)) {
+            seenRevB = regRev;
+            overrideB = false;
+        }
+        const bool modeB1 = ResolveVietnameseModeAfterReload(overrideB, manualB, false, false, false, true, globalVn);
+        ok = ok && !modeB1;
+
+        // App B toggles EN -> VI
+        overrideB = ShouldRetainManualProcessOverrideOnUiToggle(false, false);
+        const bool changed2 = (globalVn != true);
+        globalVn = true;
+        if (ShouldBumpSettingsRevisionOnSave(false, changed2)) {
+            ++regRev;
+        }
+        seenRevB = regRev;
+        ok = ok && !overrideB && regRev == 3u;
+
+        // Focus returns to App A -> sees new revision, syncs back to VI (never stuck in stale EN)
+        if (ShouldClearManualOverrideOnSettingsRevision(seenRevA, regRev)) {
+            seenRevA = regRev;
+            overrideA = false;
+        }
+        const bool modeA2 = ResolveVietnameseModeAfterReload(overrideA, manualA, false, false, false, true, globalVn);
+        ok = ok && modeA2;
+
+        // 4. Remote Desktop & Per-App Bypass preservation
+        ok = ok && !ResolveVietnameseModeAfterReload(false, true, false, false, true, true, true);
+        ok = ok && ResolveVietnameseModeAfterReload(true, true, true, false, true, true, false);
+        ok = ok && !ResolveVietnameseModeAfterReload(false, true, true, true, false, true, true);
+        ok = ok && !ResolveVietnameseModeAfterReload(false, true, true, false, true, true, false);
+        ok = ok && ResolveVietnameseModeAfterReload(false, false, true, false, true, true, true);
+
+        checkTsf(38, ok, "Cross-process global VI/EN persistence & Remote/Per-App bypass isolation", ok ? "OK" : "MISMATCH");
     }
 
     // =========================================================================

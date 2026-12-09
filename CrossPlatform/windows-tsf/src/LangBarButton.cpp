@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 #include "LangBarButton.h"
 #include "PrefsStore.h"
 #include "VieLotusTIP.h"
@@ -222,7 +224,7 @@ STDMETHODIMP CLangBarItemButton::GetInfo(TF_LANGBARITEMINFO *pInfo) {
     pInfo->guidItem = GUID_LBI_INPUTMODE_Compat;
     pInfo->dwStyle = TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_BTN_MENU | TF_LBI_STYLE_SHOWNINTRAY;
     pInfo->ulSort = 0;
-    StringCchCopyW(pInfo->szDescription, ARRAYSIZE(pInfo->szDescription), L"Sen Viet Input Mode");
+    StringCchCopyW(pInfo->szDescription, ARRAYSIZE(pInfo->szDescription), L"SenBoard Input Mode");
     return S_OK;
 }
 
@@ -252,18 +254,18 @@ STDMETHODIMP CLangBarItemButton::GetTooltipString(BSTR *pbstrToolTip) {
         ? (m_isVni
             ? win_l10n::Tr(
                 isEn,
-                L"Sen Vi\u1EC7t: Ti\u1EBFng Vi\u1EC7t (VNI)\nB\u1EA5m tr\u00E1i: \u0111\u1ED5i VI/EN \u2022 B\u1EA5m ph\u1EA3i: Menu & C\u00E0i \u0111\u1EB7t",
-                L"Sen Vi\u1EC7t: Vietnamese (VNI)\nLeft-click: toggle VI/EN \u2022 Right-click: Menu & Settings"
+                L"SenBoard: Ti\u1EBFng Vi\u1EC7t (VNI)\nB\u1EA5m tr\u00E1i: \u0111\u1ED5i VI/EN \u2022 B\u1EA5m ph\u1EA3i: Menu & C\u00E0i \u0111\u1EB7t",
+                L"SenBoard: Vietnamese (VNI)\nLeft-click: toggle VI/EN \u2022 Right-click: Menu & Settings"
             )
             : win_l10n::Tr(
                 isEn,
-                L"Sen Vi\u1EC7t: Ti\u1EBFng Vi\u1EC7t (Telex)\nB\u1EA5m tr\u00E1i: \u0111\u1ED5i VI/EN \u2022 B\u1EA5m ph\u1EA3i: Menu & C\u00E0i \u0111\u1EB7t",
-                L"Sen Vi\u1EC7t: Vietnamese (Telex)\nLeft-click: toggle VI/EN \u2022 Right-click: Menu & Settings"
+                L"SenBoard: Ti\u1EBFng Vi\u1EC7t (Telex)\nB\u1EA5m tr\u00E1i: \u0111\u1ED5i VI/EN \u2022 B\u1EA5m ph\u1EA3i: Menu & C\u00E0i \u0111\u1EB7t",
+                L"SenBoard: Vietnamese (Telex)\nLeft-click: toggle VI/EN \u2022 Right-click: Menu & Settings"
             ))
         : win_l10n::Tr(
             isEn,
-            L"Sen Vi\u1EC7t: Ti\u1EBFng Anh (T\u1EAFt g\u00F5 d\u1EA5u)\nB\u1EA5m tr\u00E1i: b\u1EADt Ti\u1EBFng Vi\u1EC7t \u2022 B\u1EA5m ph\u1EA3i: Menu & C\u00E0i \u0111\u1EB7t",
-            L"Sen Vi\u1EC7t: English (IME Off)\nLeft-click: enable Vietnamese \u2022 Right-click: Menu & Settings"
+            L"SenBoard: Ti\u1EBFng Anh (T\u1EAFt g\u00F5 d\u1EA5u)\nB\u1EA5m tr\u00E1i: b\u1EADt Ti\u1EBFng Vi\u1EC7t \u2022 B\u1EA5m ph\u1EA3i: Menu & C\u00E0i \u0111\u1EB7t",
+            L"SenBoard: English (IME Off)\nLeft-click: enable Vietnamese \u2022 Right-click: Menu & Settings"
         );
     *pbstrToolTip = SysAllocString(tip);
     return (*pbstrToolTip != nullptr) ? S_OK : E_OUTOFMEMORY;
@@ -323,7 +325,7 @@ STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click, POINT pt, const RECT 
             hMenu,
             MF_STRING,
             vielotus_tsf_guard::kLangBarCmdOpenSettings,
-            win_l10n::Tr(isEn, L"M\u1EDF B\u1EA3ng \u0110i\u1EC1u Khi\u1EC3n Sen Vi\u1EC7t...", L"Open Sen Vi\u1EC7t Settings...")
+            win_l10n::Tr(isEn, L"M\u1EDF B\u1EA3ng \u0110i\u1EC1u Khi\u1EC3n SenBoard...", L"Open SenBoard Settings...")
         );
 
         int x = pt.x;

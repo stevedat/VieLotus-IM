@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
+// Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 import AppKit
 import CryptoKit
 import Foundation
@@ -381,13 +383,13 @@ public final class UpdateManager: ObservableObject {
                     return .cancelledByUser
                 }
                 return .failed(L10n.tr(
-                    "Đã mở bộ cài Sen Việt để hoàn tất cập nhật.",
-                    "Opened the Sen Việt installer to complete the update."
+                    "Đã mở bộ cài SenBoard để hoàn tất cập nhật.",
+                    "Opened the SenBoard installer to complete the update."
                 ))
             } catch {
                 return .failed(L10n.tr(
-                    "Đã mở bộ cài Sen Việt để hoàn tất cập nhật.",
-                    "Opened the Sen Việt installer to complete the update."
+                    "Đã mở bộ cài SenBoard để hoàn tất cập nhật.",
+                    "Opened the SenBoard installer to complete the update."
                 ))
             }
         }.value
