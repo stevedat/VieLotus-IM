@@ -41,6 +41,7 @@ final class VieLotusIMController: IMKInputController {
     private var explicitRangeLastInsertTimeNs: UInt64 = 0
     private var explicitRangeFirstUnackedTimeNs: UInt64 = 0
     private var explicitRangeDisabledForCurrentFocus: Bool = false
+    private var chromiumDirectMismatchCount: Int = 0
     private var explicitRangeNeedsPostBoundaryProbe: Bool = false
     private var explicitRangeAwaitingProbeVerification: Bool = false
     private var explicitRangeExpectedPostProbeLoc: Int = NSNotFound
@@ -489,6 +490,7 @@ final class VieLotusIMController: IMKInputController {
             lastCommittedWordLength = 0
             didEditMarkedTextInComposition = false
             explicitRangeDisabledForCurrentFocus = false
+            chromiumDirectMismatchCount = 0
             resetSelectionDrift()
             backtickDepth = 0
             machineTypingDetector.reset()
@@ -777,6 +779,42 @@ final class VieLotusIMController: IMKInputController {
                 lastReplacementLength: presentationMode == .directReplacement ? lastDirectReplacementDelta : 0
             )
             
+            func latchFrozenChromiumIfNeeded(_ sourceCase: String) -> Bool {
+                guard appCategory == .chromium &&
+                      presentationMode == .directReplacement &&
+                      !Self.isBrowserOmniboxSession else {
+                    return false
+                }
+                var sawSentinelOrEmptyHost = false
+                if selection.location > 0 {
+                    let probeLen = min(2, selection.location)
+                    let probeRange = NSRange(location: selection.location - probeLen, length: probeLen)
+                    let probeStr = client.attributedSubstring(from: probeRange)?.string
+                    sawSentinelOrEmptyHost = (probeStr == nil || probeStr!.isEmpty || probeStr!.contains("\u{200B}"))
+                }
+                if sawSentinelOrEmptyHost || (chromiumDirectMismatchCount + 1 >= 2) {
+                    traceLab("explicitRangeCircuitBreaker", bundleID: bundleID,
+                             detail: "reason=frozenCursor_\(sourceCase) sentinel=\(sawSentinelOrEmptyHost) expected=\(virtualCursorLocation) actual=\(selection.location) output=\(composingWord)",
+                             selection: selection)
+                    explicitRangeDisabledForCurrentFocus = true
+                    chromiumDirectMismatchCount = 0
+                    presentationMode = .markedText
+                    resetSelectionDrift()
+                    engine.reset()
+                    composingWord = ""
+                    rawWord = ""
+                    editCaretBack = Self.caretDisarmed
+                    virtualCursorLocation = NSNotFound
+                    compositionStartLocation = NSNotFound
+                    lastCommittedWordStartLocation = NSNotFound
+                    lastCommittedWordLength = 0
+                    lastDirectReplacementDelta = 0
+                    return true
+                }
+                chromiumDirectMismatchCount += 1
+                return false
+            }
+
             switch cursorEval {
             case .prefixRetained(let charsDeleted):
                 let remainingCount = composingLen - charsDeleted
@@ -808,6 +846,9 @@ final class VieLotusIMController: IMKInputController {
                     lastCommittedWordStartLocation = NSNotFound
                     lastCommittedWordLength = 0
                     lastDirectReplacementDelta = 0
+                    break
+                }
+                if latchFrozenChromiumIfNeeded("prefixRetained") {
                     break
                 }
                 
@@ -845,6 +886,9 @@ final class VieLotusIMController: IMKInputController {
                          detail: "remaining='\(remainingText)' raw='\(rawWord)' deleted=\(charsDeleted)",
                          selection: selection)
             case .compositionCleared:
+                if latchFrozenChromiumIfNeeded("prefixCleared") {
+                    break
+                }
                 traceLab("prefixCleared", bundleID: bundleID,
                          detail: "deleted=\(composingLen) output=\(composingWord)",
                          selection: selection)
@@ -862,6 +906,12 @@ final class VieLotusIMController: IMKInputController {
                 traceLab("ignoredReplacementFallback", bundleID: bundleID,
                          detail: "expected=\(virtualCursorLocation) actual=\(selection.location) delta=\(lastDirectReplacementDelta) output=\(composingWord)",
                          selection: selection)
+                if appCategory == .chromium && presentationMode == .directReplacement && !Self.isBrowserOmniboxSession {
+                    explicitRangeDisabledForCurrentFocus = true
+                    chromiumDirectMismatchCount = 0
+                    presentationMode = .markedText
+                    resetSelectionDrift()
+                }
                 engine.reset()
                 composingWord = ""
                 rawWord = ""
@@ -869,7 +919,24 @@ final class VieLotusIMController: IMKInputController {
                 virtualCursorLocation = NSNotFound
                 compositionStartLocation = NSNotFound
                 lastDirectReplacementDelta = 0
-            case .externalCursorJumpResetSession, .invalidSelectionFallbackToMarkedText, .inSync:
+            case .invalidSelectionFallbackToMarkedText:
+                traceLab("terminalCaretMismatch", bundleID: bundleID,
+                         detail: "expected=\(virtualCursorLocation) actual=\(selection.location) output=\(composingWord)",
+                         selection: selection)
+                if appCategory == .chromium && presentationMode == .directReplacement && !Self.isBrowserOmniboxSession {
+                    explicitRangeDisabledForCurrentFocus = true
+                    chromiumDirectMismatchCount = 0
+                    presentationMode = .markedText
+                    resetSelectionDrift()
+                }
+                engine.reset()
+                composingWord = ""
+                rawWord = ""
+                editCaretBack = Self.caretDisarmed
+                virtualCursorLocation = NSNotFound
+                compositionStartLocation = NSNotFound
+                lastDirectReplacementDelta = 0
+            case .externalCursorJumpResetSession, .inSync:
                 traceLab("terminalCaretMismatch", bundleID: bundleID,
                          detail: "expected=\(virtualCursorLocation) actual=\(selection.location) output=\(composingWord)",
                          selection: selection)
@@ -881,6 +948,14 @@ final class VieLotusIMController: IMKInputController {
                 compositionStartLocation = NSNotFound
                 lastDirectReplacementDelta = 0
             }
+        } else if !Self.isBrowserOmniboxSession,
+                  !useVerifiedExplicitRange,
+                  appCategory == .chromium,
+                  presentationMode == .directReplacement,
+                  engine.isComposing,
+                  virtualCursorLocation != NSNotFound,
+                  selection.location == virtualCursorLocation {
+            chromiumDirectMismatchCount = 0
         }
 
         if !Self.isBrowserOmniboxSession &&
@@ -2107,8 +2182,23 @@ final class VieLotusIMController: IMKInputController {
 
                     DiagnosticLogger.shared.logEvent("DIRECT_REPLACE", app: bundleID, detail: "del=\(safeBackspaces) insUTF16=\(diff.suffix.utf16.count) range=\(range.location),\(range.length) consumed=true")
                     let previousComposingUTF16 = composingWord.utf16.count
+                    let isUnverifiedChromiumDirect = !useVerifiedExplicitRange &&
+                        appCategory == .chromium &&
+                        presentationMode == .directReplacement &&
+                        !Self.isBrowserOmniboxSession &&
+                        !isExcelApp &&
+                        !isEditing &&
+                        !hasSelection
+                    let chromiumMovedPastVirtual = virtualCursorLocation != NSNotFound &&
+                        selection.location != NSNotFound &&
+                        selection.location > virtualCursorLocation
+                    let checkChromiumSubstring = isUnverifiedChromiumDirect &&
+                        safeBackspaces > 0 &&
+                        range.location != NSNotFound &&
+                        range.length >= safeBackspaces &&
+                        (lastDirectReplacementDelta == 0 || chromiumMovedPastVirtual)
                     let shouldCheckHostSubstring = (!Self.isBrowserOmniboxSession && !isExcelApp && !isEditing && range.location != NSNotFound && range.length > 0) &&
-                        (appCategory == .standardAppKit || (useVerifiedExplicitRange && explicitRangeNeedsPostBoundaryProbe))
+                        (appCategory == .standardAppKit || (useVerifiedExplicitRange && explicitRangeNeedsPostBoundaryProbe) || checkChromiumSubstring)
                     let hostSubstringForCheck: String? = shouldCheckHostSubstring
                         ? client.attributedSubstring(from: range).flatMap { (!$0.string.isEmpty && !$0.string.contains("\u{FFFC}")) ? $0.string : nil }
                         : nil
@@ -2121,6 +2211,31 @@ final class VieLotusIMController: IMKInputController {
                         explicitRangeDisabledForCurrentFocus = true
                         resetExplicitRangeProbe()
                         resetExplicitRangeBurst()
+                        engine.reset()
+                        composingWord = ""
+                        rawWord = ""
+                        compositionStartLocation = NSNotFound
+                        virtualCursorLocation = NSNotFound
+                        lastDirectReplacementDelta = 0
+                        return false
+                    }
+                    let chromiumFullWordDiverged: Bool
+                    if checkChromiumSubstring && chromiumMovedPastVirtual && currentLoc != NSNotFound && currentLoc >= previousComposingUTF16 && previousComposingUTF16 > safeBackspaces {
+                        let fullWordRange = NSRange(location: currentLoc - previousComposingUTF16, length: previousComposingUTF16)
+                        let fullWordHost = client.attributedSubstring(from: fullWordRange)?.string
+                        chromiumFullWordDiverged = (fullWordHost == nil || fullWordHost!.isEmpty ||
+                            fullWordHost!.precomposedStringWithCanonicalMapping != composingWord.precomposedStringWithCanonicalMapping)
+                    } else {
+                        chromiumFullWordDiverged = false
+                    }
+                    if checkChromiumSubstring && (hostSubstringForCheck == nil || chromiumFullWordDiverged) {
+                        let reason = hostSubstringForCheck == nil ? "emptyOrNilHostSubstring" : "fullWordLengthDiverged"
+                        traceLab("explicitRangeCircuitBreaker", bundleID: bundleID, key: String(firstChar),
+                                 detail: "reason=\(reason) range=\(range.location),\(range.length) vcur=\(virtualCursorLocation) output=\(composingWord)",
+                                 selection: selection)
+                        explicitRangeDisabledForCurrentFocus = true
+                        chromiumDirectMismatchCount = 0
+                        resetSelectionDrift()
                         engine.reset()
                         composingWord = ""
                         rawWord = ""
@@ -2143,8 +2258,15 @@ final class VieLotusIMController: IMKInputController {
                                  detail: "expected=\(composingWord) actual=\(hostSubstringForCheck ?? "")",
                                  selection: selection)
                         if appCategory == .chromium && !Self.isBrowserOmniboxSession {
-                            explicitRangeDisabledForCurrentFocus = true
-                            resetSelectionDrift()
+                            let isPlaceholderHost = hostSubstringForCheck?.contains("\u{200B}") == true
+                            let hostNotBehindVirtual = virtualCursorLocation == NSNotFound || selection.location == NSNotFound || selection.location >= virtualCursorLocation
+                            if !isUnverifiedChromiumDirect || isPlaceholderHost || hostNotBehindVirtual || (chromiumDirectMismatchCount + 1 >= 2) {
+                                explicitRangeDisabledForCurrentFocus = true
+                                chromiumDirectMismatchCount = 0
+                                resetSelectionDrift()
+                            } else {
+                                chromiumDirectMismatchCount += 1
+                            }
                         }
                         if useVerifiedExplicitRange {
                             resetExplicitRangeProbe()
@@ -2165,6 +2287,25 @@ final class VieLotusIMController: IMKInputController {
                         validatedRange = NSRange(location: currentLoc - min(safeBackspaces, previousComposingUTF16), length: min(safeBackspaces, previousComposingUTF16))
                     } else {
                         validatedRange = NSRange(location: NSNotFound, length: 0)
+                    }
+                    if isUnverifiedChromiumDirect && safeBackspaces > 0 &&
+                       (validatedRange.location == NSNotFound || validatedRange.length < safeBackspaces) {
+                        traceLab("explicitRangeCircuitBreaker", bundleID: bundleID, key: String(firstChar),
+                                 detail: "reason=unreplaceableDirectRange need=\(safeBackspaces) range=\(validatedRange.location),\(validatedRange.length) vcur=\(virtualCursorLocation)",
+                                 selection: selection)
+                        explicitRangeDisabledForCurrentFocus = true
+                        chromiumDirectMismatchCount = 0
+                        resetSelectionDrift()
+                        engine.reset()
+                        composingWord = ""
+                        rawWord = ""
+                        compositionStartLocation = NSNotFound
+                        virtualCursorLocation = NSNotFound
+                        lastDirectReplacementDelta = 0
+                        return false
+                    }
+                    if checkChromiumSubstring {
+                        chromiumDirectMismatchCount = 0
                     }
                     lastDirectReplacementDelta = validatedRange.location != NSNotFound ? validatedRange.length : 0
                     client.insertText(diff.suffix, replacementRange: validatedRange)
@@ -3384,6 +3525,7 @@ final class VieLotusIMController: IMKInputController {
         didEditMarkedTextInComposition = false
         isEditingInTerminalOverlay = false
         explicitRangeDisabledForCurrentFocus = false
+        chromiumDirectMismatchCount = 0
         resetSelectionDrift()
         lastClientIdentifier = nil
         lastActiveClientObject = sender as AnyObject
@@ -3436,6 +3578,7 @@ final class VieLotusIMController: IMKInputController {
         didEditMarkedTextInComposition = false
         isEditingInTerminalOverlay = false
         explicitRangeDisabledForCurrentFocus = false
+        chromiumDirectMismatchCount = 0
         resetSelectionDrift()
         lastClientIdentifier = nil
         lastActiveClientObject = nil
