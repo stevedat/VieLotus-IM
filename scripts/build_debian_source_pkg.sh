@@ -17,7 +17,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-VERSION="${1:-2.1.0}"
+VERSION="${1:-2.1.1}"
 DEB_REV="${2:-1}"
 OUT_DIR="${ROOT_DIR}/dist/debian-src"
 

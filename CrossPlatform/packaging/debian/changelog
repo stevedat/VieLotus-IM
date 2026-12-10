@@ -1,3 +1,21 @@
+vielotus (2.1.1-1) unstable; urgency=medium
+
+  * New upstream release 2.1.1 (Pure Vietnamese core parity & macOS hardening):
+    - Pure Vietnamese core & cross-engine conformance (Swift 6 & C++20):
+      enforce strict coda tone checks, deferred offglide reshapes, clean
+      reset/clearHistory isolation, SB=OFF '_' delimiter, qu- horn guard,
+      VNI uo->uo^ reshape, and VNI consonant-only stroke-d abbreviations
+      (sd9t -> sđt; preserving ssd9/hdd9/ipad9), backed by formal spec
+      docs/PURE_VIETNAMESE_CORE_SPEC.md and 111 shared JSON spec vectors.
+    - macOS InputMethodKit: keep Smart Bilingual enabled by default while
+      unlocking a persistent toggle in Settings (switching cleanly to Pure
+      Vietnamese mode), and latch per-focus Chromium Direct -> Marked Text
+      fallback on frozen cursor editors such as Google Docs.
+    - Debian/Ubuntu/Arch packaging: align Lintian Priority fields, GNOME
+      mru-sources verification, and autopkgtest metadata with 2.1.x.
+
+ -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Fri, 11 Dec 2026 06:50:00 +0700
+
 vielotus (2.1.0-1) unstable; urgency=medium
 
   * New upstream release 2.1.0 (SenBoard desktop release):

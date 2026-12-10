@@ -3,7 +3,7 @@
   <assemblyIdentity
     type="win32"
     name="VieLotus.SenViet.Settings"
-    version="2.1.0.0"
+    version="2.1.1.0"
     processorArchitecture="*"
   />
   <description>SenBoard (Powered by VieLotus Engine) Settings</description>

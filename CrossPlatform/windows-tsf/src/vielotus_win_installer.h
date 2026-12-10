@@ -426,7 +426,7 @@ inline void RegisterWindowsInstalledAppAndShortcuts(const std::wstring &installD
             nullptr
         ) == ERROR_SUCCESS && hKey) {
         static const WCHAR kDisplayName[] = L"SenBoard \u2014 Powered by VieLotus Engine";
-        static const WCHAR kDisplayVersion[] = L"2.1.0";
+        static const WCHAR kDisplayVersion[] = L"2.1.1";
         static const WCHAR kPublisher[] = L"SenBoard (VieLotus Engine)";
         static const WCHAR kUrlInfo[] = L"https://senboard.app";
 
