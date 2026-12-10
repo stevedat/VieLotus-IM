@@ -26,7 +26,8 @@ internal final class SyllableCandidateResolver: Sendable {
     internal func arbitrate(
         rawChars: [Character],
         vnParsed: (intent: SyllableIntent, rendered: String),
-        profile: GrammarProfile
+        profile: GrammarProfile,
+        smartBilingualEnabled: Bool = true
     ) -> SyllableCandidate {
         let rawStr = String(rawChars)
         let lowerRaw = rawStr.lowercased()
@@ -63,13 +64,24 @@ internal final class SyllableCandidateResolver: Sendable {
             )
         }
 
-        let vnPriority = evaluateVnPriority(lowerRaw: lowerRaw, intent: vnParsed.intent, rendered: vnParsed.rendered)
+        if !smartBilingualEnabled {
+            return SyllableCandidate(
+                raw: rawStr,
+                rendered: vnParsed.rendered,
+                priority: .p5_classicTrailing,
+                isVietnamese: true,
+                intent: vnParsed.intent,
+                score: 0
+            )
+        }
+
+        let vnPriority = evaluateVnPriority(lowerRaw: lowerRaw, intent: vnParsed.intent, rendered: vnParsed.rendered, smartBilingualEnabled: smartBilingualEnabled)
 
         if vnPriority == .p6_ambiguousOrEnglish {
             return rawCandidate
         }
 
-        let score = calculateIntentScore(lowerRaw: lowerRaw, intent: vnParsed.intent, rendered: vnParsed.rendered)
+        let score = calculateIntentScore(lowerRaw: lowerRaw, intent: vnParsed.intent, rendered: vnParsed.rendered, smartBilingualEnabled: smartBilingualEnabled)
         return SyllableCandidate(
             raw: rawStr,
             rendered: vnParsed.rendered,
@@ -80,7 +92,7 @@ internal final class SyllableCandidateResolver: Sendable {
         )
     }
 
-    internal func calculateIntentScore(lowerRaw: String, intent: SyllableIntent, rendered: String) -> Int {
+    internal func calculateIntentScore(lowerRaw: String, intent: SyllableIntent, rendered: String, smartBilingualEnabled: Bool = true) -> Int {
         var score = 0
         if VietnameseSyllableDictionary.shared.isValidSyllable(rendered) {
             score += 40
@@ -95,7 +107,7 @@ internal final class SyllableCandidateResolver: Sendable {
         if intent.hasPreVowelTone {
             score += 20
         }
-        if Self.isEnglishCollision(lowerRaw) {
+        if smartBilingualEnabled && Self.isEnglishCollision(lowerRaw) {
             score -= 50
         }
         return score
@@ -114,19 +126,18 @@ internal final class SyllableCandidateResolver: Sendable {
     }
 
     /// Evaluates post-coda modifier cancellation or vowel extension state transitions.
-    internal static func isPostCodaModifierUndoOrExtension(lowerRaw: String, rendered: String) -> Bool {
+    internal static func isPostCodaModifierUndoOrExtension(lowerRaw: String, rendered: String, smartBilingualEnabled: Bool = true) -> Bool {
         let lowerRendered = rendered.lowercased()
         guard lowerRaw != lowerRendered else { return false }
-        if isSingleCharPostCodaModifierUndoOrExtension(lowerRaw: lowerRaw, lowerRendered: lowerRendered) {
+        if isSingleCharPostCodaModifierUndoOrExtension(lowerRaw: lowerRaw, lowerRendered: lowerRendered, smartBilingualEnabled: smartBilingualEnabled) {
             return true
         }
         if !lowerRendered.hasSuffix("z") && VietnameseSyllableDictionary.shared.isValidSyllable(lowerRendered) {
             return false
         }
-        guard !Self.isEnglishCollision(lowerRaw),
-              !SmartBilingualDetector.isKnownEnglishWord(lowerRaw),
+        guard (!smartBilingualEnabled || (!Self.isEnglishCollision(lowerRaw) && !SmartBilingualDetector.isKnownEnglishWord(lowerRaw))),
               lowerRendered.count >= 2 else {
-            return isStickyPostCodaOverflow(lowerRaw: lowerRaw, lowerRendered: lowerRendered)
+            return isStickyPostCodaOverflow(lowerRaw: lowerRaw, lowerRendered: lowerRendered, smartBilingualEnabled: smartBilingualEnabled)
         }
         var rawPrefix = lowerRaw
         var renderedPrefix = lowerRendered
@@ -138,20 +149,19 @@ internal final class SyllableCandidateResolver: Sendable {
               rLast.isASCII {
             rawPrefix.removeLast()
             renderedPrefix.removeLast()
-            if isSingleCharPostCodaModifierUndoOrExtension(lowerRaw: rawPrefix, lowerRendered: renderedPrefix) {
+            if isSingleCharPostCodaModifierUndoOrExtension(lowerRaw: rawPrefix, lowerRendered: renderedPrefix, smartBilingualEnabled: smartBilingualEnabled) {
                 return true
             }
         }
-        return isStickyPostCodaOverflow(lowerRaw: lowerRaw, lowerRendered: lowerRendered)
+        return isStickyPostCodaOverflow(lowerRaw: lowerRaw, lowerRendered: lowerRendered, smartBilingualEnabled: smartBilingualEnabled)
     }
 
-    private static func isSingleCharPostCodaModifierUndoOrExtension(lowerRaw: String, lowerRendered: String) -> Bool {
+    private static func isSingleCharPostCodaModifierUndoOrExtension(lowerRaw: String, lowerRendered: String, smartBilingualEnabled: Bool = true) -> Bool {
         guard lowerRaw != lowerRendered, lowerRaw.count >= 3, !lowerRendered.isEmpty else { return false }
         if lowerRaw.hasPrefix("d"),
            (lowerRendered.hasPrefix("d") || lowerRendered.hasPrefix("đ")),
            lowerRaw.filter({ $0 == "d" }).count >= 3,
-           !Self.isEnglishCollision(lowerRaw),
-           !SmartBilingualDetector.isKnownEnglishWord(lowerRaw) {
+           (!smartBilingualEnabled || (!Self.isEnglishCollision(lowerRaw) && !SmartBilingualDetector.isKnownEnglishWord(lowerRaw))) {
             var baseRendered = lowerRendered
             while baseRendered.count > 1 && (baseRendered.last == "đ" || baseRendered.last == "d") {
                 baseRendered.removeLast()
@@ -267,6 +277,7 @@ internal final class SyllableCandidateResolver: Sendable {
                                     genZMode: true
                                 )
                             let isEnglishStemWithTrailingW =
+                                smartBilingualEnabled &&
                                 lastRendered == "w" &&
                                 !VietnameseSyllableDictionary.hasToneMark(stem) &&
                                 !stem.contains("đ") &&
@@ -274,7 +285,7 @@ internal final class SyllableCandidateResolver: Sendable {
                                 (Self.isEnglishCollision(rawStem) || SmartBilingualDetector.isKnownEnglishWord(rawStem))
                             if isValidOrUntonedVnStem &&
                                !isEnglishStemWithTrailingW &&
-                               !SmartBilingualDetector.isKnownEnglishWord(lowerRaw) {
+                               (!smartBilingualEnabled || !SmartBilingualDetector.isKnownEnglishWord(lowerRaw)) {
                                 return true
                             }
                             let isVowelShapeUndoOrReshape =
@@ -310,8 +321,7 @@ internal final class SyllableCandidateResolver: Sendable {
                         }
                         if !stemIsASCII,
                            !lowerRaw.hasPrefix("w"),
-                           !Self.isEnglishCollision(lowerRaw),
-                           !SmartBilingualDetector.isKnownEnglishWord(lowerRaw),
+                           (!smartBilingualEnabled || (!Self.isEnglishCollision(lowerRaw) && !SmartBilingualDetector.isKnownEnglishWord(lowerRaw))),
                            Self.asciiBaseVowel(of: lastStemChar) == lastRendered,
                            VietnameseSyllableDictionary.shared.isPhonotacticallyValidSyllable(stem) {
                             return true
@@ -324,7 +334,7 @@ internal final class SyllableCandidateResolver: Sendable {
                             (lastRendered == "e" && eCount >= 3 && (isOffglideStem || !stem.unicodeScalars.allSatisfy({ $0.isASCII }))) ||
                             (lastRendered == "o" && (oCount >= 3 || (oCount >= 2 && wCount >= 1)) && (isOffglideStem || !stem.unicodeScalars.allSatisfy({ $0.isASCII })))
                         if isOpenOrOffglideUndoOrReshape,
-                           !SmartBilingualDetector.isKnownEnglishWord(lowerRaw),
+                           (!smartBilingualEnabled || !SmartBilingualDetector.isKnownEnglishWord(lowerRaw)),
                            VietnameseEngine.isVietnameseVowel(lastStemChar),
                            (VietnameseSyllableDictionary.shared.isValidSyllableIgnoringVowelShape(stem) ||
                             (stem.count >= 2 &&
@@ -348,9 +358,8 @@ internal final class SyllableCandidateResolver: Sendable {
         return Character(firstScalar)
     }
 
-    private static func isStickyPostCodaOverflow(lowerRaw: String, lowerRendered: String) -> Bool {
-        guard !Self.isEnglishCollision(lowerRaw),
-              !SmartBilingualDetector.isKnownEnglishWord(lowerRaw) else {
+    private static func isStickyPostCodaOverflow(lowerRaw: String, lowerRendered: String, smartBilingualEnabled: Bool = true) -> Bool {
+        guard (!smartBilingualEnabled || (!Self.isEnglishCollision(lowerRaw) && !SmartBilingualDetector.isKnownEnglishWord(lowerRaw))) else {
             return false
         }
         let validCodaEndings: Set<Character> = ["c", "m", "n", "p", "t", "g", "h"]
@@ -486,7 +495,8 @@ internal final class SyllableCandidateResolver: Sendable {
                 continue
             }
             let rawStemCheck = String(lowerRaw.dropLast(rawTail.count))
-            if validCodaEndings.contains(lastStemChar),
+            if smartBilingualEnabled,
+               validCodaEndings.contains(lastStemChar),
                rawTail.first == "w",
                !hasTone,
                !stem.contains("đ"),
@@ -502,7 +512,7 @@ internal final class SyllableCandidateResolver: Sendable {
                 hasTone &&
                 rawTail.allSatisfy({ "aeowzsfrxj".contains($0) }) &&
                 rawStemForOverflow.contains(where: { "sfrxj".contains($0) }) &&
-                !Self.isEnglishCollision(rawStemForOverflow) &&
+                (!smartBilingualEnabled || !Self.isEnglishCollision(rawStemForOverflow)) &&
                 !rawStemForOverflow.contains("st")
 
             if isSingleModifiedVowelStem || hasVnSpecificShape || hasCircumflexEOrOWithTone || hasPlainTonedModifierOverflow || hasCancelledVowelShape || hasCancelledStrokeD {
@@ -512,8 +522,8 @@ internal final class SyllableCandidateResolver: Sendable {
         return false
     }
 
-    private func evaluateVnPriority(lowerRaw: String, intent: SyllableIntent, rendered: String) -> CandidatePriority {
-        if Self.isEnglishCollision(lowerRaw) {
+    private func evaluateVnPriority(lowerRaw: String, intent: SyllableIntent, rendered: String, smartBilingualEnabled: Bool = true) -> CandidatePriority {
+        if smartBilingualEnabled && Self.isEnglishCollision(lowerRaw) {
             return .p6_ambiguousOrEnglish
         }
 
@@ -539,7 +549,7 @@ internal final class SyllableCandidateResolver: Sendable {
             }
         }
 
-        if Self.isPostCodaModifierUndoOrExtension(lowerRaw: lowerRaw, rendered: rendered) {
+        if Self.isPostCodaModifierUndoOrExtension(lowerRaw: lowerRaw, rendered: rendered, smartBilingualEnabled: smartBilingualEnabled) {
             return .p1_manualOverride
         }
 
@@ -548,7 +558,7 @@ internal final class SyllableCandidateResolver: Sendable {
            !VietnameseSyllableDictionary.shared.isPlausibleInProgressVietnamese(rendered, relaxedCoda: true, genZMode: true) &&
            !(!lowerRaw.hasPrefix("w") &&
              VietnameseSyllableDictionary.shared.isPlausibleInProgressVietnameseRhyme(rendered) &&
-             !SmartBilingualDetector.isKnownEnglishWord(lowerRaw)) {
+             (!smartBilingualEnabled || !SmartBilingualDetector.isKnownEnglishWord(lowerRaw))) {
             return .p6_ambiguousOrEnglish
         }
 

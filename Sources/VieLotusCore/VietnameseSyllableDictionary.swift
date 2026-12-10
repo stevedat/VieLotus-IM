@@ -69,7 +69,7 @@ public struct VietnameseSyllableDictionary: Sendable {
         chiếu chiều chiểu chim chím chìm chín chĩn chỉn chinh chính chình chĩnh chỉnh chíp chít chịt chiu
         chíu chìu chịu cho chó chò chõ chồ chỗ chỏ chơ chọ chớ chờ chộ chở chợ choa choá chóa choác choạc
         choai choái choài choãi choại choán choăn choang choáng choàng choảng choạng choạp choắt chóc chốc
-        chọc choe choé choè choẹ chóe chọe choen choèn choẹt choi chói chòi chối chồi chỗi chỏi chơi chổi
+        chọc choe choé choè choẹ chóe chòe chọe choen choèn choẹt choi chói chòi chối chồi chỗi chỏi chơi chổi
         chọi chới chội chợi chòm chôm chõm chồm chỗm chỏm chơm chớm chờm chởm chon chôn chốn chồn chỏn chơn
         chọn chớn chờn chộn chợn chong chóng chòng chông chõng chống chồng chỏng chổng choòng chóp chốp chớp
         chộp chợp chót chốt chọt chớt chột chợt chu chú chù chủ chư chứ chừ chữ chua chúa chùa chưa chứa
@@ -116,7 +116,7 @@ public struct VietnameseSyllableDictionary: Sendable {
         gặng ganh gánh gành gảnh gạnh gao gáo gào gạo gáp gấp gắp gập gặp gắt gạt gật gặt gau gáu gàu gâu
         gấu gầu gẫu gay gáy gày gây gãy gấy gầy gẫy gảy gẩy gạy gậy gen ghe ghé ghè ghê ghẽ ghế ghề ghẻ ghẹ
         ghếch ghệch ghém ghen ghèn ghẹn ghềnh ghểnh ghẹo ghép ghét ghệt ghi ghì ghiếc ghiền ghim ghìm ghính
-        ghịt gi gí gì gỉ gia giá già giã giả giạ gịa giác giấc giặc giai giãi giải giại giam giám giâm giăm
+        ghịt gi gí gì gỉ gia giá già giã giả giạ giác giấc giặc giai giãi giải giại giam giám giâm giăm
         giấm giầm giằm giẫm giẵm giảm giạm giậm giặm gian gián giàn giãn giấn giần giắn giằn giản giận giặn
         giang giáng giàng giăng giằng giảng giạng gianh giành giảnh giao giáo giào giảo giáp giấp giạp giập
         giát giắt giạt giật giặt giàu giâu giấu giầu giảu giậu giày giây giãy giấy giầy giẫy gích gie gié
@@ -159,7 +159,7 @@ public struct VietnameseSyllableDictionary: Sendable {
         khôn khốn khổn khòng không khống khỏng khổng khớp khu khú khù khủ khư khụ khứ khừ khử khua khứa
         khuân khuẩn khuâng khuất khuây khuấy khúc khục khuê khuếch khui khum khúm khung khúng khùng khủng
         khụng khứng khừng khựng khuơ khước khươi khươm khuôn khươn khuông khương khưỡng khưởng khướt khượt
-        khướu khụt khứu khuy khuỵ khuya khuyên khuyến khuyển khuyết khuynh khuỳnh khuỷnh khuýp khuỷu khuỵu
+        khướu khụt khứu khuy khuỵ khụy khuya khuyên khuyến khuyển khuyết khuynh khuỳnh khuỷnh khuýp khuỷu khuỵu
         ki kí kì kĩ kỉ kị kia kìa kích kịch kiêm kiếm kiềm kiểm kiệm kiên kiến kiền kiện kiêng kiếng kiềng
         kiễng kiểng kiếp kiết kiệt kiêu kiếu kiều kiểu kiệu kim kìm kín kìn kinh kính kình kỉnh kíp kịp kít
         kịt kĩu ký kỳ kỹ kỵ la lá là lã lả lạ lác lấc lắc lạc lặc lách lạch lai lái lài lãi lải lại lam làm
@@ -171,7 +171,7 @@ public struct VietnameseSyllableDictionary: Sendable {
         lẽo lẻo lẹo lép lẹp lét lết lẹt lệt lêu lếu lều lễu lểu li lí lì lĩ lị lia lìa lịa lích lịch liếc
         liêm liếm liềm liễm liệm liên liến liền liễn liêng liếng liểng liệng liếp liệp liệt liêu liều liễu
         liệu lim lìm lỉm lịm lin linh lính lình lĩnh lỉnh lịnh líp lít liu líu lìu lỉu lịu lo ló lò lô lõ lố
-        lồ lỗ lơ lổ lọ lớ lờ lỡ lộ lở lợ loa loá loà loã loả lòa loạc loài loại loan loàn loăn loạn loang
+        lồ lỗ lơ lổ lọ lớ lờ lỡ lộ lở lợ loa loá loà loã loả lóa lòa lõa lỏa loạc loài loại loan loàn loăn loạn loang
         loáng loàng loăng loãng loằng loảng loạng loanh loát loắt loạt loay lóc lốc lọc lộc loe loé loè lóe
         lòe loen loét loẹt loi lói lòi lôi lõi lối lồi lỗi lỏi lơi lọi lới lời lỡi lội lởi lợi lom lóm lòm
         lôm lõm lốm lồm lỏm lổm lọm lờm lỡm lộm lởm lợm lon lòn lốn lồn lỏn lơn lổn lọn lớn lờn lộn lởn lợn
@@ -180,7 +180,7 @@ public struct VietnameseSyllableDictionary: Sendable {
         luật lúc lục lức lực lui lúi lùi lũi lủi lụi lum lúm lùm lũm lủm lụm lún lùn lũn lủn lụn lung lúng
         lùng lũng lủng lưng lụng lừng lững lửng lựng luốc luộc lược lưới lười lưỡi luôm luộm lươm lườm lượm
         luôn luồn lươn lườn lượn luông luống luồng luỗng lương lướng lường lưỡng lượng luốt lướt lượt lúp
-        lụp lút lụt lứt lưu lựu luý luỹ luỵ lũy lụy luya luých luyến luyện luyn luýnh ly lý ma má mà mã mả
+        lụp lút lụt lứt lưu lựu luý luỹ luỵ lúy lũy lụy luya luých luyến luyện luyn luýnh ly lý ma má mà mã mả
         mạ mác mắc mạc mặc mách mạch mai mái mài mãi mải mại mám mâm măm mầm mắm mẫm mẩm mậm man mán màn mân
         măn mãn mấn mần mắn mằn mẫn mẩn mẳn mạn mận mặn mang máng màng mâng măng mãng mầng mắng mảng mạng
         manh mánh mành mãnh mảnh mạnh mao máo mào mão mạo mấp mạp mập mát mất mắt mạt mật mặt mau máu màu
@@ -225,8 +225,8 @@ public struct VietnameseSyllableDictionary: Sendable {
         nhén nhẹn nhện nhênh nheo nhéo nhèo nhẽo nhẹo nhép nhẹp nhét nhẹt nhếu nhểu nhệu nhi nhí nhì nhĩ nhỉ
         nhị nhía nhích nhiếc nhiễm nhiệm nhiên nhiễn nhiếp nhiệt nhiêu nhiều nhiễu nhím nhín nhìn nhịn nhinh
         nhính nhỉnh nhíp nhịp nhít nhịt nhiu nhíu nhỉu nhịu nho nhó nhò nhô nhõ nhố nhỏ nhơ nhổ nhọ nhớ nhờ
-        nhỡ nhở nhợ nhoà nhóa nhòa nhoai nhoài nhoàm nhoang nhoáng nhoạng nhoay nhoáy nhóc nhốc nhọc nhoe
-        nhoè nhóe nhòe nhoen nhoèn nhoẻn nhoét nhoẹt nhoi nhói nhôi nhối nhồi nhơi nhời nhội nhởi nhom nhóm
+        nhỡ nhở nhợ nhoá nhoà nhóa nhòa nhoai nhoài nhoàm nhoang nhoáng nhoạng nhoay nhoáy nhóc nhốc nhọc nhoe
+        nhoé nhoè nhóe nhòe nhoen nhoèn nhoẻn nhoét nhoẹt nhoi nhói nhôi nhối nhồi nhơi nhời nhội nhởi nhom nhóm
         nhòm nhôm nhõm nhồm nhỏm nhơm nhổm nhớm nhờm nhon nhón nhôn nhõn nhốn nhồn nhơn nhổn nhọn nhớn nhờn
         nhỡn nhộn nhởn nhong nhóng nhòng nhông nhõng nhồng nhỏng nhộng nhóp nhớp nhót nhốt nhọt nhớt nhột
         nhợt nhu nhú nhù nhũ nhủ như nhụ nhứ nhừ nhử nhự nhúa nhụa nhựa nhuần nhuận nhúc nhục nhức nhuế nhuệ
@@ -278,7 +278,7 @@ public struct VietnameseSyllableDictionary: Sendable {
         sau sáu sâu sấu sầu sậu say sây sấy sầy sảy sẩy sậy se sè sê sẽ sề sễ sẻ sể sẹ sệ séc sém sẹm sen
         sên sến sền sẻn sênh sểnh seo sèo sẹo sếp sét sệt sêu sếu sều si sì sĩ sỉ sị sỉa sịa sịch siếc siểm
         siễn siêng siểng siết siêu sim sin sinh sính sình sỉnh sít sịt siu so sò sô số sồ sỗ sỏ sơ sổ sọ sớ
-        sờ sỡ sộ sở sợ soa sòa soái soài soải soán soàn soạn soảng soạng soát soạt sóc sốc sọc soi sói sòi
+        sờ sỡ sộ sở sợ soa soà sòa soái soài soải soán soàn soạn soảng soạng soát soạt sóc sốc sọc soi sói sòi
         sôi sõi sồi sỏi sổi sới sởi sợi sóm sòm sơm sọm sớm sờm son són sòn sồn sơn sớn sờn sởn song sóng
         sòng sông sõng sống sồng sổng soóc soong sốp sộp sót sốt sọt sớt sột su sú sù sư sụ sứ sử sự sủa sưa
         sụa sứa sữa sửa suất súc sục sức sực suê sui sùi sủi sum sùm sụm sun sún sụn sừn sung súng sùng sũng
@@ -297,18 +297,18 @@ public struct VietnameseSyllableDictionary: Sendable {
         thẻo thẹo thép thếp thẹp thét thết thêu thều thểu thi thí thì thĩ thỉ thị thia thía thìa thích thịch
         thiếc thiêm thiềm thiểm thiên thiến thiền thiển thiện thiêng thiềng thiếp thiệp thiết thiệt thiêu
         thiếu thiều thiểu thiệu thím thin thín thìn thinh thính thình thỉnh thịnh thíp thít thịt thiu thìu
-        thỉu thịu tho thó thò thô thố thồ thỏ thơ thổ thọ thớ thờ thở thợ thoa thoá thoà thoã thoả thóa thòa
+        thỉu thịu tho thó thò thô thố thồ thỏ thơ thổ thọ thớ thờ thở thợ thoa thoá thoà thoã thoả thóa thòa thõa
         thỏa thoai thoái thoải thoại thoán thoàn thoăn thoang thoáng thoắng thoảng thoát thoắt thoạt thóc
         thốc thọc thộc thoi thói thòi thôi thối thồi thỏi thơi thổi thới thời thom thóm thòm thồm thỏm thơm
         thớm thon thôn thốn thồn thỗn thơn thổn thờn thộn thong thòng thông thõng thống thóp thộp thót thốt
         thọt thớt thột thợt thu thú thù thủ thư thụ thứ thừ thử thự thua thùa thủa thưa thừa thửa thuần
         thuẫn thuận thuật thúc thục thức thực thuê thuế thuể thui thúi thùi thủi thụi thum thùm thủm thun
         thung thúng thùng thũng thủng thưng thụng thừng thững thuở thuốc thuộc thước thược thưỡi thuộm thuôn
-        thuốn thuồn thuỗn thườn thưỡn thuồng thuơng thuổng thương thường thưởng thượng thướt thượt thụp thút
+        thuốn thuồn thuỗn thườn thưỡn thuồng thuổng thương thường thưởng thượng thướt thượt thụp thút
         thụt thuý thuỳ thuỷ thuỵ thúy thùy thủy thụy thuyên thuyền thuyết ti tí tì tĩ tỉ tị tia tía tỉa tịa
         tích tịch tiếc tiệc tiêm tiếm tiềm tiệm tiên tiến tiền tiễn tiện tiêng tiếng tiềng tiếp tiệp tiết
         tiệt tiêu tiếu tiều tiễu tiểu tim tím tìm tỉm tin tín tĩn tinh tính tình tĩnh tỉnh tịnh típ tít tịt
-        tiu tíu tĩu tịu to tó tò tô tố tồ tỏ tơ tổ tớ tờ tộ tở tợ toa toá toà toả toạ tòa tỏa tọa toác toạc
+        tiu tíu tĩu tịu to tó tò tô tố tồ tỏ tơ tổ tớ tờ tộ tở tợ toa toá toà toả toạ tóa tòa tỏa tọa toác toạc
         toái toài toại toan toán toàn toản toang toáng toàng toạng toanh toát toáy tóc tốc tọc tộc toe toé
         toè toẽ toẻ tóe tòe tõe tỏe toen toèn toét toẹt toi tói tòi tôi tối tồi tỏi tơi tới tời tội tom tóm
         tòm tôm tõm tỏm tởm ton tòn tôn tốn tồn tổn tớn tởn tợn tong tòng tông tống tồng tỏng tổng tọng
@@ -325,7 +325,7 @@ public struct VietnameseSyllableDictionary: Sendable {
         trộn trợn trong tróng tròng trông trống trồng trỏng trổng trọng trộng trớp trót trốt trọt trớt trợt
         tru trú trù trủ trụ trứ trừ trữ trự trưa trụa trừa truân truất truật trúc trục trực trui trùi trũi
         trụi trúm trùm trụm trun trùn trụn trung trúng trùng trũng trưng trụng trứng trừng trửng trước trườn
-        truông truồng trương trướng trường trưỡng trưởng trượng truột trượt trụp trút trụt trừu truy truỳ
+        truông truồng trương trướng trường trưỡng trưởng trượng truột trượt trụp trút trụt trừu truy truỳ trùy
         truỵ trụy truyền truyện tu tú tù tủ tư tụ tứ từ tử tự tua túa tủa tưa tứa tửa tựa tuân tuấn tuần
         tuẫn tuất túc tục tức tuế tuệ tuếch tuệch tuềnh tui túi tủi tụi tum túm tùm tũm tủm tụm tun tủn tung
         túng tùng tưng tụng từng tửng tuốc tuộc tước tược tuồi tuổi tươi tưới tưởi tươm tườm tuôn tuốn tuồn
@@ -351,7 +351,7 @@ public struct VietnameseSyllableDictionary: Sendable {
         xị xia xía xìa xỉa xích xịch xiếc xiêm xiểm xiên xiển xiềng xiểng xiết xiêu xim xin xỉn xịn xinh
         xính xình xĩnh xỉnh xit xít xịt xíu xìu xỉu xịu xo xó xô xố xồ xỏ xơ xổ xọ xớ xờ xỡ xở xoa xoá xoà
         xoã xoả xóa xòa xõa xỏa xoác xoạc xoạch xoai xoài xoải xoàm xoan xoàn xoăn xoắn xoẳn xoang xoàng
-        xoảng xoạng xoành xoát xoạt xoay xoáy xóc xốc xọc xộc xoe xoè xòe xọe xoen xoèn xoét xoẹt xoi xói
+        xoảng xoạng xoành xoát xoạt xoay xoáy xóc xốc xọc xộc xoe xoè xoẹ xòe xọe xoen xoèn xoét xoẹt xoi xói
         xôi xối xơi xổi xới xởi xom xóm xòm xôm xõm xồm xơm xổm xờm xon xón xôn xốn xồn xơn xộn xởn xong
         xòng xông xõng xống xồng xỏng xổng xoong xóp xốp xọp xớp xộp xợp xót xốt xớt xợt xu xú xù xũ xụ xứ
         xừ xử xự xua xưa xửa xuân xuẩn xuất xuây xúc xục xức xực xuê xuề xuể xuệch xuềnh xui xúi xùi xụi xum
@@ -381,7 +381,7 @@ public struct VietnameseSyllableDictionary: Sendable {
             .union(standardYOrthographySyllables)
             .union(ethnicPlaceNameSyllables)
         let supplementalTonedSyllables: Set<String> = [
-            "dỉ", "hẻ", "pả", "pát", "pẻ", "pía", "rím", "roá", "síc", "soà", "sủ", "tơn", "tý",
+            "dỉ", "hẻ", "pả", "pát", "pẻ", "pía", "rím", "roá", "síc", "sủ", "tơn", "tý",
             "bín", "chảm", "dít", "lía", "loán", "pét", "píc", "quến",
             "bỏn", "mể", "gòi", "quạp"
         ]

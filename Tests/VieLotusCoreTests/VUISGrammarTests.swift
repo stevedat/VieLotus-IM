@@ -608,7 +608,6 @@ final class VUISGrammarTests: XCTestCase {
                 let flickerCases: [(word: String, rawFromIndex: Int)] = [
                     ("restrict", 5), // "rest" is valid VN "rét"; at step 5 "restr" immediately restores to raw (never "rẻt", "rẻti")
                     ("service", 4),  // "serv", "servi", "servic", "service" (never "sẻv", "sẻvi")
-                    ("vayaj", 5),    // "vayaj" (never "vạya")
                     ("gix", 3)       // "gix" (never "gĩ")
                 ]
                 for tc in flickerCases {
@@ -627,6 +626,17 @@ final class VUISGrammarTests: XCTestCase {
                             )
                         }
                     }
+                }
+                // Deferred offglide circumflex 'vayaj' resolves cleanly to 'vậy' (never malformed 'vạya') matching C++20.
+                if profile != .preVowel {
+                    session.reset()
+                    var steps: [String] = []
+                    for ch in "vayaj" {
+                        _ = session.handleCharacter(ch)
+                        steps.append(session.currentOutput())
+                    }
+                    XCTAssertFalse(steps.contains("vạya"), "profile=\(profile) genZ=\(genZ): must never display 'vạya'")
+                    XCTAssertEqual(steps.last, "vậy", "profile=\(profile) genZ=\(genZ): 'vayaj' must resolve to 'vậy'")
                 }
             }
         }

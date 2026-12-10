@@ -575,8 +575,10 @@ final class ModifierPolicy3BPlusGoldenTests: XCTestCase {
 
     func testSyllableDictionaryParityAndCount() {
         let dict = VietnameseSyllableDictionary.shared
-        XCTAssertEqual(dict.syllables.count, 7136)
-        for expected in ["pía", "được", "nghiêng", "khuya", "hươu", "kỷ", "đắk", "lắk", "krông", "pắc"] {
+        // 7,136 baseline - 2 typo removals ("gịa", "thuơng") + 12 newly added open oa/oe/uy orthographic twins = 7,146.
+        XCTAssertEqual(dict.syllables.count, 7146)
+        for expected in ["pía", "được", "nghiêng", "khuya", "hươu", "kỷ", "đắk", "lắk", "krông", "pắc",
+                         "nhoá", "nhoé", "xoẹ", "soà", "chòe", "khụy", "lóa", "lõa", "lỏa", "lúy", "thõa", "tóa", "trùy"] {
             XCTAssertTrue(dict.isValidSyllable(expected), "Missing expected syllable '\(expected)'")
         }
     }

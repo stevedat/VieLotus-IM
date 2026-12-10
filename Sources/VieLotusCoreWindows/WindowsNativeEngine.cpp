@@ -134,6 +134,85 @@ bool isValidDoubleOCoda(const wchar_t *coda, int codaLen) {
     return hasSortedHash(kDoubleOCodas, fnv1aHash(coda, codaLen));
 }
 
+// ============================================================================
+// Pure Vietnamese Phonetic Syllable Kernel (zero bilingual / English heuristics)
+// Mirrors Sources/VieLotusCore/VietnameseSyllableKernel.swift.
+// ============================================================================
+namespace vielotus_vn_kernel {
+
+inline bool hasExplicitUHornBeforeO(const wchar_t *rawWord, int rawLen, bool isVni) {
+    const wchar_t hornKey = isVni ? L'7' : L'w';
+    bool seenU = false;
+    bool seenHornAfterU = false;
+    for (int i = 0; i < rawLen; ++i) {
+        wchar_t c = rawWord[i];
+        if (c >= L'A' && c <= L'Z') c = static_cast<wchar_t>(c + (L'a' - L'A'));
+        if (c == L'u') {
+            seenU = true;
+        } else if (c == hornKey && seenU) {
+            seenHornAfterU = true;
+        } else if (c == L'o') {
+            return seenHornAfterU;
+        }
+    }
+    return false;
+}
+
+/// Onsets whose codaless, glideless open syllable with horn is spelled `uơ` rather than `ươ`
+/// (`uở`, `huơ`, `khuơ`, `thuở`). Labialized `qu-` is already split into onset by `findVowelCluster`.
+inline bool shouldUseOpenUnhornedUO(const wchar_t *onsetLower, int onsetLen, bool hasStrokeD) {
+    if (hasStrokeD) return false;
+    if (onsetLen == 0) return true;
+    if (onsetLen == 1 && onsetLower[0] == L'h') return true;
+    if (onsetLen == 2 && onsetLower[0] == L'k' && onsetLower[1] == L'h') return true;
+    if (onsetLen == 2 && onsetLower[0] == L't' && onsetLower[1] == L'h') return true;
+    return false;
+}
+
+/// Valid deferred Telex circumflex across a single open falling offglide:
+/// `au+a -> âu`, `ay+a -> ây`, `eu+e -> êu` (incl. `iêu`/`yêu`), `oi+o -> ôi` (incl. `uôi`).
+/// Rejects `oa+o` (`khoao`, `ngoao`) and `oe+o` (`khoeo`, `ngoeo`).
+inline bool isValidDeferredOffglideCircumflex(wchar_t modifierLower, wchar_t midLower, wchar_t lastLower) {
+    if (midLower != modifierLower) return false;
+    if (modifierLower == L'a') return lastLower == L'u' || lastLower == L'y';
+    if (modifierLower == L'e') return lastLower == L'u';
+    if (modifierLower == L'o') return lastLower == L'i';
+    return false;
+}
+
+/// Diphthongs whose second vowel legitimately accepts a late Telex circumflex typed right after an
+/// inline tone key (`chuaran -> chuẩn`, `biesen -> biếng`, `buofong -> buồng`, `chuyesen -> chuyến`, `huese -> huế`).
+inline bool isOpenDiphthongLateCircumflexEligible(wchar_t prevBase, wchar_t curBase, int curShape, wchar_t lowerCh) {
+    if (curShape != 0 || curBase != lowerCh) return false;
+    if (lowerCh == L'a') return prevBase == L'u';
+    if (lowerCh == L'e') return prevBase == L'i' || prevBase == L'y' || prevBase == L'u';
+    if (lowerCh == L'o') return prevBase == L'u';
+    return false;
+}
+
+/// Returns true when extending a plain-`e` stem ending in `n` or `c` with `h` (`đenh`, `đech`),
+/// so post-coda overflow lock waits for deferred Telex `e` (`ddenhe -> đênh`, `ddeches -> đếch`).
+inline bool isPendingPalatalCodaForPlainE(
+    int vStart, int vEnd, wchar_t vowelBase, int vowelShape, wchar_t prevCodaBase, wchar_t incomingLower) {
+    return incomingLower == L'h' &&
+           vStart >= 0 && vStart == vEnd &&
+           vowelBase == L'e' && vowelShape == 0 &&
+           (prevCodaBase == L'n' || prevCodaBase == L'c');
+}
+
+/// Checked syllables (`-c`, `-ch`, `-p`, `-t`) admit only level (0), acute/sắc (1), or dot/nặng (5) tones.
+inline bool isLegalToneForStopCoda(bool isStop, int targetTone) {
+    return !isStop || targetTone == 0 || targetTone == 1 || targetTone == 5;
+}
+
+/// Returns true when labialized `qu-` has mistakenly acquired horn on `u` before `o` (`quswo`, `quwso`, `quwos`),
+/// so horn shifts strictly onto `o` (`quớ`) instead of rendering invalid `qướ`.
+inline bool isQuHornedUBeforeO(int tokenLen, wchar_t c0, wchar_t c1, int s1, wchar_t c2) {
+    return tokenLen >= 3 && c0 == L'q' && c1 == L'u' && s1 == 2 && c2 == L'o';
+}
+
+} // namespace vielotus_vn_kernel
+
 bool isUnconditionalEnglishWord(const wchar_t *rawLower, int rawLen) {
     if (rawLen <= 0) return false;
     return hasSortedHash(kUnconditionalEnglishWords, fnv1aHash(rawLower, rawLen));
@@ -1764,6 +1843,7 @@ struct NativeEngineState {
     bool m_relaxedCodaExpanded{false};
     bool m_suppressEnglishRestoreAfterBackspace{false};
     bool m_toneRetainedFromBackspace{false};
+    bool m_pendingRejectedStopCodaTone{false};
     int m_escapeLockTokenLen{0};
 
     bool m_hasUndoSnapshot{false};
@@ -1862,6 +1942,37 @@ struct NativeEngineState {
         m_latinIgnoredCount = 0;
     }
 
+    void clearContextState() {
+        m_inEnglishContext = false;
+        m_inVietnameseContext = false;
+        m_hadVietnameseInSentence = false;
+        m_lastWordWasEnglishAnchor = false;
+        m_mathContextWordsRemaining = 0;
+        m_beenPerfectWindowRemaining = 0;
+        m_apostrophePrefixKind = 0;
+        m_apostropheAuxWasInitial = false;
+        m_beenAuxWasClauseInitial = false;
+        m_beenExpectingInvertedNoun = false;
+        m_prevWordWasEnglishSubject = false;
+        m_lastWordWasSexLoanwordHead = false;
+        m_lastWordWasTunCollocationHead = false;
+        m_lastWordWasLotCompoundHead = false;
+        m_lastWordWasMotCompoundHead = false;
+        m_lastWordWasDonCompoundHead = false;
+        m_lastWordWasAsCollocationHead = false;
+        m_lastWordWasAllCapsVn = false;
+        m_lastWordWasHoa = false;
+        m_prevTurnCanBecomeTun = false;
+        m_precededByTechDelimiter = false;
+        m_precededByMacroDelimiter = false;
+        m_afterDigit = false;
+        m_precededByLeadingSlash = false;
+        m_prevCollisionDisplayedLen = 0;
+        m_prevCollisionDisplayed[0] = 0;
+        m_prevCollisionRawLen = 0;
+        m_prevCollisionRaw[0] = 0;
+    }
+
     void clearWordState() {
         if (m_typingLanguage != TypingLanguage::Vietnamese) {
             clearLatinWordState();
@@ -1888,6 +1999,7 @@ struct NativeEngineState {
         m_relaxedCodaExpanded = false;
         m_suppressEnglishRestoreAfterBackspace = false;
         m_toneRetainedFromBackspace = false;
+        m_pendingRejectedStopCodaTone = false;
         m_escapeLockTokenLen = 0;
         m_hasUndoSnapshot = false;
         m_armedAfterSpace = false;
@@ -2786,7 +2898,7 @@ bool NativeEngineState::isValidVietnameseSyllable(bool ignoreNumericLiteralTail)
             else if ((v2 == L'u' || v2 == L'y') && (s1 == 0 || s1 == 1) && s2 == 0 && effectiveCodaLen == 0) validPair = true;
         } else if (v1 == L'e') {
             if (v2 == L'o' && s1 == 0 && s2 == 0 && effectiveCodaLen == 0) validPair = true;
-            else if (v2 == L'u' && s1 == 1 && s2 == 0 && effectiveCodaLen == 0 && !(initLen == 2 && initStr[0] == L'q' && initStr[1] == L'u')) validPair = true;
+            else if (v2 == L'u' && s1 == 1 && s2 == 0 && effectiveCodaLen == 0 && !(initLen == 2 && initStr[0] == L'q' && initStr[1] == L'u' && m_tone == 0)) validPair = true;
         } else if (v1 == L'i') {
             if (v2 == L'a' && s1 == 0 && s2 == 0 && effectiveCodaLen == 0) validPair = true;
             else if (v2 == L'e' && s1 == 0 && s2 == 1) validPair = true;
@@ -2817,12 +2929,13 @@ bool NativeEngineState::isValidVietnameseSyllable(bool ignoreNumericLiteralTail)
             if (v2 == L'a' && ((s1 == 0 && ((s2 == 0 && effectiveCodaLen == 0) || s2 == 1 || (initLen == 0 && s2 == 3 && effectiveCodaLen > 0))) || (s1 == 2 && s2 == 0 && effectiveCodaLen == 0))) validPair = true;
             else if (v2 == L'e' && s1 == 0 && s2 == 1) validPair = true;
             else if (v2 == L'i' && (s1 == 0 || s1 == 2) && s2 == 0 && effectiveCodaLen == 0) validPair = true;
-            else if (v2 == L'o' && ((s1 == 0 && s2 == 1) || (s1 == 2 && s2 == 2) || (effectiveCodaLen == 0 && s1 == 2 && s2 == 0) || ((hasStrokeD || m_shapeCancelledOnce) && s1 == 0 && s2 == 0))) validPair = true;
+            else if (v2 == L'o' && ((s1 == 0 && s2 == 1) || (s1 == 2 && s2 == 2) || (effectiveCodaLen == 0 && ((s1 == 2 && s2 == 0) || (s1 == 0 && s2 == 2))) || ((hasStrokeD || m_shapeCancelledOnce) && s1 == 0 && s2 == 0))) validPair = true;
             else if (v2 == L'y' && s1 == 0 && s2 == 0) validPair = true;
             else if (v2 == L'u' && s1 == 2 && s2 == 0 && effectiveCodaLen == 0) validPair = true;
         } else if (v1 == L'y') {
             if (v2 == L'a' && s1 == 0 && s2 == 0 && effectiveCodaLen == 0) validPair = true;
             else if (v2 == L'e' && s1 == 0 && s2 == 1) validPair = true;
+            else if (v2 == L'u' && s1 == 0 && s2 == 0 && effectiveCodaLen == 0 && initLen == 2 && initStr[0] == L'q' && initStr[1] == L'u') validPair = true;
         }
         if (!validPair) return false;
     } else if (vLen == 3) {
@@ -2834,7 +2947,8 @@ bool NativeEngineState::isValidVietnameseSyllable(bool ignoreNumericLiteralTail)
         int s3 = m_tokens[vStart + 2].shape;
         bool validTrip = false;
         if ((v1 == L'i' || v1 == L'y') && v2 == L'e' && v3 == L'u' && s1 == 0 && s2 == 1 && s3 == 0 && effectiveCodaLen == 0) validTrip = true;
-        else if (v1 == L'o' && v2 == L'a' && (v3 == L'i' || v3 == L'y') && s1 == 0 && s2 == 0 && s3 == 0 && effectiveCodaLen == 0) validTrip = true;
+        else if (v1 == L'o' && v2 == L'a' && (v3 == L'i' || v3 == L'y' || v3 == L'o') && s1 == 0 && s2 == 0 && s3 == 0 && effectiveCodaLen == 0) validTrip = true;
+        else if (v1 == L'o' && v2 == L'e' && v3 == L'o' && s1 == 0 && s2 == 0 && s3 == 0 && effectiveCodaLen == 0) validTrip = true;
         else if (v1 == L'u' && v2 == L'a' && v3 == L'y' && s1 == 0 && s2 == 1 && s3 == 0 && effectiveCodaLen == 0) validTrip = true;
         else if (v1 == L'u' && v2 == L'o' && (v3 == L'i' || v3 == L'u') && ((s1 == 0 && s2 == 1 && v3 == L'i') || (s1 == 2 && s2 == 2)) && s3 == 0 && effectiveCodaLen == 0) validTrip = true;
         else if (v1 == L'u' && v2 == L'y' && v3 == L'a' && s1 == 0 && s2 == 0 && s3 == 0 && effectiveCodaLen == 0) validTrip = true;
@@ -3475,6 +3589,14 @@ bool NativeEngineState::shouldRestoreRawEnglish() const {
     }
 
     if (!isValidVietnameseSyllable()) {
+        // Prevent mid-word raw VNI flicker on in-progress 'điê-' stems (d9ie -> đie instead of d9ie before '6').
+        if (m_inputMethod == InputMethod::VNI && m_pendingBoundaryCp == 0 && !m_inSubwordEval &&
+            m_literalTailLen == 0 && m_tokenLen == 3 &&
+            m_tokens[0].baseLower == L'd' && m_tokens[0].shape == 4 &&
+            m_tokens[1].baseLower == L'i' && m_tokens[1].shape == 0 &&
+            m_tokens[2].baseLower == L'e' && m_tokens[2].shape == 0) {
+            return false;
+        }
         if (m_precededByLeadingSlash && isLeadingSlashCommandOrPathToken(rawLower, m_rawLen)) {
             return true;
         }
@@ -3734,7 +3856,7 @@ int NativeEngineState::composeOutputWord(wchar_t *outBuf, int maxLen) const {
         rawLower[i] = toLowerAscii(m_rawWord[i]);
     }
     if (allRawCharsAreW() ||
-        (m_nonAdjacentCircumflex && isPostCodaCircumflexEnglishWord(rawLower, m_rawLen)) ||
+        (m_smartBilingual && m_nonAdjacentCircumflex && isPostCodaCircumflexEnglishWord(rawLower, m_rawLen)) ||
         (m_smartBilingual && hasVietnameseTransformation() && shouldRestoreRawEnglish())) {
         int n = (m_rawLen < maxLen - 1) ? m_rawLen : (maxLen - 1);
         for (int i = 0; i < n; ++i) outBuf[i] = m_rawWord[i];
@@ -3747,10 +3869,29 @@ int NativeEngineState::composeOutputWord(wchar_t *outBuf, int maxLen) const {
     findVowelCluster(vStart, vEnd, hasCoda);
     int toneIdx = (m_tone != 0) ? resolveToneTargetIndex(vStart, vEnd, hasCoda) : -1;
 
+    bool unhornOpenU = false;
+    if (vStart >= 0 && !hasCoda && (vEnd - vStart == 1) &&
+        m_tokens[vStart].baseLower == L'u' && m_tokens[vStart].shape == 2 &&
+        m_tokens[vEnd].baseLower == L'o' && m_tokens[vEnd].shape == 2 &&
+        vStart < 16 &&
+        !vielotus_vn_kernel::hasExplicitUHornBeforeO(m_rawWord, m_rawLen, m_inputMethod == InputMethod::VNI)) {
+        wchar_t onsetLower[16]{};
+        for (int i = 0; i < vStart; ++i) onsetLower[i] = m_tokens[i].baseLower;
+        const bool hasStrokeD = (vStart > 0 && m_tokens[0].baseLower == L'd' && m_tokens[0].shape == 4);
+        unhornOpenU = vielotus_vn_kernel::shouldUseOpenUnhornedUO(onsetLower, vStart, hasStrokeD);
+    }
+
     int outLen = 0;
     for (int i = 0; i < m_tokenLen && outLen < maxLen - 1; ++i) {
         int t = (i == toneIdx) ? m_tone : 0;
-        outBuf[outLen++] = renderTokenWithTone(m_tokens[i], t);
+        SyllableToken tok = m_tokens[i];
+        if (unhornOpenU && i == vStart) {
+            tok.shape = 0;
+        } else if (i == 1 && m_tokenLen >= 3 && m_tokens[0].baseLower == L'q' &&
+                   tok.baseLower == L'u' && tok.shape == 2 && isAsciiBaseVowel(m_tokens[2].baseLower)) {
+            tok.shape = 0;
+        }
+        outBuf[outLen++] = renderTokenWithTone(tok, t);
     }
     for (int i = 0; i < m_literalTailLen && outLen < maxLen - 1; ++i) {
         outBuf[outLen++] = m_literalTail[i];
@@ -3760,7 +3901,32 @@ int NativeEngineState::composeOutputWord(wchar_t *outBuf, int maxLen) const {
 }
 
 bool NativeEngineState::applyTelexCharacter(wchar_t ch, wchar_t lowerCh, bool isUpper) {
+    const bool hadPendingRejectedStopCodaTone = m_pendingRejectedStopCodaTone;
+    m_pendingRejectedStopCodaTone = false;
     if (m_literalLock) return false;
+    if (hadPendingRejectedStopCodaTone && m_tone == 0 && !m_telexToneEscape &&
+        (lowerCh == L's' || lowerCh == L'j')) {
+        bool stemHasVnShape = false;
+        for (int i = 0; i < m_tokenLen; ++i) {
+            if (m_tokens[i].shape != 0) { stemHasVnShape = true; break; }
+        }
+        wchar_t rawLowerTmp[kMaxWordTokens]{};
+        for (int i = 0; i < m_rawLen; ++i) rawLowerTmp[i] = toLowerAscii(m_rawWord[i]);
+        if (!m_smartBilingual || stemHasVnShape || !isUnconditionalEnglishWord(rawLowerTmp, m_rawLen)) {
+            if (m_literalTailLen == 1) {
+                m_literalTailLen = 0;
+                m_literalTail[0] = 0;
+                m_overflowLocked = false;
+            } else if (m_literalTailLen == 0 && m_tokenLen >= 2) {
+                --m_tokenLen;
+            }
+            m_tone = (lowerCh == L's') ? 1 : 5;
+            m_lastToneKey = lowerCh;
+            m_lastShapeKey = 0;
+            m_shapeCancelledOnce = false;
+            return true;
+        }
+    }
     if (m_literalTailLen > 0) {
         if (m_toneCancelledPlain && lowerCh != m_lastToneKey) {
             m_toneCancelledPlain = false;
@@ -3849,7 +4015,26 @@ bool NativeEngineState::applyTelexCharacter(wchar_t ch, wchar_t lowerCh, bool is
                     hasVnFeature = true;
                 }
                 const bool allowPlainPostCodaStrokeD =
-                    hasCoda && m_tokenLen >= 3 && !m_shapeCancelledOnce && !m_nonAdjacentCircumflex;
+                    (hasCoda ? m_tokenLen >= 3 : (!m_smartBilingual && m_tokenLen >= 2)) &&
+                    !m_shapeCancelledOnce && !m_nonAdjacentCircumflex;
+                const bool isPendingDie =
+                    (vEnd - vStart == 1) && m_tokens[vStart].baseLower == L'i' &&
+                    m_tokens[vStart + 1].baseLower == L'e' && m_tokens[vStart + 1].shape == 0 && hasCoda;
+                const bool isPendingDieu =
+                    (vEnd - vStart == 2) && m_tokens[vStart].baseLower == L'i' &&
+                    m_tokens[vStart + 1].baseLower == L'e' && m_tokens[vStart + 1].shape == 0 &&
+                    m_tokens[vStart + 2].baseLower == L'u' && !hasCoda;
+                const bool isPendingDeu =
+                    !m_smartBilingual && (vEnd - vStart == 1) && m_tokens[vStart].baseLower == L'e' &&
+                    m_tokens[vStart].shape == 0 && m_tokens[vStart + 1].baseLower == L'u' && !hasCoda;
+                const bool isPendingPalatalPlainE =
+                    !m_smartBilingual &&
+                    ((vStart == vEnd && m_tokens[vStart].baseLower == L'e' && m_tokens[vStart].shape == 0) ||
+                     (vEnd - vStart == 1 && m_tokens[vStart].baseLower == L'u' && m_tokens[vStart].shape == 0 &&
+                      m_tokens[vStart + 1].baseLower == L'e' && m_tokens[vStart + 1].shape == 0)) &&
+                    (m_tokenLen - (vEnd + 1) == 2) &&
+                    m_tokens[m_tokenLen - 1].baseLower == L'h' &&
+                    (m_tokens[m_tokenLen - 2].baseLower == L'n' || m_tokens[m_tokenLen - 2].baseLower == L'c');
                 if (m_tokens[0].shape == 0 && (hasVnFeature || allowPlainPostCodaStrokeD) && !m_nonAdjacentCircumflex) {
                     wchar_t rawLower[kMaxWordTokens]{};
                     for (int i = 0; i < m_rawLen; ++i) rawLower[i] = toLowerAscii(m_rawWord[i]);
@@ -3857,7 +4042,7 @@ bool NativeEngineState::applyTelexCharacter(wchar_t ch, wchar_t lowerCh, bool is
                         (!isUnconditionalEnglishWord(rawLower, m_rawLen) &&
                          !isContextEnglishCollisionWord(rawLower, m_rawLen))) {
                         m_tokens[0].shape = 4;
-                        if (hasVnFeature || isValidVietnameseSyllable()) {
+                        if (hasVnFeature || isValidVietnameseSyllable() || isPendingDie || isPendingDieu || isPendingDeu || isPendingPalatalPlainE) {
                             m_lastShapeKey = L'd';
                             m_shapeCancelledOnce = false;
                             return true;
@@ -3962,6 +4147,16 @@ bool NativeEngineState::applyTelexCharacter(wchar_t ch, wchar_t lowerCh, bool is
                         return false;
                     }
                     if (!hasCoda && m_tone != 0 && i == m_tokenLen - 1 && m_nonAdjacentCircumflex) {
+                        if (lowerCh == L'a' && i > vStart && m_tokens[i - 1].baseLower == L'u') {
+                            m_tokens[i].shape = 0;
+                            m_overflowLocked = true;
+                            if (m_literalTailLen + 2 < kMaxWordTokens) {
+                                m_literalTail[m_literalTailLen++] = ch;
+                                m_literalTail[m_literalTailLen++] = ch;
+                                m_literalTail[m_literalTailLen] = 0;
+                            }
+                            return true;
+                        }
                         return false;
                     }
                     saveUndoSnapshot();
@@ -3984,10 +4179,17 @@ bool NativeEngineState::applyTelexCharacter(wchar_t ch, wchar_t lowerCh, bool is
             }
         }
 
-        // Adjacent vowel doubling (Including late vowel modification after tone: 'đẻ' + 'e' -> 'để', 'đó' + 'o' -> 'đố', 'cá' + 'a' -> 'cấ')
+        // Adjacent vowel doubling (Including late vowel modification after tone: 'đẻ' + 'e' -> 'để', 'đó' + 'o' -> 'đố', 'cá' + 'a' -> 'cấ', 'chuaran' -> 'chuẩn', 'biesen' -> 'biến', 'buofong' -> 'buồng', 'huese' -> 'huế')
         if (!hasPriorCircumflexOrBreve && m_tokenLen > 0 && m_tokens[m_tokenLen - 1].baseLower == lowerCh && m_tokens[m_tokenLen - 1].shape == 0) {
             const bool isContiguousDouble = (m_rawLen >= 2 && toLowerAscii(m_rawWord[m_rawLen - 2]) == lowerCh);
-            if (!(vEnd > vStart && m_tone != 0 && !isContiguousDouble)) {
+            const bool allowLateDiphthongCirc =
+                (vEnd > vStart && m_tokenLen >= 2 &&
+                 vielotus_vn_kernel::isOpenDiphthongLateCircumflexEligible(
+                     m_tokens[m_tokenLen - 2].baseLower,
+                     m_tokens[m_tokenLen - 1].baseLower,
+                     m_tokens[m_tokenLen - 1].shape,
+                     lowerCh));
+            if (!(vEnd > vStart && m_tone != 0 && !isContiguousDouble && !allowLateDiphthongCirc)) {
                 m_tokens[m_tokenLen - 1].shape = 1;
                 m_lastShapeKey = lowerCh;
                 m_lastToneKey = 0;
@@ -4000,6 +4202,8 @@ bool NativeEngineState::applyTelexCharacter(wchar_t ch, wchar_t lowerCh, bool is
         }
 
         // Non-adjacent SEN Flex circumflex (e.g. 'ama' -> 'âm', 'eme' -> 'êm', 'cana' -> 'cân', 'toiso' -> 'tối')
+        // For codaless diphthongs/triphthongs, restrict strictly to falling offglides (`au+a`, `ay+a`, `eu+e`, `oi+o`)
+        // so `khoao` / `khoeo` / `ngoao` / `ngoeo` never collapse into invalid `ôa` / `ôe`.
         if (!hasPriorCircumflexOrBreve && vStart != -1 && (hasCoda || vEnd > vStart)) {
             wchar_t codaStr[16]{};
             int codaLen = 0;
@@ -4009,7 +4213,11 @@ bool NativeEngineState::applyTelexCharacter(wchar_t ch, wchar_t lowerCh, bool is
             if (isValidFinalCoda(codaStr, codaLen)) {
                 const int maxCircIdx = hasCoda ? vEnd : (vEnd - 1);
                 for (int i = vStart; i <= maxCircIdx; ++i) {
-                    if (m_tokens[i].baseLower == lowerCh && m_tokens[i].shape == 0) {
+                    if (m_tokens[i].baseLower == lowerCh && m_tokens[i].shape == 0 &&
+                        (hasCoda ||
+                         (i == vEnd - 1 &&
+                          vielotus_vn_kernel::isValidDeferredOffglideCircumflex(
+                              lowerCh, m_tokens[i].baseLower, m_tokens[vEnd].baseLower)))) {
                         m_tokens[i].shape = 1;
                         m_lastShapeKey = lowerCh;
                         m_lastToneKey = 0;
@@ -4339,7 +4547,10 @@ bool NativeEngineState::applyTelexCharacter(wchar_t ch, wchar_t lowerCh, bool is
         if (!isValidFinalCoda(effectiveCoda, effectiveCodaLen)) {
             return false;
         }
-        if (isStopCoda(effectiveCoda, effectiveCodaLen) && targetTone != 1 && targetTone != 5) {
+        if (!vielotus_vn_kernel::isLegalToneForStopCoda(isStopCoda(effectiveCoda, effectiveCodaLen), targetTone)) {
+            if (m_tone == 0) {
+                m_pendingRejectedStopCodaTone = true;
+            }
             return false;
         }
         if (expandedPendingG) {
@@ -4438,8 +4649,33 @@ bool NativeEngineState::applyTelexCharacter(wchar_t ch, wchar_t lowerCh, bool is
 }
 
 bool NativeEngineState::applyVniCharacter(wchar_t ch) {
+    const bool hadPendingRejectedStopCodaTone = m_pendingRejectedStopCodaTone;
+    m_pendingRejectedStopCodaTone = false;
     if (m_literalLock) return false;
     if (ch < L'0' || ch > L'9') return false;
+
+    if (hadPendingRejectedStopCodaTone && m_tone == 0 && (ch == L'1' || ch == L'5')) {
+        bool stemHasVnShape = false;
+        for (int i = 0; i < m_tokenLen; ++i) {
+            if (m_tokens[i].shape != 0) { stemHasVnShape = true; break; }
+        }
+        if (!m_smartBilingual || stemHasVnShape) {
+            if (m_literalTailLen == 1) {
+                m_literalTailLen = 0;
+                m_literalTail[0] = 0;
+                m_overflowLocked = false;
+            } else if (m_literalTailLen == 0 && m_tokenLen >= 2) {
+                --m_tokenLen;
+            }
+            m_classicOrVniEscape = false;
+            m_vniNumericTailLocked = false;
+            m_tone = static_cast<int>(ch - L'0');
+            m_lastToneKey = ch;
+            m_lastShapeKey = 0;
+            m_shapeCancelledOnce = false;
+            return true;
+        }
+    }
 
     if (m_vniNumericTailLocked) {
         if (m_literalTailLen < kMaxWordTokens - 1) {
@@ -4475,9 +4711,22 @@ bool NativeEngineState::applyVniCharacter(wchar_t ch) {
     findVowelCluster(vStart, vEnd, hasCoda);
 
     if (m_literalTailLen > 0) {
-        if (ch == L'9' && m_tokenLen > 0 && m_tokens[0].baseLower == L'd' && m_tokens[0].shape == 4) {
+        int litStrokeD = -1;
+        if (ch == L'9' && m_tokenLen > 0) {
+            if (vStart == -1) {
+                for (int i = m_tokenLen - 1; i >= 0; --i) {
+                    if (m_tokens[i].baseLower == L'd' && m_tokens[i].shape == 4) {
+                        litStrokeD = i;
+                        break;
+                    }
+                }
+            } else if (m_tokens[0].baseLower == L'd' && m_tokens[0].shape == 4) {
+                litStrokeD = 0;
+            }
+        }
+        if (ch == L'9' && litStrokeD != -1) {
             saveUndoSnapshot();
-            m_tokens[0].shape = 0;
+            m_tokens[litStrokeD].shape = 0;
             m_lastShapeKey = L'9';
             m_shapeCancelledOnce = true;
         } else if (ch == L'6' && vStart != -1) {
@@ -4553,10 +4802,31 @@ bool NativeEngineState::applyVniCharacter(wchar_t ch) {
     }
 
     if (ch == L'9') {
-        if (m_tokenLen > 0 && m_tokens[0].baseLower == L'd') {
-            if (vStart == -1 && m_tokenLen >= 3 && m_tokens[m_tokenLen - 1].baseLower == L'd') {
-                return false;
+        int targetD = -1;
+        if (vStart == -1) {
+            for (int i = m_tokenLen - 1; i >= 0; --i) {
+                if (m_tokens[i].baseLower == L'd') {
+                    // Only stroke consonant-only 'd'/'D' at index 0 (d9, D9, d9t, d9c) or index 1
+                    // of a non-doubled abbreviation (sd9t -> sđt, bd9s -> bđs, hd9nd -> hđnd);
+                    // keep trailing 'D' in acronyms like SSD9, HDD9, DVD9 literal.
+                    if (i == 0 || (i == 1 && m_tokens[0].baseLower != L'd')) {
+                        targetD = i;
+                    }
+                    break;
+                }
             }
+            if (targetD == -1) {
+                for (int i = m_tokenLen - 1; i >= 0; --i) {
+                    if (m_tokens[i].baseLower == L'd' && m_tokens[i].shape == 4) {
+                        targetD = i;
+                        break;
+                    }
+                }
+            }
+        } else if (m_tokenLen > 0 && m_tokens[0].baseLower == L'd') {
+            targetD = 0;
+        }
+        if (targetD != -1) {
             if (vStart != -1) {
                 wchar_t coda9[16]{};
                 int coda9Len = 0;
@@ -4571,15 +4841,15 @@ bool NativeEngineState::applyVniCharacter(wchar_t ch) {
                     }
                 }
             }
-            if (m_tokens[0].shape == 0) {
-                m_tokens[0].shape = 4;
+            if (m_tokens[targetD].shape == 0) {
+                m_tokens[targetD].shape = 4;
                 m_lastShapeKey = L'9';
                 m_shapeCancelledOnce = false;
                 return true;
-            } else if (m_tokens[0].shape == 4) {
+            } else if (m_tokens[targetD].shape == 4) {
                 if (!stemWasValidVn) return false;
                 saveUndoSnapshot();
-                m_tokens[0].shape = 0;
+                m_tokens[targetD].shape = 0;
                 m_lastShapeKey = L'9';
                 m_shapeCancelledOnce = true;
                 m_classicOrVniEscape = true;
@@ -4642,19 +4912,27 @@ bool NativeEngineState::applyVniCharacter(wchar_t ch) {
     }
 
     if (ch == L'6') {
-        // Mutual exclusion reshape: 'trương' + '6' -> 'truông', 'cơn' + '6' -> 'côn', 'căn' + '6' -> 'cân'
-        if (!(hasCoda && m_tone != 0)) {
-            for (int i = vStart; i < vEnd; ++i) {
-                if (m_tokens[i].baseLower == L'u' && m_tokens[i].shape == 2 &&
-                    m_tokens[i + 1].baseLower == L'o' && m_tokens[i + 1].shape == 2) {
-                    saveUndoSnapshot();
-                    m_tokens[i].shape = 0;
-                    m_tokens[i + 1].shape = 1;
+        // Mutual exclusion reshape: 'trương'/'trường' + '6' -> 'truông'/'truồng' (ươ -> uô)
+        for (int i = vStart; i < vEnd; ++i) {
+            if (m_tokens[i].baseLower == L'u' && m_tokens[i].shape == 2 &&
+                m_tokens[i + 1].baseLower == L'o' && m_tokens[i + 1].shape == 2) {
+                saveUndoSnapshot();
+                m_tokens[i].shape = 0;
+                m_tokens[i + 1].shape = 1;
+                if (!hasCoda || isValidVietnameseSyllable()) {
                     m_lastShapeKey = L'6';
                     m_shapeCancelledOnce = false;
+                    m_uHornFromOwnW = false;
                     return true;
                 }
+                m_tokens[i].shape = 2;
+                m_tokens[i + 1].shape = 2;
+                m_hasUndoSnapshot = false;
+                break;
             }
+        }
+        // Mutual exclusion reshape: 'cơn' + '6' -> 'côn', 'căn' + '6' -> 'cân'
+        if (!(hasCoda && m_tone != 0)) {
             for (int i = vStart; i <= vEnd; ++i) {
                 if ((m_tokens[i].baseLower == L'o' && m_tokens[i].shape == 2) ||
                     (m_tokens[i].baseLower == L'a' && m_tokens[i].shape == 3)) {
@@ -4703,8 +4981,16 @@ bool NativeEngineState::applyVniCharacter(wchar_t ch) {
                     m_tokens[i + 1].shape = 2;
                     m_lastShapeKey = L'7';
                     m_shapeCancelledOnce = false;
+                    m_uHornFromOwnW = false;
                     return true;
                 } else {
+                    // Absorb constructive 2nd '7' in 'bu7o7c1' / 'bu7o7i3' (parity with Telex 'buwow')
+                    if (!hasCoda && (i + 1 == vEnd) && vEnd == m_tokenLen - 1 &&
+                        m_uHornFromOwnW && m_lastShapeKey != L'7') {
+                        m_uHornFromOwnW = false;
+                        m_lastShapeKey = L'7';
+                        return true;
+                    }
                     if (!stemWasValidVn) return false;
                     // Cancel 'ươ' + '7' -> 'uo7' (e.g. 'trường' + '7' -> 'truòng7')
                     saveUndoSnapshot();
@@ -4712,6 +4998,7 @@ bool NativeEngineState::applyVniCharacter(wchar_t ch) {
                     m_tokens[i + 1].shape = 0;
                     m_lastShapeKey = L'7';
                     m_shapeCancelledOnce = true;
+                    m_uHornFromOwnW = false;
                     m_classicOrVniEscape = true;
                     if (m_literalTailLen < kMaxWordTokens - 1) {
                         m_literalTail[m_literalTailLen++] = ch;
@@ -4729,11 +5016,22 @@ bool NativeEngineState::applyVniCharacter(wchar_t ch) {
                 m_tokens[i].shape = 0;
                 m_lastShapeKey = L'7';
                 m_shapeCancelledOnce = true;
+                m_uHornFromOwnW = false;
                 m_classicOrVniEscape = true;
                 if (m_literalTailLen < kMaxWordTokens - 1) {
                     m_literalTail[m_literalTailLen++] = ch;
                     m_literalTail[m_literalTailLen] = 0;
                 }
+                return true;
+            }
+        }
+        // 'uu' + '7' -> 'ưu' (e.g. 'buu7' -> 'bưu', 'cuu71' -> 'cứu', parity with Telex 'cuuw')
+        for (int i = vStart; i < vEnd; ++i) {
+            if (m_tokens[i].baseLower == L'u' && m_tokens[i + 1].baseLower == L'u' && m_tokens[i].shape == 0) {
+                m_tokens[i].shape = 2;
+                m_lastShapeKey = L'7';
+                m_shapeCancelledOnce = false;
+                m_uHornFromOwnW = true;
                 return true;
             }
         }
@@ -4743,6 +5041,7 @@ bool NativeEngineState::applyVniCharacter(wchar_t ch) {
                 m_tokens[i].shape = 2;
                 m_lastShapeKey = L'7';
                 m_shapeCancelledOnce = false;
+                m_uHornFromOwnW = (b == L'u');
                 return true;
             }
         }
@@ -4814,7 +5113,10 @@ bool NativeEngineState::applyVniCharacter(wchar_t ch) {
         if (!isValidFinalCoda(effectiveCoda, effectiveCodaLen)) {
             return false;
         }
-        if (isStopCoda(effectiveCoda, effectiveCodaLen) && targetTone != 1 && targetTone != 5) {
+        if (!vielotus_vn_kernel::isLegalToneForStopCoda(isStopCoda(effectiveCoda, effectiveCodaLen), targetTone)) {
+            if (m_tone == 0) {
+                m_pendingRejectedStopCodaTone = true;
+            }
             return false;
         }
         if (expandedPendingG) {
@@ -4996,6 +5298,7 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
     if (m_inputMethod == InputMethod::VNI && isAsciiDigit(codepoint)) {
         consumedAsModifier = applyVniCharacter(ch);
     } else if (!m_literalLock && m_literalTailLen > 0 && m_inputMethod == InputMethod::VNI) {
+        m_pendingRejectedStopCodaTone = false;
         m_vniPendingToneReplace = false;
         m_vniPreReplaceTone = 0;
         m_vniPendingToneReplaceDigit = 0;
@@ -5011,6 +5314,8 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
         m_vniPendingToneReplaceDigit = 0;
         if (m_inputMethod == InputMethod::Telex && isAsciiAlpha(codepoint)) {
             consumedAsModifier = applyTelexCharacter(ch, lowerCh, isUpper);
+        } else {
+            m_pendingRejectedStopCodaTone = false;
         }
     }
 
@@ -5197,9 +5502,19 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
                 int vS = -1, vE = -1;
                 bool hC = false;
                 findVowelCluster(vS, vE, hC);
+                bool isQuUO = false;
+                int savedQuUShape = 0, savedQuOShape = 0;
                 int savedUoIdx = -1;
                 int savedUShape = 0, savedOShape = 0;
-                if (vS != -1 && !m_shapeCancelledOnce) {
+                if (!m_shapeCancelledOnce &&
+                    vielotus_vn_kernel::isQuHornedUBeforeO(
+                        m_tokenLen, m_tokens[0].baseLower, m_tokens[1].baseLower, m_tokens[1].shape, m_tokens[2].baseLower)) {
+                    isQuUO = true;
+                    savedQuUShape = m_tokens[1].shape;
+                    savedQuOShape = m_tokens[2].shape;
+                    m_tokens[1].shape = 0;
+                    m_tokens[2].shape = 2;
+                } else if (vS != -1 && !m_shapeCancelledOnce) {
                     for (int i = vS; i < vE; ++i) {
                         if (m_tokens[i].baseLower == L'u' && m_tokens[i + 1].baseLower == L'o' &&
                             (m_tokens[i].shape == 2 || m_tokens[i + 1].shape == 2)) {
@@ -5217,8 +5532,17 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
                     m_tone = 0;
                 }
                 bool validExtended = isValidVietnameseSyllable();
+                if (!validExtended && hasCodaNow && !m_shapeCancelledOnce && vStartNow >= 0 && m_tokenLen >= 2 &&
+                    vielotus_vn_kernel::isPendingPalatalCodaForPlainE(
+                        vStartNow, vEndNow, m_tokens[vStartNow].baseLower, m_tokens[vStartNow].shape,
+                        m_tokens[m_tokenLen - 2].baseLower, lowerCh)) {
+                    validExtended = true;
+                }
                 m_tone = savedToneForExtend;
-                if (savedUoIdx != -1) {
+                if (isQuUO) {
+                    m_tokens[1].shape = savedQuUShape;
+                    m_tokens[2].shape = savedQuOShape;
+                } else if (savedUoIdx != -1) {
                     m_tokens[savedUoIdx].shape = savedUShape;
                     m_tokens[savedUoIdx + 1].shape = savedOShape;
                 }
@@ -5259,7 +5583,13 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
             int vStart = -1, vEnd = -1;
             bool hasCoda = false;
             findVowelCluster(vStart, vEnd, hasCoda);
-            if (vStart != -1 && !m_shapeCancelledOnce) {
+            if (!m_shapeCancelledOnce &&
+                vielotus_vn_kernel::isQuHornedUBeforeO(
+                    m_tokenLen, m_tokens[0].baseLower, m_tokens[1].baseLower, m_tokens[1].shape, m_tokens[2].baseLower)) {
+                m_tokens[1].shape = 0;
+                m_tokens[2].shape = 2;
+                m_uHornFromOwnW = false;
+            } else if (vStart != -1 && !m_shapeCancelledOnce) {
                 for (int i = vStart; i < vEnd; ++i) {
                     if (m_tokens[i].baseLower == L'u' && m_tokens[i + 1].baseLower == L'o' &&
                         (m_tokens[i].shape == 2 || m_tokens[i + 1].shape == 2)) {
@@ -6933,6 +7263,12 @@ VIELOTUS_CAPI_EXPORT void vielotus_reset_session(void *session) {
     s->postCommitBackspaceStep = 0;
     s->impl.m_lastIsOverride = false;
     s->syncStrings();
+}
+
+VIELOTUS_CAPI_EXPORT void vielotus_clear_context(void *session) {
+    auto *s = asSession(session);
+    if (!s) return;
+    s->impl.clearContextState();
 }
 
 VIELOTUS_CAPI_EXPORT void vielotus_set_input_method(void *session, int32_t method) {

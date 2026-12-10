@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -467,6 +468,8 @@ void runRepl(WindowsNativeEngine &eng) {
 }
 
 } // namespace
+
+extern "C" void vielotus_clear_context(void *session);
 
 int main(int argc, char **argv) {
     WindowsNativeEngine eng;
@@ -3276,6 +3279,315 @@ int main(int argc, char **argv) {
         }
     }
     vielotus_destroy_session(p06Capi);
+
+    // Pure Vietnamese Phonetic Syllable Kernel regression checks (P0/P1/P2)
+    {
+        void *vk = vielotus_create_session();
+        auto runVk = [&](const char *seq, int method, bool sb, bool modern, std::vector<std::string> *trace = nullptr) {
+            vielotus_set_input_method(vk, static_cast<vielotus_input_method_t>(method));
+            vielotus_set_grammar_profile(vk, 1);
+            vielotus_set_smart_bilingual(vk, sb);
+            vielotus_set_modern_orthography(vk, modern);
+            vielotus_reset_session(vk);
+            vielotus_clear_context(vk);
+            std::string buf;
+            auto popUtf8 = [&](int n) {
+                while (n-- > 0 && !buf.empty()) {
+                    while (!buf.empty() && (static_cast<unsigned char>(buf.back()) & 0xC0) == 0x80) buf.pop_back();
+                    if (!buf.empty()) buf.pop_back();
+                }
+            };
+            for (const char *p = seq; *p; ++p) {
+                int32_t act = vielotus_feed_char(vk, static_cast<uint32_t>(static_cast<unsigned char>(*p)));
+                int32_t bs = vielotus_get_last_backspaces(vk);
+                const char *txt = vielotus_get_last_text(vk);
+                if (act == 1 || act == 2) { popUtf8(bs); if (txt) buf += txt; }
+                else if (act == 0) { buf.push_back(*p); }
+                if (trace) trace->push_back(buf);
+            }
+            int32_t act = vielotus_commit_word(vk);
+            int32_t bs = vielotus_get_last_backspaces(vk);
+            const char *txt = vielotus_get_last_text(vk);
+            if (act == 1 || act == 2) { popUtf8(bs); if (txt) buf += txt; }
+            return buf;
+        };
+        struct VkCase { const char *id; const char *seq; int method; bool sb; bool modern; const char *exp; };
+        const VkCase cases[] = {
+            {"vnk:khoaof", "khoaof", 0, false, true, "khoào"},
+            {"vnk:khoeo", "khoeo", 0, false, true, "khoeo"},
+            {"vnk:khoeof", "khoeof", 0, false, true, "khoèo"},
+            {"vnk:ngoao", "ngoao", 0, false, true, "ngoao"},
+            {"vnk:ngoeoj", "ngoeoj", 0, false, true, "ngoẹo"},
+            {"vnk:bu7o7c1", "bu7o7c1", 1, false, true, "bước"},
+            {"vnk:bu7o7i3", "bu7o7i3", 1, false, true, "bưởi"},
+            {"vnk:buu7", "buu7", 1, false, true, "bưu"},
+            {"vnk:cuu71", "cuu71", 1, false, true, "cứu"},
+            {"vnk:quow", "quow", 0, false, true, "quơ"},
+            {"vnk:huow", "huow", 0, false, true, "huơ"},
+            {"vnk:khuow", "khuow", 0, false, true, "khuơ"},
+            {"vnk:thuowr", "thuowr", 0, false, true, "thuở"},
+            {"vnk:uowr", "uowr", 0, false, true, "uở"},
+            {"vnk:huees-classic", "huees", 0, false, false, "huế"},
+            {"vnk:biesen", "biesen", 0, false, true, "biến"},
+            {"vnk:bieseng", "bieseng", 0, false, true, "biếng"},
+            {"vnk:buofong", "buofong", 0, false, true, "buồng"},
+            {"vnk:chuyesen", "chuyesen", 0, false, true, "chuyến"},
+            {"vnk:chuaran", "chuaran", 0, false, true, "chuẩn"},
+            {"vnk:huese", "huese", 0, false, true, "huế"},
+            {"vnk:dueje", "dueje", 0, false, true, "duệ"},
+            {"vnk:ddenhe", "ddenhe", 0, false, true, "đênh"},
+            {"vnk:ddeches", "ddeches", 0, false, true, "đếch"},
+            {"vnk:sboff-honor", "honor", 0, false, true, "hổn"},
+            {"vnk:sboff-mama", "mama", 0, false, true, "mâm"},
+            {"vnk:sboff-sense", "sense", 0, false, true, "sến"},
+            {"vnk:sboff-dad", "dad", 0, false, true, "đa"},
+            {"vnk:sboff-daid", "daid", 0, false, true, "đai"},
+            {"vnk:sboff-diemde", "diemde", 0, false, true, "điêm"},
+            {"vnk:sboff-deude", "deude", 0, false, true, "đêu"},
+            {"vnk:sboff-duenhdef", "duenhdef", 0, false, true, "đuềnh"},
+            {"vnk:acfs", "acfs", 0, false, true, "ác"},
+            {"vnk:awcfs", "awcfs", 0, false, true, "ắc"},
+            {"vnk:ac21", "ac21", 1, false, true, "ác"},
+            {"vnk:a8c21", "a8c21", 1, false, true, "ắc"},
+            {"vnk:sbon-queeus", "queeus", 0, true, true, "quếu"},
+            {"vnk:sbon-queeuf", "queeuf", 0, true, true, "quều"},
+            {"vnk:sbon-quyus", "quyus", 0, true, true, "quýu"},
+            {"vnk:d9iec61", "d9iec61", 1, true, true, "điếc"},
+        };
+        for (const auto &c : cases) {
+            std::string got = runVk(c.seq, c.method, c.sb, c.modern);
+            checkP06(c.id, got == c.exp, std::string("got=") + got + " exp=" + c.exp);
+        }
+        std::vector<std::string> d9Trace;
+        std::string d9Got = runVk("d9ie6c1", 1, true, true, &d9Trace);
+        bool noRawFlicker = (d9Got == "điếc");
+        for (const auto &st : d9Trace) {
+            if (st == "d9ie") noRawFlicker = false;
+        }
+        checkP06("vnk:d9ie6c1-no-flicker", noRawFlicker, std::string("got=") + d9Got);
+        std::vector<std::string> uwTrace;
+        std::string uwGot = runVk("uwfoi", 0, true, true, &uwTrace);
+        checkP06("vnk:uwfoi-explicit-horn", uwGot == "ười" && uwTrace.size() >= 4 && uwTrace[3] == "ườ",
+                 std::string("got=") + uwGot);
+        vielotus_destroy_session(vk);
+    }
+
+    // Shared Pure Vietnamese Core JSON Spec Vectors (Tests/Fixtures/pure_vietnamese_core_vectors.json)
+    int specPass = 0;
+    int specTotal = 0;
+    {
+        struct SpecVector {
+            std::string id;
+            std::string mode;
+            std::string seq;
+            std::string prefix;
+            std::string expected;
+            std::string expectedCpp;
+            bool modern{true};
+            bool sb{false};
+            std::vector<std::string> forbidSteps;
+        };
+        auto parseJsonString = [](const std::string &src, size_t &pos, std::string &out) -> bool {
+            if (pos >= src.size() || src[pos] != '"') return false;
+            ++pos;
+            out.clear();
+            while (pos < src.size()) {
+                char c = src[pos++];
+                if (c == '"') return true;
+                if (c == '\\' && pos < src.size()) {
+                    char esc = src[pos++];
+                    switch (esc) {
+                    case '"': out.push_back('"'); break;
+                    case '\\': out.push_back('\\'); break;
+                    case '/': out.push_back('/'); break;
+                    case 'n': out.push_back('\n'); break;
+                    case 'r': out.push_back('\r'); break;
+                    case 't': out.push_back('\t'); break;
+                    default: out.push_back(esc); break;
+                    }
+                } else {
+                    out.push_back(c);
+                }
+            }
+            return false;
+        };
+        auto skipWs = [](const std::string &src, size_t &pos) {
+            while (pos < src.size() && (src[pos] == ' ' || src[pos] == '\n' || src[pos] == '\r' || src[pos] == '\t')) {
+                ++pos;
+            }
+        };
+        auto utf16UnitsOf = [](const std::string &utf8) -> int {
+            int units = 0;
+            size_t i = 0;
+            while (i < utf8.size()) {
+                unsigned char c = static_cast<unsigned char>(utf8[i]);
+                if (c < 0x80) { i += 1; units += 1; }
+                else if ((c & 0xE0) == 0xC0 && i + 1 < utf8.size()) { i += 2; units += 1; }
+                else if ((c & 0xF0) == 0xE0 && i + 2 < utf8.size()) { i += 3; units += 1; }
+                else if ((c & 0xF8) == 0xF0 && i + 3 < utf8.size()) { i += 4; units += 2; }
+                else { i += 1; units += 1; }
+            }
+            return units;
+        };
+        auto popUtf16Checked = [&](std::string &utf8, int unitsToRemove) -> bool {
+            if (unitsToRemove < 0 || unitsToRemove > utf16UnitsOf(utf8)) return false;
+            if (unitsToRemove == 0) return true;
+            std::string before = utf8;
+            removeLastUtf16Units(utf8, unitsToRemove);
+            return utf16UnitsOf(before) - utf16UnitsOf(utf8) == unitsToRemove;
+        };
+
+        std::filesystem::path fixturePath =
+            std::filesystem::path(__FILE__).parent_path().parent_path() / "Fixtures" / "pure_vietnamese_core_vectors.json";
+        std::ifstream ifs(fixturePath, std::ios::binary);
+        std::string rawJson;
+        if (ifs.good()) {
+            std::ostringstream oss;
+            oss << ifs.rdbuf();
+            rawJson = oss.str();
+        }
+        std::vector<SpecVector> vectors;
+        size_t vecKeyPos = rawJson.find("\"vectors\"");
+        if (vecKeyPos != std::string::npos) {
+            size_t pos = rawJson.find('[', vecKeyPos);
+            if (pos != std::string::npos) {
+                ++pos;
+                while (pos < rawJson.size()) {
+                    skipWs(rawJson, pos);
+                    if (pos >= rawJson.size() || rawJson[pos] == ']') break;
+                    if (rawJson[pos] == ',') { ++pos; continue; }
+                    if (rawJson[pos] != '{') break;
+                    ++pos;
+                    SpecVector v;
+                    while (pos < rawJson.size()) {
+                        skipWs(rawJson, pos);
+                        if (pos >= rawJson.size() || rawJson[pos] == '}') { ++pos; break; }
+                        if (rawJson[pos] == ',') { ++pos; continue; }
+                        std::string key;
+                        if (!parseJsonString(rawJson, pos, key)) break;
+                        skipWs(rawJson, pos);
+                        if (pos < rawJson.size() && rawJson[pos] == ':') ++pos;
+                        skipWs(rawJson, pos);
+                        if (pos < rawJson.size() && rawJson[pos] == '"') {
+                            std::string val;
+                            parseJsonString(rawJson, pos, val);
+                            if (key == "id") v.id = val;
+                            else if (key == "mode") v.mode = val;
+                            else if (key == "seq") v.seq = val;
+                            else if (key == "prefix") v.prefix = val;
+                            else if (key == "expected") v.expected = val;
+                            else if (key == "expectedCpp") v.expectedCpp = val;
+                        } else if (pos < rawJson.size() && rawJson[pos] == '[') {
+                            ++pos;
+                            while (pos < rawJson.size()) {
+                                skipWs(rawJson, pos);
+                                if (pos < rawJson.size() && rawJson[pos] == ']') { ++pos; break; }
+                                if (rawJson[pos] == ',') { ++pos; continue; }
+                                std::string elem;
+                                if (!parseJsonString(rawJson, pos, elem)) break;
+                                if (key == "forbidSteps") v.forbidSteps.push_back(elem);
+                            }
+                        } else if (rawJson.compare(pos, 4, "true") == 0) {
+                            if (key == "modern") v.modern = true;
+                            else if (key == "sb") v.sb = true;
+                            pos += 4;
+                        } else if (rawJson.compare(pos, 5, "false") == 0) {
+                            if (key == "modern") v.modern = false;
+                            else if (key == "sb") v.sb = false;
+                            pos += 5;
+                        } else {
+                            while (pos < rawJson.size() && rawJson[pos] != ',' && rawJson[pos] != '}') ++pos;
+                        }
+                    }
+                    if (!v.id.empty()) vectors.push_back(std::move(v));
+                }
+            }
+        }
+
+        checkP06("spec:fixture-loaded", vectors.size() >= 80, fixturePath.string());
+        void *svk = vielotus_create_session();
+        for (const auto &v : vectors) {
+            ++specTotal;
+            vielotus_reset_session(svk);
+            vielotus_clear_context(svk);
+            vielotus_set_input_method(svk, static_cast<vielotus_input_method_t>(v.mode == "vni" ? 1 : 0));
+            vielotus_set_grammar_profile(svk, 1);
+            vielotus_set_smart_bilingual(svk, v.sb);
+            vielotus_set_modern_orthography(svk, v.modern);
+
+            std::string buf = v.prefix;
+            std::vector<std::string> segSteps;
+            bool badBs = false;
+            for (unsigned char ch : v.seq) {
+                if (ch == '|') {
+                    vielotus_reset_session(svk);
+                    vielotus_clear_context(svk);
+                    buf = v.prefix;
+                    segSteps.clear();
+                    continue;
+                }
+                if (ch == '<') {
+                    int32_t act = vielotus_feed_backspace(svk);
+                    int32_t bs = vielotus_get_last_backspaces(svk);
+                    const char *txt = vielotus_get_last_text(svk);
+                    if (act == 1 || act == 2) {
+                        if (!popUtf16Checked(buf, bs)) badBs = true;
+                        if (txt) buf += txt;
+                    } else if (act == 0 || act == 4) {
+                        if (!buf.empty()) buf.pop_back();
+                    }
+                } else {
+                    int32_t act = vielotus_feed_char(svk, static_cast<uint32_t>(ch));
+                    int32_t bs = vielotus_get_last_backspaces(svk);
+                    const char *txt = vielotus_get_last_text(svk);
+                    if (act == 1 || act == 2) {
+                        if (!popUtf16Checked(buf, bs)) badBs = true;
+                        if (txt) buf += txt;
+                    } else if (act == 3) {
+                        if (!popUtf16Checked(buf, bs)) badBs = true;
+                        if (txt) buf += txt;
+                        buf.push_back(static_cast<char>(ch));
+                    } else if (act == 0) {
+                        buf.push_back(static_cast<char>(ch));
+                    }
+                }
+                segSteps.push_back(buf);
+            }
+            {
+                int32_t act = vielotus_commit_word(svk);
+                int32_t bs = vielotus_get_last_backspaces(svk);
+                const char *txt = vielotus_get_last_text(svk);
+                if (act == 1 || act == 2) {
+                    if (!popUtf16Checked(buf, bs)) badBs = true;
+                    if (txt) buf += txt;
+                }
+                segSteps.push_back(buf);
+            }
+
+            bool hitForbidden = false;
+            std::string hitWord;
+            for (const auto &forb : v.forbidSteps) {
+                for (const auto &st : segSteps) {
+                    if (st == forb) {
+                        hitForbidden = true;
+                        hitWord = forb;
+                        break;
+                    }
+                }
+                if (hitForbidden) break;
+            }
+            const std::string &exp = v.expectedCpp.empty() ? v.expected : v.expectedCpp;
+            bool ok = !badBs && !hitForbidden && (buf == exp);
+            if (ok) ++specPass;
+            checkP06((std::string("spec:") + v.id).c_str(), ok,
+                     std::string("got=") + buf + " exp=" + exp +
+                     (badBs ? " [badBs]" : "") + (hitForbidden ? (" [forbid=" + hitWord + "]") : ""));
+        }
+        vielotus_destroy_session(svk);
+    }
+
+    std::printf("  %-24s : %4d / %4d (%6.2f%%)\n", "SHARED JSON SPEC VECTORS", specPass, specTotal,
+                specTotal ? (100.0 * specPass / specTotal) : 0.0);
 
     std::printf("  %-24s : %4d / %4d (%6.2f%%)\n", "C-ABI LINUX PREEDIT 9091", capiPass, totalCases,
                 totalCases ? (100.0 * capiPass / totalCases) : 100.0);

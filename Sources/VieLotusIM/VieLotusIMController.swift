@@ -544,7 +544,11 @@ final class VieLotusIMController: IMKInputController {
             appCategory == .chromium &&
             presentationMode == .directReplacement &&
             !Self.isBrowserOmniboxSession
-        if useVerifiedExplicitRange && lastBackspaceDidNotMoveSelection {
+        if !explicitRangeDisabledForCurrentFocus &&
+            appCategory == .chromium &&
+            presentationMode == .directReplacement &&
+            !Self.isBrowserOmniboxSession &&
+            lastBackspaceDidNotMoveSelection {
             // Trigger A: Native Backspace did not move reported `selectedRange().location`
             // (hidden-textarea editors such as CodeMirror 5 on w3schools Tryit reset or decouple
             // their hidden `<textarea>` while Chromium's cached `_textSelectionRange` stays frozen).
@@ -1988,6 +1992,10 @@ final class VieLotusIMController: IMKInputController {
                         traceLab("hostComposingMismatch", bundleID: bundleID, key: String(firstChar),
                                  detail: "expected=\(composingWord) actual=\(hostSub)",
                                  selection: selection)
+                        if appCategory == .chromium && !Self.isBrowserOmniboxSession {
+                            explicitRangeDisabledForCurrentFocus = true
+                            resetSelectionDrift()
+                        }
                         engine.reset()
                         composingWord = ""
                         rawWord = ""
@@ -2134,8 +2142,11 @@ final class VieLotusIMController: IMKInputController {
                         traceLab("hostComposingMismatch", bundleID: bundleID, key: String(firstChar),
                                  detail: "expected=\(composingWord) actual=\(hostSubstringForCheck ?? "")",
                                  selection: selection)
-                        if useVerifiedExplicitRange {
+                        if appCategory == .chromium && !Self.isBrowserOmniboxSession {
                             explicitRangeDisabledForCurrentFocus = true
+                            resetSelectionDrift()
+                        }
+                        if useVerifiedExplicitRange {
                             resetExplicitRangeProbe()
                             resetExplicitRangeBurst()
                         }

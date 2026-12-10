@@ -60,7 +60,11 @@ public class InputSessionManager {
         }
     }
     public var editCaretBack: Int = -1
-    public var smartBilingualEnabled: Bool = true
+    public var smartBilingualEnabled: Bool = true {
+        didSet {
+            engine.setSmartBilingualEnabled(smartBilingualEnabled)
+        }
+    }
     public var inlineBilingualEnabled: Bool = false
     public var bilingualNoContextPolicy: BilingualNoContextPolicy = .probabilisticBilingual
     public var genZMode: Bool = false
@@ -327,7 +331,9 @@ public class InputSessionManager {
         return engine.isComposing
     }
 
-    public init() {}
+    public init() {
+        engine.setSmartBilingualEnabled(smartBilingualEnabled)
+    }
 
     public func isCurrentGeneration(_ generation: UInt64) -> Bool {
         sessionLock.lock()
@@ -347,6 +353,7 @@ public class InputSessionManager {
         sessionLock.lock()
         defer { sessionLock.unlock() }
         engine.reset()
+        engine.clearHistory()
         composingWord = ""
         rawWord = ""
         hasExplicitAccentSelection = false
@@ -361,6 +368,13 @@ public class InputSessionManager {
         precededByLeadingSlash = false
         editCaretBack = -1
         sessionGeneration &+= 1
+    }
+
+    public func clearHistory() {
+        sessionLock.lock()
+        defer { sessionLock.unlock() }
+        engine.clearHistory()
+        editCaretBack = Self.caretDisarmed
     }
 
     public func stepCaretBack() {
@@ -553,6 +567,7 @@ public class InputSessionManager {
         sessionLock.lock()
         defer { sessionLock.unlock() }
         self.smartBilingualEnabled = enabled
+        engine.setSmartBilingualEnabled(enabled)
     }
 
     public func setQuickStart(_ enabled: Bool) {
@@ -724,7 +739,7 @@ public class InputSessionManager {
         sessionLock.lock()
         defer { sessionLock.unlock() }
         let isBoundary: Bool
-        if char == " " || char.isNewline || ".,;:!?\"'()[]{}<>-%/".contains(char) {
+        if char == " " || char.isNewline || ".,;:!?\"'()[]{}<>-%/".contains(char) || (!smartBilingualEnabled && char == "_") {
             isBoundary = true
         } else if char.isNumber && (engine.inputMethod != .vni || (!engine.isComposing && (editCaretBack < 0 || engine.lastCommittedWord == nil))) {
             isBoundary = true
@@ -1222,8 +1237,9 @@ public class InputSessionManager {
             lowerPriorRaw != "gree" &&
             (priorProvenance.explicitEscapeState == .literalLockedAfterSelection ||
              lowerPriorRaw.contains(where: { "_/\\.:[]{}<>=+*@#$%^&|".contains($0) }) ||
-             SmartBilingualDetector.isKnownEnglishWord(priorProvenance.rawCandidate) ||
-             BilingualIntentArbiter.englishCollisionLogFrequencies[lowerPriorRaw] != nil)
+             (effectiveBilingual &&
+              (SmartBilingualDetector.isKnownEnglishWord(priorProvenance.rawCandidate) ||
+               BilingualIntentArbiter.englishCollisionLogFrequencies[lowerPriorRaw] != nil)))
         if wasAlreadyLiteralSelected &&
            !priorOnScreenWord.isEmpty &&
            engineOutput.lowercased() == priorOnScreenWord.lowercased() &&
@@ -2577,7 +2593,8 @@ public class InputSessionManager {
         let wasPrecededByTechnicalDelimiter = precededByTechnicalDelimiter || activeDotPrefix != nil
         let wasPrecededByLeadingSlash = precededByLeadingSlash
         let dotPrefixToRestore: (raw: String, rendered: String)? = {
-            guard let dotPrefix = activeDotPrefix,
+            guard smartBilingualEnabled,
+                  let dotPrefix = activeDotPrefix,
                   !rawWord.isEmpty,
                   Self.commitDotSuffixTLDs.contains(rawWord.lowercased()) else {
                 return nil

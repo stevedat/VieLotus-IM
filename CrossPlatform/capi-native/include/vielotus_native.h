@@ -42,6 +42,9 @@ typedef enum {
 /// Enables or disables Extended Telex ('w' -> 'ư' after valid Vietnamese consonant onsets including 'đ'). Default: false.
 void vielotus_set_extended_telex_w(vielotus_session_t session, bool enabled);
 
+/// Clears accumulated cross-word bilingual and collocation context without altering configuration or active word state.
+void vielotus_clear_context(vielotus_session_t session);
+
 // ============================================================================
 // Multi-Language Latin Support & Clipboard Conversion (Desktop C++20 C-ABI)
 // ============================================================================

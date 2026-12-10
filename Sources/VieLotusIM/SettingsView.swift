@@ -168,10 +168,17 @@ struct SettingsView: View {
                     Circle()
                         .fill(tisStatusColor)
                         .frame(width: 6.5, height: 6.5)
-                    Text(prefs.tr(
-                        "Song ngữ Anh–Việt • Chính tả chuẩn mới tự động",
-                        "Smart Bilingual EN–VI • Modern Orthography"
-                    ))
+                    Text(
+                        prefs.smartBilingual
+                            ? prefs.tr(
+                                "Song ngữ Anh–Việt • Chính tả chuẩn mới tự động",
+                                "Smart Bilingual EN–VI • Modern Orthography"
+                            )
+                            : prefs.tr(
+                                "Thuần Việt Telex/VNI • Chính tả chuẩn mới tự động",
+                                "Pure Vietnamese Telex/VNI • Modern Orthography"
+                            )
+                    )
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.secondary)
                         .lineLimit(1)
@@ -240,7 +247,7 @@ struct SettingsView: View {
             .background(barSurfaceColor)
         }
         .background(windowCanvasColor)
-        .frame(width: 640, height: 468)
+        .frame(width: 640, height: 524)
         .sheet(isPresented: $showingMacroEditor) {
             MacroEditorView(prefs: prefs)
         }
@@ -256,7 +263,6 @@ struct SettingsView: View {
             showingFeedbackSheet = true
         }
         .onAppear {
-            if !prefs.smartBilingual { prefs.smartBilingual = true }
             if !prefs.modernOrthography { prefs.modernOrthography = true }
             if !prefs.terminalDirectMode { prefs.terminalDirectMode = true }
             if !prefs.passthroughRemoteApps { prefs.passthroughRemoteApps = true }
@@ -324,6 +330,7 @@ struct SettingsView: View {
                     )
                     senFlexCard
                 }
+                smartBilingualRowCard
             }
 
             // Hàng 2: Tiện ích & Tương thích (Bento Grid 2x2 ngang rộng rãi)
@@ -504,6 +511,72 @@ struct SettingsView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(
                     isFlex ? Color.accentColor.opacity(isDark ? 0.65 : 0.45) : cardBorderColor,
+                    lineWidth: 1.0
+                )
+        )
+    }
+
+    private var smartBilingualRowCard: some View {
+        let isOn = prefs.smartBilingual
+        return HStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(isOn ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.12))
+                    .frame(width: 28, height: 28)
+                Image(systemName: "character.book.closed.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(isOn ? .accentColor : .secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(prefs.tr("Song ngữ thông minh", "Smart Bilingual"))
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                    Text(isOn ? prefs.tr("MẶC ĐỊNH", "DEFAULT") : prefs.tr("TRUYỀN THỐNG", "CLASSIC"))
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 1.5)
+                        .background(isOn ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.12))
+                        .foregroundColor(isOn ? .accentColor : .secondary)
+                        .clipShape(Capsule())
+                }
+                Text(
+                    isOn
+                        ? prefs.tr(
+                            "Đang bật • Tự giữ nguyên từ tiếng Anh & code khi gõ Telex/VNI",
+                            "On • Auto-keep English words & code while typing Telex/VNI"
+                        )
+                        : prefs.tr(
+                            "Đang tắt • Gõ Telex/VNI thuần truyền thống (không tự hồi từ tiếng Anh)",
+                            "Off • Pure traditional Telex/VNI (no automatic English word restore)"
+                        )
+                )
+                .font(.system(size: 11))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.9)
+            }
+
+            Spacer(minLength: 8)
+
+            Toggle("", isOn: $prefs.smartBilingual)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(isOn ? Color.accentColor.opacity(isDark ? 0.14 : 0.06) : cardSurfaceColor)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(
+                    isOn ? Color.accentColor.opacity(isDark ? 0.65 : 0.45) : cardBorderColor,
                     lineWidth: 1.0
                 )
         )

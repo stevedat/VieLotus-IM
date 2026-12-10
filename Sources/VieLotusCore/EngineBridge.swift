@@ -123,6 +123,15 @@ public final class EngineBridge {
         engine.genZMode = enabled
     }
 
+    public var smartBilingualEnabled: Bool {
+        get { engine.smartBilingualEnabled }
+        set { engine.smartBilingualEnabled = newValue }
+    }
+
+    public func setSmartBilingualEnabled(_ enabled: Bool) {
+        engine.smartBilingualEnabled = enabled
+    }
+
     public func setQuickStart(_ enabled: Bool) {
         engine.quickStart = enabled
     }

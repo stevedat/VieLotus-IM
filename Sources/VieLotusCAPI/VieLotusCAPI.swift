@@ -114,6 +114,7 @@ public func vielotus_reset_session(_ sessionPtr: UnsafeMutableRawPointer?) {
     guard let ptr = sessionPtr else { return }
     let session = Unmanaged<VieLotusSessionWrapper>.fromOpaque(ptr).takeUnretainedValue()
     session.manager.reset()
+    session.manager.clearHistory()
     _ = session.recordAction(.reset)
 }
 

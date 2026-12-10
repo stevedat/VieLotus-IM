@@ -22,7 +22,7 @@ final class SettingsWindowManager: NSObject, NSWindowDelegate {
             NSApp.setActivationPolicy(.regular)
 
             if let existingWindow = self.window {
-                existingWindow.setContentSize(NSSize(width: 640, height: 420))
+                existingWindow.setContentSize(NSSize(width: 640, height: 524))
                 self.bringWindowToFront(existingWindow)
                 return
             }
@@ -31,7 +31,7 @@ final class SettingsWindowManager: NSObject, NSWindowDelegate {
             let hostingController = NSHostingController(rootView: settingsView)
 
             let newWindow = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 640, height: 420),
+                contentRect: NSRect(x: 0, y: 0, width: 640, height: 524),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
@@ -42,8 +42,8 @@ final class SettingsWindowManager: NSObject, NSWindowDelegate {
             newWindow.isMovableByWindowBackground = true
             newWindow.collectionBehavior.insert([.moveToActiveSpace, .fullScreenAuxiliary])
             newWindow.contentViewController = hostingController
-            newWindow.setContentSize(NSSize(width: 640, height: 420))
-            newWindow.contentMinSize = NSSize(width: 640, height: 420)
+            newWindow.setContentSize(NSSize(width: 640, height: 524))
+            newWindow.contentMinSize = NSSize(width: 640, height: 524)
             self.centerWindowOnActiveScreen(newWindow)
             newWindow.isReleasedWhenClosed = false
             newWindow.delegate = self

@@ -59,6 +59,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
     internal var quickStart: Bool = false
     internal var genZMode: Bool = false
     internal var simpleTelex: Bool = true
+    internal var smartBilingualEnabled: Bool = true
     internal var backspaceStyle: BackspaceStyle = .appleSemantic
     
     // MARK: - Internal Syllable State
@@ -726,7 +727,14 @@ internal final class VietnameseEngine: @unchecked Sendable {
             if !ch.isLetter && !ch.isNumber {
                 hasConfirmedSemanticEscapeInComposition = false
             }
-            let isRejectedVNIDigit = (inputMethod == .vni && ch.isNumber)
+            let isRecoverableStopCodaVNITone =
+                inputMethod == .vni &&
+                (ch == "2" || ch == "3" || ch == "4") &&
+                !smartBilingualEnabled &&
+                !previousOutput.isEmpty &&
+                !VietnameseSyllableDictionary.hasToneMark(previousOutput) &&
+                Self.endsWithStopCodaAfterVowel(Array(previousOutput))
+            let isRejectedVNIDigit = (inputMethod == .vni && ch.isNumber) && !isRecoverableStopCodaVNITone
             lastToneSemanticEvent = nil
             compositionHistory.append(
                 CompositionSnapshot(
@@ -747,7 +755,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
            !prevIsASCII &&
            (VietnameseSyllableDictionary.shared.isPlausibleInProgressVietnamese(previousOutput, relaxedCoda: relaxedCoda, genZMode: genZMode) ||
             VietnameseSyllableDictionary.shared.isValidSyllableIgnoringVowelShape(previousOutput)) &&
-           !SmartBilingualDetector.isKnownEnglishWord(String(rawChars).lowercased()) {
+           (!smartBilingualEnabled || !SmartBilingualDetector.isKnownEnglishWord(String(rawChars).lowercased())) {
             setRawChars(Array(rawChars.dropLast()))
             keystrokeBuffer.popLast()
             return feedLiteral(ch)
@@ -869,7 +877,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
                 return false
             }
             let lowerFullRaw = String(rawChars).lowercased()
-            return !SmartBilingualDetector.isKnownEnglishWord(lowerFullRaw)
+            return !smartBilingualEnabled || !SmartBilingualDetector.isKnownEnglishWord(lowerFullRaw)
         }()
 
         let isVNICancellationAndLiteralEmit: Bool = {
@@ -1003,9 +1011,17 @@ internal final class VietnameseEngine: @unchecked Sendable {
               !VietnameseSyllableDictionary.shared.isPhonotacticallyValidSyllable(newOutput) &&
               !VietnameseSyllableDictionary.shared.hasUntonedPrefix(newOutput, preserveVowelShape: true, relaxedCoda: relaxedCoda, genZMode: genZMode)))
         let newIsASCII = newOutput.utf8.allSatisfy({ $0 < 128 })
+        let isRecoverableStopCodaVNIToneAppend =
+            inputMethod == .vni &&
+            (ch == "2" || ch == "3" || ch == "4") &&
+            (!smartBilingualEnabled || !prevIsASCII) &&
+            !previousOutput.isEmpty &&
+            !VietnameseSyllableDictionary.hasToneMark(previousOutput) &&
+            Self.endsWithStopCodaAfterVowel(Array(previousOutput))
         let isRejectedVNIDigitAppend =
             inputMethod == .vni &&
             ch.isNumber &&
+            !isRecoverableStopCodaVNIToneAppend &&
             !previousOutput.isEmpty &&
             newOutput == previousOutput + String(ch)
         let isLiteralOrCancel = (!previousOutput.isEmpty &&
@@ -1446,11 +1462,11 @@ internal final class VietnameseEngine: @unchecked Sendable {
             newWord.lowercased() != (lastWord + String(char)).lowercased()
         let isExplicitVowelEscape = (inputMethod == .telex && ["a", "e", "o", "w"].contains(lowerChar) &&
             (SmartBilingualDetector.isExplicitTelexEscape(raw: String(rawCopy), rendered: newWord) ||
-             SyllableCandidateResolver.isPostCodaModifierUndoOrExtension(lowerRaw: String(rawCopy).lowercased(), rendered: newWord))) ||
+             SyllableCandidateResolver.isPostCodaModifierUndoOrExtension(lowerRaw: String(rawCopy).lowercased(), rendered: newWord, smartBilingualEnabled: smartBilingualEnabled))) ||
             isVNICancellationAndLiteralEmit
         let merelyAppended = newWord.lowercased() == (lastWord + String(char)).lowercased()
         let revertedToUnescapedRaw = newWord.lowercased() == String(rawCopy).lowercased() &&
-            !SyllableCandidateResolver.isEnglishCollision(newWord.lowercased()) &&
+            (!smartBilingualEnabled || !SyllableCandidateResolver.isEnglishCollision(newWord.lowercased())) &&
             !isVNICancellationAndLiteralEmit
         let isPlausibleModifiedContinuation = !merelyAppended &&
             VietnameseSyllableDictionary.shared.isPlausibleInProgressVietnamese(newWord, relaxedCoda: relaxedCoda, genZMode: genZMode)
@@ -1716,8 +1732,9 @@ internal final class VietnameseEngine: @unchecked Sendable {
         
         let lowerRaw = String(chars).lowercased()
         
-        // Non-Vietnamese initials: 'f', 'j', 'z' cannot start a Vietnamese syllable
-        if let first = lowerRaw.first, (first == "f" || first == "j" || first == "z") && !genZMode {
+        // Non-Vietnamese initials: 'f', 'j', 'z' cannot start a Vietnamese syllable unless genZMode.
+        // When Smart Bilingual is OFF (pure traditional Telex), allow 'f'/'j' transforms (e.g. "free" -> "frê", "just" -> "jút") matching C++20.
+        if let first = lowerRaw.first, !genZMode && ((smartBilingualEnabled && (first == "f" || first == "j")) || first == "z") {
             return String(chars)
         }
         
@@ -1735,14 +1752,15 @@ internal final class VietnameseEngine: @unchecked Sendable {
                 profile: grammarProfile,
                 modernOrthography: modernOrthography,
                 relaxedCoda: relaxedCoda,
-                simpleTelex: simpleTelex
+                simpleTelex: simpleTelex,
+                smartBilingualEnabled: smartBilingualEnabled
             ) {
                 return wResolved.rendered
             }
             
             // Phonotactically impossible Vietnamese 'w'-initial words in Telex (e.g. "we", "wi", "wh", "wo", "wy", "wri", "wat", "wan")
             // resolve immediately to raw ASCII on the 2nd/3rd keystroke while preserving "ww" -> "w", "wa" -> "ưa", "wu" -> "ưu", "ws"/"wr" -> "ứ"/"ử".
-            if Self.isEnglishWInitial(chars) || SmartBilingualDetector.isPostCodaCircumflexEnglishWord(lowerRaw) {
+            if smartBilingualEnabled && (Self.isEnglishWInitial(chars) || SmartBilingualDetector.isPostCodaCircumflexEnglishWord(lowerRaw)) {
                 return String(chars)
             }
             
@@ -1753,7 +1771,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
                 // Dual-Path Routing (SEN VIỆT Hybrid):
                 // Fast Path: pure classic patterns run fast incremental FSM
                 // Flex Path: pre-vowel, infix, or English collisions run Modifier Intent Solver
-                if !Self.hasFlexPathTriggers(chars, genZMode: genZMode) {
+                if !Self.hasFlexPathTriggers(chars, genZMode: genZMode, smartBilingualEnabled: smartBilingualEnabled) {
                     rendered = transformTelex(chars)
                 } else {
                     let parsed = InputGrammarParser.shared.parse(
@@ -1762,7 +1780,8 @@ internal final class VietnameseEngine: @unchecked Sendable {
                         modernOrthography: modernOrthography,
                         relaxedCoda: relaxedCoda,
                         genZMode: genZMode,
-                        simpleTelex: simpleTelex
+                        simpleTelex: simpleTelex,
+                        smartBilingualEnabled: smartBilingualEnabled
                     )
                     rendered = parsed.rendered
                 }
@@ -1773,14 +1792,15 @@ internal final class VietnameseEngine: @unchecked Sendable {
                     modernOrthography: modernOrthography,
                     relaxedCoda: relaxedCoda,
                     genZMode: genZMode,
-                    simpleTelex: simpleTelex
+                    simpleTelex: simpleTelex,
+                    smartBilingualEnabled: smartBilingualEnabled
                 )
                 rendered = parsed.rendered
             }
             
             if genZMode, let first = lowerRaw.first, (first == "f" || first == "j" || first == "z"),
                rendered.lowercased() != lowerRaw,
-               !Self.isValidGenZInitialTransformation(rendered: rendered, raw: lowerRaw) {
+               !Self.isValidGenZInitialTransformation(rendered: rendered, raw: lowerRaw, smartBilingualEnabled: smartBilingualEnabled) {
                 return String(chars)
             }
             return rendered
@@ -1838,7 +1858,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
     /// Validates whether a transformed word starting with 'f', 'j', 'z', or 'w' in Gen-Z mode
     /// corresponds to a genuine Vietnamese teen-code syllable (where f -> ph, z -> d/v/gi/tr/r, j -> d/gi/v/tr/r, w -> qu)
     /// rather than an English word like "zebra", "folder", "format", "water", "fee", "fees", "free".
-    internal static func isValidGenZInitialTransformation(rendered: String, raw: String = "") -> Bool {
+    internal static func isValidGenZInitialTransformation(rendered: String, raw: String = "", smartBilingualEnabled: Bool = true) -> Bool {
         let lower = rendered.lowercased()
         guard let first = lower.first else { return false }
         let isDzOnset = lower.hasPrefix("dz")
@@ -1854,17 +1874,17 @@ internal final class VietnameseEngine: @unchecked Sendable {
         // Instead, do NOT expand Gen-Z into known English words (`fee`, `fees`, `feel`, `feed`, `feet`, `zero`, `zoom`) merely because
         // a Vietnamese Gen-Z candidate could be formed.
         let effectiveRaw = raw.isEmpty ? Self.rawKeys(for: lower, inputMethod: .telex) : raw.lowercased()
-        if first == "f" && untonedRemainder == "ê" {
+        if smartBilingualEnabled && first == "f" && untonedRemainder == "ê" {
             let isTonedNonAcute = lower == "fề" || lower == "fể" || lower == "fễ" || lower == "fệ"
             if !isTonedNonAcute && (effectiveRaw == "fee" || effectiveRaw == "fees" || SmartBilingualDetector.isKnownEnglishWord(effectiveRaw)) {
                 return false
             }
         }
-        if (first == "z" || first == "j") && !isDzOnset && effectiveRaw.hasSuffix("st") {
+        if smartBilingualEnabled && (first == "z" || first == "j") && !isDzOnset && effectiveRaw.hasSuffix("st") {
             return false
         }
 
-        if first == "z" && !isDzOnset &&
+        if smartBilingualEnabled && first == "z" && !isDzOnset &&
            (effectiveRaw == "zero" || effectiveRaw == "zeros" ||
             SmartBilingualDetector.isKnownEnglishWord(effectiveRaw)) {
             return false
@@ -1877,7 +1897,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
         // English (parity with Windows kUnconditionalEnglishWords which explicitly lists
         // "just"). Gen-Z Vietnamese j-initial words like "jups"→"júp", "jowf"→"jờ" are
         // not in isKnownEnglishWord, so they are unaffected.
-        if first == "j" && !isDzOnset && SmartBilingualDetector.isKnownEnglishWord(effectiveRaw) {
+        if smartBilingualEnabled && first == "j" && !isDzOnset && SmartBilingualDetector.isKnownEnglishWord(effectiveRaw) {
             return false
         }
 
@@ -1944,7 +1964,8 @@ internal final class VietnameseEngine: @unchecked Sendable {
         profile: GrammarProfile,
         modernOrthography: Bool,
         relaxedCoda: Bool,
-        simpleTelex: Bool
+        simpleTelex: Bool,
+        smartBilingualEnabled: Bool = true
     ) -> (intent: SyllableIntent, rendered: String)? {
         guard chars.count >= 3 else { return nil }
         guard Character(chars[0].lowercased()) == "w" else { return nil }
@@ -1988,6 +2009,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
             Self.genZProbeEngine.relaxedCoda = relaxedCoda
             Self.genZProbeEngine.genZMode = true
             Self.genZProbeEngine.simpleTelex = simpleTelex
+            Self.genZProbeEngine.smartBilingualEnabled = smartBilingualEnabled
             zRendered = Self.genZProbeEngine.transformTelex(zChars)
             Self.genZProbeLock.unlock()
         } else {
@@ -1997,7 +2019,8 @@ internal final class VietnameseEngine: @unchecked Sendable {
                 modernOrthography: modernOrthography,
                 relaxedCoda: relaxedCoda,
                 genZMode: true,
-                simpleTelex: simpleTelex
+                simpleTelex: simpleTelex,
+                smartBilingualEnabled: smartBilingualEnabled
             )
             zRendered = parsed.rendered
             intent = parsed.intent
@@ -2010,7 +2033,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
 
         guard candidateRendered.lowercased() != lowerEffective,
               !candidateRendered.unicodeScalars.allSatisfy({ $0.isASCII }),
-              Self.isValidGenZInitialTransformation(rendered: candidateRendered) else {
+              Self.isValidGenZInitialTransformation(rendered: candidateRendered, smartBilingualEnabled: smartBilingualEnabled) else {
             return nil
         }
 
@@ -2022,13 +2045,13 @@ internal final class VietnameseEngine: @unchecked Sendable {
     
     /// Determines whether the keystroke stream contains pre-vowel, infix, or flexible modifier patterns
     /// requiring the FlexPath Intent Solver.
-    internal static func hasFlexPathTriggers(_ chars: [Character], genZMode: Bool = false) -> Bool {
+    internal static func hasFlexPathTriggers(_ chars: [Character], genZMode: Bool = false, smartBilingualEnabled: Bool = true) -> Bool {
         guard chars.count >= 2 else { return false }
         let lower = String(chars).lowercased()
         
         // 0. English collisions in SenFlex: must run through Arbiter
         // Note: "pass" and "boss" use Fast Path so double-s Telex cancellation ("pas", "bos") works identically to Classic.
-        if lower != "pass" && lower != "boss" && SyllableCandidateResolver.isEnglishCollision(lower) {
+        if smartBilingualEnabled && lower != "pass" && lower != "boss" && SyllableCandidateResolver.isEnglishCollision(lower) {
             return true
         }
         if genZMode && lower.hasPrefix("dz") {
@@ -2231,22 +2254,25 @@ internal final class VietnameseEngine: @unchecked Sendable {
     // MARK: - Telex Transformation
     
     private func transformTelex(_ chars: [Character]) -> String {
-        if Self.isPostCodaEnglishDoubleVowelEscape(chars) {
+        if smartBilingualEnabled && Self.isPostCodaEnglishDoubleVowelEscape(chars) {
             return String(chars.dropLast())
         }
-        if SmartBilingualDetector.isPostCodaCircumflexEnglishWord(String(chars).lowercased()) {
+        if smartBilingualEnabled && SmartBilingualDetector.isPostCodaCircumflexEnglishWord(String(chars).lowercased()) {
             return String(chars)
         }
 
         // Support transposed initial d-V-d / d-V-V-d (e.g. dodongf -> đồng, dadauf -> đầu, dedens -> đến, dudowcj / duodcwj -> được)
-        if chars.count >= 4,
+        // In pure Vietnamese mode (smartBilingualEnabled == false), also accept terminal deferred 'd' on open syllables (dad -> đa, daid -> đai, daod -> đao, daud -> đau).
+        let minDeferredDLen = smartBilingualEnabled ? 4 : 3
+        if chars.count >= minDeferredDLen,
            Character(chars[0].lowercased()) == "d",
            Self.isVietnameseVowel(Character(chars[1].lowercased())) {
+            let maxSearchEnd = smartBilingualEnabled ? min(5, chars.count - 1) : min(5, chars.count)
             var foundInfixDIdx: Int? = nil
-            for k in 2..<min(5, chars.count - 1) {
+            for k in 2..<maxSearchEnd {
                 let cLower = Character(chars[k].lowercased())
                 if cLower == "d" {
-                    if Character(chars[k + 1].lowercased()) != "d" {
+                    if k + 1 >= chars.count || Character(chars[k + 1].lowercased()) != "d" {
                         foundInfixDIdx = k
                     }
                     break
@@ -2255,14 +2281,14 @@ internal final class VietnameseEngine: @unchecked Sendable {
                 }
             }
             if let dIdx = foundInfixDIdx,
-               !SmartBilingualDetector.isKnownEnglishWord(String(chars).lowercased()) {
+               (!smartBilingualEnabled || !SmartBilingualDetector.isKnownEnglishWord(String(chars).lowercased())) {
                 var reordered = chars
                 let secondD = reordered.remove(at: dIdx)
                 reordered.insert(secondD, at: 1)
                 let candidate = transformTelex(reordered)
                 if VietnameseSyllableDictionary.shared.isValidSyllable(candidate) ||
                    VietnameseSyllableDictionary.shared.isPlausibleInProgressVietnamese(candidate) ||
-                   SyllableCandidateResolver.isPostCodaModifierUndoOrExtension(lowerRaw: String(reordered).lowercased(), rendered: candidate) {
+                   SyllableCandidateResolver.isPostCodaModifierUndoOrExtension(lowerRaw: String(reordered).lowercased(), rendered: candidate, smartBilingualEnabled: smartBilingualEnabled) {
                     return candidate
                 }
             }
@@ -2278,10 +2304,13 @@ internal final class VietnameseEngine: @unchecked Sendable {
         var circumflexCancelled = false
         var circumflexCancelledKey: Character? = nil
         var strokeDCancelled = false
+        var hasPendingRejectedStopCodaTone = false
         var postStrokeTail: [Character] = []
         
         var i = 0
         while i < chars.count {
+            let hadPendingRejectedStopCodaTone = hasPendingRejectedStopCodaTone
+            hasPendingRejectedStopCodaTone = false
             let ch = chars[i]
             let lower = Character(ch.lowercased())
             let isAdjacentDoubleVowelAfterToneEscape = toneEscapeActive &&
@@ -2361,7 +2390,8 @@ internal final class VietnameseEngine: @unchecked Sendable {
                         nextChar: ch,
                         remainingChars: chars[i...],
                         fullRawChars: chars,
-                        modernOrthography: modernOrthography
+                        modernOrthography: modernOrthography,
+                        smartBilingualEnabled: smartBilingualEnabled
                     ) {
                         result = lockedStem
                         result.append(contentsOf: chars[i...])
@@ -2405,7 +2435,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
                             if let cached = cachedOverflowAllow {
                                 allow = cached
                             } else {
-                                let computed = !SmartBilingualDetector.isKnownEnglishWord(String(chars).lowercased())
+                                let computed = !smartBilingualEnabled || !SmartBilingualDetector.isKnownEnglishWord(String(chars).lowercased())
                                 cachedOverflowAllow = computed
                                 allow = computed
                             }
@@ -2478,8 +2508,9 @@ internal final class VietnameseEngine: @unchecked Sendable {
                             if (VietnameseSyllableDictionary.shared.isValidUntonedSyllable(candidateStr, genZMode: genZMode) ||
                                 VietnameseSyllableDictionary.shared.isValidRelaxedCodaVietnamese(candidateStr, raw: lowerFullRaw, genZMode: genZMode) ||
                                 (!lowerFullRaw.hasPrefix("w") && VietnameseSyllableDictionary.shared.isValidUntonedRhyme(candidateStr))) {
-                                let allowPostCodaEnglish = !SmartBilingualDetector.isPostCodaCircumflexEnglishWord(lowerFullRaw) &&
-                                    (lowerFullRaw == "cana" || !SmartBilingualDetector.isKnownEnglishWord(lowerFullRaw))
+                                let allowPostCodaEnglish = !smartBilingualEnabled ||
+                                    (!SmartBilingualDetector.isPostCodaCircumflexEnglishWord(lowerFullRaw) &&
+                                     (lowerFullRaw == "cana" || !SmartBilingualDetector.isKnownEnglishWord(lowerFullRaw)))
                                 if allowPostCodaEnglish && getRemainingAllowCancel() {
                                     result[vIdx] = transformed
                                     i += 1
@@ -2532,14 +2563,16 @@ internal final class VietnameseEngine: @unchecked Sendable {
                             (lower == "o" && lastResLower == "i")) {
                             // Policy 3B+: Offglide-closed circumflex syllable (đầu, thấy, nếu, nhiều, tuổi, tối)
                             // is saturated; duplicate modifier falls through as literal.
-                        } else if getRemainingAllowCancel() && midResLower == lower &&
-                                  ((isGenZInitial &&
-                                    ((lower == "a" && (lastResLower == "u" || lastResLower == "y")) ||
-                                     (lower == "e" && lastResLower == "u") ||
-                                     (lower == "o" && lastResLower == "i"))) ||
-                                   (lower == "o" && lastResLower == "i" && midIdx >= 1 &&
-                                    Character(result[midIdx - 1].lowercased()) == "u" &&
-                                    !SmartBilingualDetector.isKnownEnglishWord(String(chars).lowercased()))) {
+                        } else if getRemainingAllowCancel() &&
+                                  VietnameseSyllableKernel.isValidDeferredOffglideCircumflex(
+                                      modifierLower: lower,
+                                      midLower: midResLower,
+                                      lastLower: lastResLower
+                                  ) &&
+                                  (!smartBilingualEnabled ||
+                                   isGenZInitial ||
+                                   (!SmartBilingualDetector.isKnownEnglishWord(String(chars).lowercased()) &&
+                                    !SmartBilingualDetector.isPostCodaCircumflexEnglishWord(String(chars).lowercased()))) {
                             let transformed: Character
                             switch lower {
                             case "a": transformed = isMidUpper ? "Â" : "â"
@@ -2604,12 +2637,13 @@ internal final class VietnameseEngine: @unchecked Sendable {
                         }
                     }
                 }
-                if !postCodaHandled && tone != .none && !toneEscapeActive &&
-                   Character(result.last!.lowercased()) == lower {
+                if !postCodaHandled, tone != .none, !toneEscapeActive,
+                   let lastRes = result.last,
+                   Character(lastRes.lowercased()) == lower {
                     let lowerWord = String(chars).lowercased()
                     let isCasedEnglishECollision = chars.contains(where: { $0.isUppercase }) &&
                         ["here", "there", "these", "refer", "refers", "reset", "mere", "verse"].contains(lowerWord)
-                    if !isCasedEnglishECollision && lowerWord != "there" {
+                    if !smartBilingualEnabled || (!isCasedEnglishECollision && lowerWord != "there") {
                         let remSlice = chars[(i + 1)...].map { $0.lowercased() }
                         let isGenZInitial = genZMode && chars.first.map({ ["f", "j", "z", "w"].contains($0.lowercased()) }) == true
                         let toneKeyStrings: Set<String> = ["s", "f", "r", "x", "j", "z"]
@@ -2627,7 +2661,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
                                 }
                                 if !coda.isEmpty && modifierKeyStrings.contains(tok) {
                                     if let cached = cachedCanOverflow { return cached }
-                                    let computed = !SmartBilingualDetector.isKnownEnglishWord(lowerWord)
+                                    let computed = !smartBilingualEnabled || !SmartBilingualDetector.isKnownEnglishWord(lowerWord)
                                     cachedCanOverflow = computed
                                     return computed
                                 }
@@ -2636,9 +2670,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
                             guard allValid else { return false }
                             return !(afterCodaSlice.first != String(lower) && afterCodaSlice.contains(String(lower)) && afterCodaSlice.contains(where: { toneKeyStrings.contains($0) }))
                         }()
-                        let validLateCodas: Set<String> = (lower == "e")
-                            ? ["", "c", "ch", "m", "n", "nh", "p", "t", "u"]
-                            : ["", "c", "ch", "m", "n", "ng", "nh", "p", "t", "u", "y", "i", "o"]
+                        let validLateCodas = VietnameseSyllableKernel.validLateCircumflexCodas(for: lower)
                         let isStopCoda = ["c", "ch", "p", "t"].contains(coda)
                         let effectiveLastToneKey: String? = afterCodaSlice.last(where: { toneKeyStrings.contains($0) }) ?? {
                             switch tone {
@@ -2669,7 +2701,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
                                 VietnameseSyllableDictionary.shared.isValidUntonedSyllable(checkUntoned, genZMode: genZMode || isGenZInitial) ||
                                 (!lowerWord.hasPrefix("w") &&
                                  VietnameseSyllableDictionary.shared.isValidUntonedRhyme(checkUntoned) &&
-                                 !SmartBilingualDetector.isKnownEnglishWord(lowerWord)) ||
+                                 (!smartBilingualEnabled || !SmartBilingualDetector.isKnownEnglishWord(lowerWord))) ||
                                 (lower == "a" && nonToneTail.isEmpty && VietnameseSyllableDictionary.shared.isValidOpenCircumflexPrefix(checkUntoned, genZMode: genZMode || isGenZInitial))
                             if isValidLateCircumflex {
                                 result[result.count - 1] = candidateResult[candidateResult.count - 1]
@@ -2693,7 +2725,8 @@ internal final class VietnameseEngine: @unchecked Sendable {
                     nextChar: ch,
                     remainingChars: chars[i...],
                     fullRawChars: chars,
-                    modernOrthography: modernOrthography
+                    modernOrthography: modernOrthography,
+                    smartBilingualEnabled: smartBilingualEnabled
                 ) {
                     result = lockedStem
                     result.append(contentsOf: chars[i...])
@@ -2764,7 +2797,8 @@ internal final class VietnameseEngine: @unchecked Sendable {
                         nextChar: ch,
                         remainingChars: chars[i...],
                         fullRawChars: chars,
-                        modernOrthography: modernOrthography
+                        modernOrthography: modernOrthography,
+                        smartBilingualEnabled: smartBilingualEnabled
                     ) {
                         result = lockedStem
                         result.append(contentsOf: chars[i...])
@@ -2831,7 +2865,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
                         let candidateStr = String(candidate)
                         return VietnameseSyllableDictionary.shared.isValidUntonedSyllable(candidateStr, genZMode: self.genZMode) ||
                             VietnameseSyllableDictionary.shared.hasUntonedPrefix(candidateStr, preserveVowelShape: true, relaxedCoda: true, genZMode: self.genZMode) ||
-                            (!SmartBilingualDetector.isKnownEnglishWord(lowerFullRaw) &&
+                            ((!self.smartBilingualEnabled || !SmartBilingualDetector.isKnownEnglishWord(lowerFullRaw)) &&
                              (VietnameseSyllableDictionary.shared.isValidRelaxedCodaVietnamese(candidateStr, raw: lowerFullRaw, genZMode: self.genZMode) ||
                               (!lowerFullRaw.hasPrefix("w") && VietnameseSyllableDictionary.shared.isValidUntonedRhyme(candidateStr))))
                     }
@@ -2880,7 +2914,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
                                     idx == 1 &&
                                     (hasCodaBeforeW ||
                                      (i + 1 < chars.count && ["c", "m", "n", "p", "t"].contains(Character(chars[i + 1].lowercased())))) &&
-                                    !SmartBilingualDetector.isKnownEnglishWord(lowerFullRaw)
+                                    (!smartBilingualEnabled || !SmartBilingualDetector.isKnownEnglishWord(lowerFullRaw))
                                 if !isAfterQ && !isStandaloneLabializedBreveWithCoda {
                                     // u a + w -> ư a
                                     let isPrevUpper = result[idx - 1].isUppercase
@@ -2909,7 +2943,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
                         if idx >= 1 {
                             let prevLower = Character(result[idx - 1].lowercased())
                             let isPrevUpper = result[idx - 1].isUppercase
-                            if prevLower == "u" {
+                            if prevLower == "u" && !VietnameseSyllableKernel.isAfterQ(result, uIndex: idx - 1) {
                                 var candidateResult = result
                                 candidateResult[idx - 1] = isPrevUpper ? "Ư" : "ư"
                                 candidateResult[idx] = isLastUpper ? "Ơ" : "ơ"
@@ -2986,7 +3020,8 @@ internal final class VietnameseEngine: @unchecked Sendable {
                         nextChar: ch,
                         remainingChars: chars[i...],
                         fullRawChars: chars,
-                        modernOrthography: modernOrthography
+                        modernOrthography: modernOrthography,
+                        smartBilingualEnabled: smartBilingualEnabled
                     ) {
                         result = lockedStem
                         result.append(contentsOf: chars[i...])
@@ -3024,11 +3059,37 @@ internal final class VietnameseEngine: @unchecked Sendable {
                 
                 if let t = toneFound {
                     let hasModifiedChar = result.contains { "ăâđêôơư".contains($0.lowercased()) }
+                    if !toneEscapeActive &&
+                       VietnameseSyllableKernel.canRecoverRejectedStopCodaTone(
+                           hasPendingRejectedTone: hadPendingRejectedStopCodaTone,
+                           existingTone: tone,
+                           incomingTone: t
+                       ) &&
+                       !result.isEmpty {
+                        result.removeLast()
+                        tone = t
+                        i += 1
+                        continue
+                    }
+                    if !toneEscapeActive &&
+                       !VietnameseSyllableKernel.hasValidTrailingCodaForTone(result, relaxedCoda: relaxedCoda) {
+                        result.append(ch)
+                        i += 1
+                        continue
+                    }
+                    let isStopCodaStem = Self.endsWithStopCodaAfterVowel(result)
                     let isIllegalStopCodaTone =
-                        (t == .grave || t == .hook || t == .tilde) &&
+                        !VietnameseSyllableKernel.isLegalTone(t, forStopCoda: isStopCodaStem) &&
                         tone != t &&
-                        (tone != .none || hasModifiedChar) &&
-                        Self.endsWithStopCodaAfterVowel(result)
+                        (tone != .none || hasModifiedChar || !smartBilingualEnabled || VietnameseSyllableDictionary.shared.isValidUntonedSyllable(String(result), genZMode: genZMode)) &&
+                        isStopCodaStem
+                    if isIllegalStopCodaTone && !toneEscapeActive && tone == .none &&
+                       (!smartBilingualEnabled || hasModifiedChar || !SmartBilingualDetector.isKnownEnglishWord(String(chars).lowercased())) {
+                        result.append(ch)
+                        hasPendingRejectedStopCodaTone = true
+                        i += 1
+                        continue
+                    }
                     if !isIllegalStopCodaTone {
                         if toneEscapeActive {
                             let hasVnStem = hasModifiedChar || hornCancelled || circumflexCancelled || circumflexCancelledKey != nil || strokeDCancelled
@@ -3099,7 +3160,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
                                 let stemIsValidUntonedSyllable = lowerStem == "qu" || lowerStem == "gue" ||
                                     (VietnameseSyllableDictionary.shared.isValidUntonedSyllable(lowerStem, genZMode: genZMode) &&
                                      (!Self.endsWithStopCodaAfterVowel(result) || t == .acute || t == .dot))
-                                let shouldCheckPlausibility = tone == .none && !stemHasVnShape && !stemIsValidUntonedSyllable
+                                let shouldCheckPlausibility = smartBilingualEnabled && tone == .none && !stemHasVnShape && !stemIsValidUntonedSyllable
                                 let candidateToned = shouldCheckPlausibility ? Self.applyToneToResult(result, tone: t) : nil
                                 if candidateToned != nil &&
                                    !VietnameseSyllableDictionary.shared.isPlausibleInProgressVietnamese(candidateToned!, relaxedCoda: relaxedCoda, genZMode: genZMode) &&
@@ -3172,8 +3233,9 @@ internal final class VietnameseEngine: @unchecked Sendable {
                !toneEscapeActive && !hornCancelled && !circumflexCancelled && circumflexCancelledKey == nil && postStrokeTail.isEmpty,
                let firstChar = result.first, Character(firstChar.lowercased()) == "d",
                let lastChar = result.last, ["c", "m", "n", "p", "t", "g", "h"].contains(Character(lastChar.lowercased())),
-               !SmartBilingualDetector.isKnownEnglishWord(String(chars).lowercased()),
-               !SmartBilingualDetector.isKnownEnglishWord(String(chars[0...i]).lowercased()) {
+               (!smartBilingualEnabled ||
+                (!SmartBilingualDetector.isKnownEnglishWord(String(chars).lowercased()) &&
+                 !SmartBilingualDetector.isKnownEnglishWord(String(chars[0...i]).lowercased()))) {
                 var candidateResult = result
                 candidateResult[0] = firstChar.isUppercase ? "Đ" : "đ"
                 if candidateResult.count >= 2 {
@@ -3184,14 +3246,15 @@ internal final class VietnameseEngine: @unchecked Sendable {
                     }
                 }
                 let candidateStr = String(candidateResult)
-                let hasShapeModifierAhead = (i + 1 == chars.count) || ((i + 1)..<chars.count).contains {
-                    let c = chars[$0].lowercased()
-                    return c == "w" || c == "o"
-                }
-                if VietnameseSyllableDictionary.shared.isValidUntonedSyllable(candidateStr) ||
-                   (candidateStr.lowercased().hasPrefix("đuo") &&
+                let lowerCandidate = candidateStr.lowercased()
+                let hasShapeModifierAhead = (i + 1 == chars.count) ||
+                    VietnameseSyllableKernel.hasDeferredShapeModifierAhead(chars[(i + 1)...])
+                let allowPendingDeferredShape =
                     hasShapeModifierAhead &&
-                    VietnameseSyllableDictionary.shared.isValidUntonedSyllableIgnoringVowelShape(candidateStr)) {
+                    (!smartBilingualEnabled || lowerCandidate.hasPrefix("đuo") || lowerCandidate.hasPrefix("đie")) &&
+                    VietnameseSyllableDictionary.shared.isValidUntonedSyllableIgnoringVowelShape(candidateStr)
+                if VietnameseSyllableDictionary.shared.isValidUntonedSyllable(candidateStr) ||
+                   allowPendingDeferredShape {
                     result = candidateResult
                     i += 1
                     continue
@@ -3210,7 +3273,8 @@ internal final class VietnameseEngine: @unchecked Sendable {
                 nextChar: ch,
                 remainingChars: chars[i...],
                 fullRawChars: chars,
-                modernOrthography: modernOrthography
+                modernOrthography: modernOrthography,
+                smartBilingualEnabled: smartBilingualEnabled
             ) {
                 result = lockedStem
                 result.append(contentsOf: chars[i...])
@@ -3219,19 +3283,18 @@ internal final class VietnameseEngine: @unchecked Sendable {
                 break
             }
             
+            hasPendingRejectedStopCodaTone = false
             result.append(ch)
             i += 1
         }
         
-        // Harmonize 'ưo' -> 'ươ' when horn was applied to 'u' before 'o' (e.g. truwongr -> trưởng, dduwocj -> được, nguwoif -> người)
-        if !hornCancelled && circumflexCancelledKey != "o" && result.count >= 2 {
-            for idx in 0..<(result.count - 1) {
-                if Character(result[idx].lowercased()) == "ư" && Character(result[idx + 1].lowercased()) == "o" {
-                    let isOUpper = result[idx + 1].isUppercase
-                    result[idx + 1] = isOUpper ? "Ơ" : "ơ"
-                }
-            }
-        }
+        // Canonical horn harmonization ('ưo' -> 'ươ', never 'qươ') and orthographic open 'uơ' normalization
+        // (uở, huơ, khuơ, thuở, quơ).
+        VietnameseSyllableKernel.harmonizeAndNormalizeUO(
+            &result,
+            harmonizeUPlusO: !hornCancelled && circumflexCancelledKey != "o",
+            normalizeOpenUO: !hornCancelled && !VietnameseSyllableKernel.hasExplicitUHornBeforeO(chars, inputMethod: .telex)
+        )
         
         // Apply tone mark to the correct vowel position
         if tone != .none {
@@ -3342,6 +3405,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
         var escapeActive = false
         var hornCancelled = false
         var hasPendingToneReplace = false
+        var hasPendingRejectedStopCodaTone = false
         var preReplaceTone: VietnameseTone = .none
         var pendingToneReplaceDigit: Character = "0"
 
@@ -3360,6 +3424,26 @@ internal final class VietnameseEngine: @unchecked Sendable {
         for ch in chars {
             if escapeActive {
                 result.append(ch)
+                continue
+            }
+            if hasPendingRejectedStopCodaTone {
+                let incomingTone: VietnameseTone? = (ch == "1") ? .acute : ((ch == "5") ? .dot : nil)
+                let stemHasVnShape = result.contains { "ăâđêôơư".contains($0.lowercased()) }
+                if let validTone = incomingTone,
+                   (!smartBilingualEnabled || stemHasVnShape),
+                   VietnameseSyllableKernel.canRecoverRejectedStopCodaTone(
+                       hasPendingRejectedTone: true,
+                       existingTone: tone,
+                       incomingTone: validTone
+                   ),
+                   !result.isEmpty {
+                    result.removeLast()
+                    hasPendingRejectedStopCodaTone = false
+                    tone = validTone
+                    continue
+                }
+                hasPendingRejectedStopCodaTone = false
+                lockDigitLiterally(ch)
                 continue
             }
             if ch.isNumber {
@@ -3397,8 +3481,14 @@ internal final class VietnameseEngine: @unchecked Sendable {
                     case "4": targetTone = .tilde
                     default: targetTone = .dot
                     }
-                    if shape.isStopCoda && targetTone != .acute && targetTone != .dot {
-                        lockDigitLiterally(ch)
+                    if !VietnameseSyllableKernel.isLegalTone(targetTone, forStopCoda: shape.isStopCoda) {
+                        let stemHasVnShape = result.contains { "ăâđêôơư".contains($0.lowercased()) }
+                        if tone == .none && (!smartBilingualEnabled || stemHasVnShape) {
+                            result.append(ch)
+                            hasPendingRejectedStopCodaTone = true
+                        } else {
+                            lockDigitLiterally(ch)
+                        }
                         continue
                     }
                     if tone == targetTone {
@@ -3560,7 +3650,11 @@ internal final class VietnameseEngine: @unchecked Sendable {
                                 }
                                 if idx >= 1 {
                                     let prevLower = Character(result[idx - 1].lowercased())
-                                    let isAfterQ = (idx >= 2 && Character(result[idx - 2].lowercased()) == "q")
+                                    if VietnameseSyllableKernel.isVNITrailingOffglideU(precededByLower: prevLower) {
+                                        // In 'uou'/'ươu'/'uôu', trailing 'u' is a semivowel offglide; continue scanning backward.
+                                        continue
+                                    }
+                                    let isAfterQ = VietnameseSyllableKernel.isAfterQ(result, uIndex: idx - 1)
                                     if !isAfterQ && prevLower == "u" {
                                         let prevUpper = result[idx - 1].isUppercase
                                         result[idx - 1] = prevUpper ? "Ư" : "ư"
@@ -3673,6 +3767,11 @@ internal final class VietnameseEngine: @unchecked Sendable {
         
         if !escapeActive && !hornCancelled {
             Self.harmonizeVNIHornCluster(&result)
+            VietnameseSyllableKernel.harmonizeAndNormalizeUO(
+                &result,
+                harmonizeUPlusO: false,
+                normalizeOpenUO: !VietnameseSyllableKernel.hasExplicitUHornBeforeO(chars, inputMethod: .vni)
+            )
         }
         
         if tone != .none {
@@ -3733,49 +3832,24 @@ internal final class VietnameseEngine: @unchecked Sendable {
         } else if vowelIndices.count == 2 {
             let firstVowel = Character(chars[vowelIndices[0]].lowercased())
             let secondVowel = Character(chars[vowelIndices[1]].lowercased())
-            let isFallingOffglide =
-                secondVowel == "u" || (secondVowel == "o" && firstVowel != "u") ||
-                (secondVowel == "i" && firstVowel != "u") ||
-                (secondVowel == "y" && firstVowel != "u")
             let trailingIsValidCoda = hasValidCoda(after: vowelIndices[1], in: chars, validCodaChars: validCodaChars)
-            let hasCoda = trailingIsValidCoda && !isFallingOffglide
-            
-            // Special initial digraphs: 'qu-' and 'gi-'
-            // In 'qu', 'u' is part of initial consonant cluster (labialized), not nucleus
-            if vowelIndices[0] > 0 && Character(chars[vowelIndices[0] - 1].lowercased()) == "q" && firstVowel == "u" {
-                targetIndex = vowelIndices[1]
-            }
-            // In 'gi', if followed by another vowel (e.g. 'già', 'gió'), 'i' is initial
-            else if vowelIndices[0] > 0 && Character(chars[vowelIndices[0] - 1].lowercased()) == "g" && firstVowel == "i" && vowelIndices.count > 1 {
-                targetIndex = vowelIndices[1]
-            }
-            // Diphthongs with coda: tone goes to second vowel (e.g. "tiến", "hoàn", "hoạch")
-            else if hasCoda {
-                targetIndex = vowelIndices[1]
-            }
-            // Open diphthongs without coda
-            else {
-                let pair = "\(firstVowel)\(secondVowel)"
-                // Modern orthography: oa, oe, uy -> tone on second vowel
-                if pair == "oa" || pair == "oe" || pair == "uy" || pair == "uê" {
-                    targetIndex = modern ? vowelIndices[1] : vowelIndices[0]
-                } else if pair == "iê" || pair == "yê" || pair == "uô" || pair == "ươ" || pair == "ưo" || pair == "uơ" {
-                    targetIndex = vowelIndices[1]
-                } else {
-                    // All other diphthongs without coda (ai, ao, au, ay, ây, eo, êu, ia, oi, ôi, ơi, ua, ui, ưa, ưi, ưu)
-                    // Tone goes to first vowel: mái, báo, cấu, mấy, kéo, nếu, mía, tối, mới, múa, túi, mứa, cứu
-                    targetIndex = vowelIndices[0]
-                }
-            }
+            targetIndex = VietnameseSyllableKernel.resolveDiphthongToneIndex(
+                firstVowel: firstVowel,
+                secondVowel: secondVowel,
+                vowelIndices: vowelIndices,
+                chars: chars,
+                modern: modern,
+                trailingIsValidCoda: trailingIsValidCoda
+            )
         } else {
             // 3 or more vowels (e.g. "người", "khuỷu", "ngoại", "quỳnh")
-            let lastVowelIdx = vowelIndices.last!
+            guard let lastVowelIdx = vowelIndices.last else { return }
             let hasCoda = hasValidCoda(after: lastVowelIdx, in: chars, validCodaChars: validCodaChars)
             
             if hasCoda {
                 // With coda consonant: tone goes to the LAST vowel (nearest to coda = nucleus)
                 // e.g. "nguyễn" = [n,g,u,y,ê,n] → vowels u,y,ê → tone on ê (last vowel)
-                targetIndex = vowelIndices.last!
+                targetIndex = lastVowelIdx
             } else {
                 // Without coda: check if last vowel is a glide (i, u, y after nucleus)
                 let lastVowelLower = chars[lastVowelIdx].lowercased()
@@ -3838,7 +3912,8 @@ internal final class VietnameseEngine: @unchecked Sendable {
         nextChar: Character,
         remainingChars: ArraySlice<Character>? = nil,
         fullRawChars: [Character]? = nil,
-        modernOrthography: Bool
+        modernOrthography: Bool,
+        smartBilingualEnabled: Bool = true
     ) -> [Character]? {
         let hasCancelledVowelShape = (hornCancelled || circumflexCancelled || circumflexCancelledKey != nil) && !stemChars.contains(where: { $0.lowercased() == "w" })
         guard !stemChars.isEmpty,
@@ -3948,8 +4023,18 @@ internal final class VietnameseEngine: @unchecked Sendable {
             (circumflexCancelledKey != nil && Character(nextChar.lowercased()) == circumflexCancelledKey) ||
             (hornCancelled && nextChar.lowercased() == "w")
         if !isRepeatedCancelledModifier {
-            let extended = candidateStem + [nextChar]
+            var extended = candidateStem + [nextChar]
+            if !hornCancelled && circumflexCancelledKey != "o" &&
+               candidateStem.last.map({ Character($0.lowercased()) == "ư" }) == true &&
+               nextChar.lowercased() == "o" {
+                extended[extended.count - 1] = nextChar.isUppercase ? "Ơ" : "ơ"
+            }
             if VietnameseSyllableDictionary.shared.isValidUntonedSyllable(String(extended)) {
+                return nil
+            }
+            if isCodaStem && !hasCancelledVowelShape && !strokeDCancelled &&
+               VietnameseSyllableKernel.isPendingPalatalCodaBeforeCircumflexE(stemChars: candidateStem, nextChar: nextChar) &&
+               VietnameseSyllableDictionary.shared.isValidUntonedSyllableIgnoringVowelShape(String(extended)) {
                 return nil
             }
             if isVowelStem && !hasCancelledVowelShape && !strokeDCancelled {
@@ -3961,6 +4046,18 @@ internal final class VietnameseEngine: @unchecked Sendable {
                     genZMode: true
                 ) {
                     return nil
+                }
+                // Allow mutual-exclusion reshape across offglide when 'ă' + 'u'/'y' is followed by 'a' (`cawya -> cây`, `dawua -> dâu`).
+                if lastChar.lowercased() == "ă",
+                   (nextChar.lowercased() == "u" || nextChar.lowercased() == "y"),
+                   let rem = remainingChars,
+                   rem.dropFirst().contains(where: { $0.lowercased() == "a" }) {
+                    var reshaped = extended
+                    let idxA = reshaped.count - 2
+                    reshaped[idxA] = reshaped[idxA].isUppercase ? "Â" : "â"
+                    if VietnameseSyllableDictionary.shared.isValidUntonedSyllable(String(reshaped)) {
+                        return nil
+                    }
                 }
             }
         }
@@ -3982,7 +4079,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
             return nil
         }
 
-        if !hasFastLockShape && hasPlainTonedCandidate, let raw = fullRawChars {
+        if smartBilingualEnabled, !hasFastLockShape && hasPlainTonedCandidate, let raw = fullRawChars {
             let rawStr = String(raw)
             let lowerRaw = rawStr.lowercased()
             if SmartBilingualDetector.isKnownEnglishWord(rawStr) || SyllableCandidateResolver.isEnglishCollision(lowerRaw) {

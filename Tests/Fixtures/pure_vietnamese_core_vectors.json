@@ -1,0 +1,940 @@
+{
+  "version": 1,
+  "vectors": [
+    {
+      "id": "ortho_modern_hoa",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "hoaf",
+      "expected": "hoà"
+    },
+    {
+      "id": "ortho_modern_khoe",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "khoer",
+      "expected": "khoẻ"
+    },
+    {
+      "id": "ortho_modern_tuy",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "tuys",
+      "expected": "tuý"
+    },
+    {
+      "id": "ortho_classic_hoa",
+      "mode": "telex",
+      "modern": false,
+      "sb": false,
+      "seq": "hoaf",
+      "expected": "hòa"
+    },
+    {
+      "id": "ortho_classic_khoe",
+      "mode": "telex",
+      "modern": false,
+      "sb": false,
+      "seq": "khoer",
+      "expected": "khỏe"
+    },
+    {
+      "id": "ortho_classic_tuy",
+      "mode": "telex",
+      "modern": false,
+      "sb": false,
+      "seq": "tuys",
+      "expected": "túy"
+    },
+    {
+      "id": "ortho_classic_hue_telex",
+      "mode": "telex",
+      "modern": false,
+      "sb": false,
+      "seq": "huees",
+      "expected": "huế"
+    },
+    {
+      "id": "ortho_classic_due_telex",
+      "mode": "telex",
+      "modern": false,
+      "sb": false,
+      "seq": "dueej",
+      "expected": "duệ"
+    },
+    {
+      "id": "ortho_classic_hue_vni",
+      "mode": "vni",
+      "modern": false,
+      "sb": false,
+      "seq": "hue61",
+      "expected": "huế"
+    },
+    {
+      "id": "ortho_classic_hue_vni_late",
+      "mode": "vni",
+      "modern": false,
+      "sb": false,
+      "seq": "hue16",
+      "expected": "huế"
+    },
+    {
+      "id": "vni_boong1",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "boong1",
+      "expected": "boóng"
+    },
+    {
+      "id": "vni_cooc1",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "cooc1",
+      "expected": "coóc"
+    },
+    {
+      "id": "telex_khoao",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "khoao",
+      "expected": "khoao"
+    },
+    {
+      "id": "telex_khoaof",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "khoaof",
+      "expected": "khoào"
+    },
+    {
+      "id": "telex_khoeo",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "khoeo",
+      "expected": "khoeo"
+    },
+    {
+      "id": "telex_khoeof",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "khoeof",
+      "expected": "khoèo"
+    },
+    {
+      "id": "telex_ngoao",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "ngoao",
+      "expected": "ngoao"
+    },
+    {
+      "id": "telex_ngoeoj",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "ngoeoj",
+      "expected": "ngoẹo"
+    },
+    {
+      "id": "telex_quow",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "quow",
+      "expected": "quơ",
+      "forbidSteps": [
+        "qươ"
+      ]
+    },
+    {
+      "id": "telex_quows",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "quows",
+      "expected": "quớ",
+      "forbidSteps": [
+        "qươ",
+        "qướ"
+      ]
+    },
+    {
+      "id": "telex_quswo",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "quswo",
+      "expected": "quớ",
+      "forbidSteps": [
+        "qươ",
+        "qướ"
+      ]
+    },
+    {
+      "id": "telex_quwso",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "quwso",
+      "expected": "quớ",
+      "forbidSteps": [
+        "qươ",
+        "qướ"
+      ]
+    },
+    {
+      "id": "telex_quwos",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "quwos",
+      "expected": "quớ",
+      "forbidSteps": [
+        "qươ",
+        "qướ"
+      ]
+    },
+    {
+      "id": "telex_huow",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "huow",
+      "expected": "huơ"
+    },
+    {
+      "id": "telex_khuow",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "khuow",
+      "expected": "khuơ"
+    },
+    {
+      "id": "telex_thuowr",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "thuowr",
+      "expected": "thuở"
+    },
+    {
+      "id": "telex_uowr",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "uowr",
+      "expected": "uở"
+    },
+    {
+      "id": "telex_uwfoi_explicit",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "uwfoi",
+      "expected": "ười"
+    },
+    {
+      "id": "telex_thuwowngr_explicit",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "thuwowngr",
+      "expected": "thưởng"
+    },
+    {
+      "id": "vni_bu7o7c1",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "bu7o7c1",
+      "expected": "bước"
+    },
+    {
+      "id": "vni_bu7o7i3",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "bu7o7i3",
+      "expected": "bưởi"
+    },
+    {
+      "id": "vni_buu7",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "buu7",
+      "expected": "bưu"
+    },
+    {
+      "id": "vni_cuu71",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "cuu71",
+      "expected": "cứu"
+    },
+    {
+      "id": "vni_buou7",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "buou7",
+      "expected": "bươu"
+    },
+    {
+      "id": "vni_ruou57",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "ruou57",
+      "expected": "rượu"
+    },
+    {
+      "id": "telex_aua",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "aua",
+      "expected": "âu"
+    },
+    {
+      "id": "telex_caya",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "caya",
+      "expected": "cây"
+    },
+    {
+      "id": "telex_toio",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "toio",
+      "expected": "tôi"
+    },
+    {
+      "id": "telex_neues",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "neues",
+      "expected": "nếu"
+    },
+    {
+      "id": "telex_bieues",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "bieues",
+      "expected": "biếu"
+    },
+    {
+      "id": "telex_khuaya",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "khuaya",
+      "expected": "khuây"
+    },
+    {
+      "id": "telex_yeue",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "yeue",
+      "expected": "yêu"
+    },
+    {
+      "id": "telex_vayaj",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "vayaj",
+      "expected": "vậy",
+      "forbidSteps": [
+        "vạya"
+      ]
+    },
+    {
+      "id": "telex_cawya_reshape",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "cawya",
+      "expected": "cây"
+    },
+    {
+      "id": "telex_dawua_reshape",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "dawua",
+      "expected": "dâu"
+    },
+    {
+      "id": "telex_towio_reshape",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "towio",
+      "expected": "tôi"
+    },
+    {
+      "id": "telex_ddowifo_reshape",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "ddowifo",
+      "expected": "đồi"
+    },
+    {
+      "id": "vni_truo7ng26_reshape",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "truo7ng26",
+      "expected": "truồng",
+      "forbidSteps": [
+        "trừông"
+      ]
+    },
+    {
+      "id": "vni_truo7ng266_escape",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "truo7ng266",
+      "expected": "truòng6"
+    },
+    {
+      "id": "telex_biesen",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "biesen",
+      "expected": "biến"
+    },
+    {
+      "id": "telex_bieseng",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "bieseng",
+      "expected": "biếng"
+    },
+    {
+      "id": "telex_buofong",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "buofong",
+      "expected": "buồng"
+    },
+    {
+      "id": "telex_chuyesen",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "chuyesen",
+      "expected": "chuyến"
+    },
+    {
+      "id": "telex_chuaran",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "chuaran",
+      "expected": "chuẩn"
+    },
+    {
+      "id": "telex_huese",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "huese",
+      "expected": "huế"
+    },
+    {
+      "id": "telex_dueje",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "dueje",
+      "expected": "duệ"
+    },
+    {
+      "id": "telex_ddenhe",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "ddenhe",
+      "expected": "đênh"
+    },
+    {
+      "id": "telex_ddeches",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "ddeches",
+      "expected": "đếch"
+    },
+    {
+      "id": "telex_aaa",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "aaa",
+      "expected": "aa"
+    },
+    {
+      "id": "telex_ww",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "ww",
+      "expected": "ww"
+    },
+    {
+      "id": "telex_aww_escape",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "aww",
+      "expected": "aw"
+    },
+    {
+      "id": "telex_ddd",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "ddd",
+      "expected": "dd"
+    },
+    {
+      "id": "telex_thuowngrw_sat",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "thuowngrw",
+      "expected": "thưởngw"
+    },
+    {
+      "id": "telex_dduowcju_sat",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "dduowcju",
+      "expected": "đượcu"
+    },
+    {
+      "id": "telex_khieeme_policy_diff",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "khieeme",
+      "expectedSwift": "khiême",
+      "expectedCpp": "khiem"
+    },
+    {
+      "id": "telex_cuaraaa_elong",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "cuaraaa",
+      "expected": "củaaaa"
+    },
+    {
+      "id": "telex_acfs",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "acfs",
+      "expected": "ác",
+      "forbidSteps": [
+        "àc"
+      ]
+    },
+    {
+      "id": "telex_awcfs",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "awcfs",
+      "expected": "ắc"
+    },
+    {
+      "id": "telex_achfs",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "achfs",
+      "expected": "ách"
+    },
+    {
+      "id": "telex_apfs",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "apfs",
+      "expected": "áp"
+    },
+    {
+      "id": "telex_acfx_reject",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "acfx",
+      "expected": "acfx"
+    },
+    {
+      "id": "telex_acfas_reject",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "acfas",
+      "expected": "acfas"
+    },
+    {
+      "id": "telex_acfxs_reject",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "acfxs",
+      "expected": "acfxs"
+    },
+    {
+      "id": "vni_ac21",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "ac21",
+      "expected": "ác",
+      "forbidSteps": [
+        "àc"
+      ]
+    },
+    {
+      "id": "vni_a8c21",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "a8c21",
+      "expected": "ắc"
+    },
+    {
+      "id": "vni_ap21",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "ap21",
+      "expected": "áp"
+    },
+    {
+      "id": "telex_toansz",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "toansz",
+      "expected": "toan"
+    },
+    {
+      "id": "vni_vie6t50",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "vie6t50",
+      "expected": "viêt"
+    },
+    {
+      "id": "vni_d9a5t123",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "d9a5t123",
+      "expected": "đạt123"
+    },
+    {
+      "id": "sboff_honor",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "honor",
+      "expected": "hổn"
+    },
+    {
+      "id": "sboff_mama",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "mama",
+      "expected": "mâm"
+    },
+    {
+      "id": "sboff_sense",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "sense",
+      "expected": "sến"
+    },
+    {
+      "id": "sboff_there",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "there",
+      "expected": "thể"
+    },
+    {
+      "id": "sboff_dad",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "dad",
+      "expected": "đa"
+    },
+    {
+      "id": "sboff_diemde",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "diemde",
+      "expected": "điêm"
+    },
+    {
+      "id": "mixed_tRuOwNgF",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "tRuOwNgF",
+      "expected": "tRưỜNg"
+    },
+    {
+      "id": "mixed_dDuOwCj",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "dDuOwCj",
+      "expected": "đưỢC"
+    },
+    {
+      "id": "mixed_BOONG1",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "BOONG1",
+      "expected": "BOÓNG"
+    },
+    {
+      "id": "sbon_nhoas",
+      "mode": "telex",
+      "modern": true,
+      "sb": true,
+      "seq": "nhoas",
+      "expected": "nhoá"
+    },
+    {
+      "id": "sbon_nhoes",
+      "mode": "telex",
+      "modern": true,
+      "sb": true,
+      "seq": "nhoes",
+      "expected": "nhoé"
+    },
+    {
+      "id": "sbon_xoej",
+      "mode": "telex",
+      "modern": true,
+      "sb": true,
+      "seq": "xoej",
+      "expected": "xoẹ"
+    },
+    {
+      "id": "sbon_Soaf",
+      "mode": "telex",
+      "modern": true,
+      "sb": true,
+      "seq": "Soaf",
+      "expected": "Soà"
+    },
+    {
+      "id": "sbon_queeus",
+      "mode": "telex",
+      "modern": true,
+      "sb": true,
+      "seq": "queeus",
+      "expected": "quếu"
+    },
+    {
+      "id": "sbon_quyus",
+      "mode": "telex",
+      "modern": true,
+      "sb": true,
+      "seq": "quyus",
+      "expected": "quýu"
+    },
+    {
+      "id": "sbon_vni_d9ie6c1",
+      "mode": "vni",
+      "modern": true,
+      "sb": true,
+      "seq": "d9ie6c1",
+      "expected": "điếc",
+      "forbidSteps": [
+        "d9ie"
+      ]
+    },
+    {
+      "id": "boundary_file_underscore_sboff",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "file_tieengs_vieetj",
+      "expected": "file_tiếng_việt"
+    },
+    {
+      "id": "boundary_parens",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "(tieengs)",
+      "expected": "(tiếng)"
+    },
+    {
+      "id": "boundary_slash_ddc",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "dd/c",
+      "expected": "đ/c"
+    },
+    {
+      "id": "boundary_digits_100dd",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "100dd",
+      "expected": "100đ"
+    },
+    {
+      "id": "emoji_flag_prefix",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "prefix": "🇻🇳 ",
+      "seq": "dduowcj<s",
+      "expectedSwift": "🇻🇳 đước",
+      "expectedCpp": "🇻🇳 đướ"
+    },
+    {
+      "id": "reset_vni_isolation",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "roi5 |t<2<5ria",
+      "expected": "5ria",
+      "forbidSteps": [
+        "roi5",
+        "rọi"
+      ]
+    },
+    {
+      "id": "reset_telex_isolation",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "vieetj |<a",
+      "expected": "a",
+      "forbidSteps": [
+        "việt",
+        "viêt"
+      ]
+    },
+    {
+      "id": "backspace_mode_vieetj",
+      "mode": "telex",
+      "modern": true,
+      "sb": false,
+      "seq": "vieetj<",
+      "expectedSwift": "viêt",
+      "expectedCpp": "việ"
+    },
+    {
+      "id": "backspace_mode_vie6t5",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "vie6t5<",
+      "expectedSwift": "viêt",
+      "expectedCpp": "việ"
+    },
+    {
+      "id": "vni_abbr_sd9t",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "sd9t",
+      "expected": "sđt"
+    },
+    {
+      "id": "vni_abbr_SD9T",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "SD9T",
+      "expected": "SĐT"
+    },
+    {
+      "id": "vni_abbr_sd99_escape",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "sd99",
+      "expected": "sd9"
+    },
+    {
+      "id": "vni_abbr_bd9s",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "bd9s",
+      "expected": "bđs"
+    },
+    {
+      "id": "vni_abbr_ssd9_literal",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "ssd9",
+      "expected": "ssd9"
+    },
+    {
+      "id": "vni_abbr_hdd9_literal",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "hdd9",
+      "expected": "hdd9"
+    },
+    {
+      "id": "vni_abbr_ipad9_literal",
+      "mode": "vni",
+      "modern": true,
+      "sb": false,
+      "seq": "ipad9",
+      "expected": "ipad9"
+    }
+  ]
+}

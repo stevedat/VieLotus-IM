@@ -111,8 +111,20 @@ final class Preferences: ObservableObject {
     
     @Published var smartBilingual: Bool {
         didSet {
+            guard !isReloading else { return }
             defaults.set(smartBilingual, forKey: Key.smartBilingual)
+            CFPreferencesSetAppValue(
+                Key.smartBilingual as CFString,
+                (smartBilingual as CFBoolean),
+                kCFPreferencesCurrentApplication
+            )
             flushDefaults()
+            DistributedNotificationCenter.default().postNotificationName(
+                Self.preferencesChangedNotification,
+                object: nil,
+                userInfo: nil,
+                deliverImmediately: true
+            )
         }
     }
 
@@ -299,7 +311,9 @@ final class Preferences: ObservableObject {
         self.relaxedCoda = defaults.bool(forKey: Key.relaxedCoda)
         self.quickTelex = defaults.bool(forKey: Key.quickTelex)
         self.vietnameseEnabled = defaults.object(forKey: Key.vietnameseEnabled) as? Bool ?? true
-        self.smartBilingual = true
+        self.smartBilingual = (CFPreferencesCopyAppValue(Key.smartBilingual as CFString, kCFPreferencesCurrentApplication) as? Bool)
+            ?? (defaults.object(forKey: Key.smartBilingual) as? Bool)
+            ?? true
         self.terminalDirectMode = defaults.object(forKey: Key.terminalDirectMode) as? Bool ?? true
         self.passthroughRemoteApps = defaults.object(forKey: Key.passthroughRemoteApps) as? Bool ?? true
         self.enforceABCBaseLayout = defaults.object(forKey: Key.enforceABCBaseLayout) as? Bool ?? true
@@ -339,7 +353,6 @@ final class Preferences: ObservableObject {
         let initialProfile: GrammarProfile = (rawGrammarProfile == GrammarProfile.classic.rawValue) ? .classic : .senFlex
         self.grammarProfile = initialProfile
         defaults.set(initialProfile.rawValue, forKey: Key.grammarProfile)
-        defaults.set(true, forKey: Key.smartBilingual)
         defaults.set(true, forKey: Key.modernOrthography)
         // genZMode defaults to false (opt-in via VieLotusIM.genZModeV2).
         
@@ -402,7 +415,12 @@ final class Preferences: ObservableObject {
         self.relaxedCoda = defaults.bool(forKey: Key.relaxedCoda)
         self.quickTelex = defaults.bool(forKey: Key.quickTelex)
         self.vietnameseEnabled = defaults.object(forKey: Key.vietnameseEnabled) as? Bool ?? true
-        self.smartBilingual = true
+        let resolvedSmartBilingual = (CFPreferencesCopyAppValue(Key.smartBilingual as CFString, kCFPreferencesCurrentApplication) as? Bool)
+            ?? (defaults.object(forKey: Key.smartBilingual) as? Bool)
+            ?? true
+        if self.smartBilingual != resolvedSmartBilingual {
+            self.smartBilingual = resolvedSmartBilingual
+        }
         self.terminalDirectMode = defaults.object(forKey: Key.terminalDirectMode) as? Bool ?? true
         self.passthroughRemoteApps = defaults.object(forKey: Key.passthroughRemoteApps) as? Bool ?? true
         self.enforceABCBaseLayout = defaults.object(forKey: Key.enforceABCBaseLayout) as? Bool ?? true
