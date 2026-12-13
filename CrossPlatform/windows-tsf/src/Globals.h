@@ -13,6 +13,7 @@
 #include <windows.h>
 #include <msctf.h>
 #include <ctfutb.h>
+#include <inputscope.h>
 #include <olectl.h>
 #include <atomic>
 #include <new>
@@ -20,6 +21,25 @@
 
 #ifndef TF_CLIENTID_NULL
 #define TF_CLIENTID_NULL ((TfClientId)0)
+#endif
+
+#ifndef TF_INVALID_GUIDATOM
+#define TF_INVALID_GUIDATOM ((TfGuidAtom)0)
+#endif
+
+#ifndef __ITfDisplayAttributeProvider_INTERFACE_DEFINED__
+#define __ITfDisplayAttributeProvider_INTERFACE_DEFINED__
+EXTERN_C const IID IID_ITfDisplayAttributeProvider;
+MIDL_INTERFACE("FEE47777-163C-4769-996A-6E9C50AD8F54")
+ITfDisplayAttributeProvider : public IUnknown {
+public:
+    virtual HRESULT STDMETHODCALLTYPE EnumDisplayAttributeInfo(
+        IEnumTfDisplayAttributeInfo **ppEnum) = 0;
+
+    virtual HRESULT STDMETHODCALLTYPE GetDisplayAttributeInfo(
+        REFGUID guid,
+        ITfDisplayAttributeInfo **ppInfo) = 0;
+};
 #endif
 
 #ifndef __ITfTextInputProcessorEx_INTERFACE_DEFINED__
@@ -120,8 +140,52 @@ public:
 };
 #endif
 
+#ifndef __ITfFunction_INTERFACE_DEFINED__
+#define __ITfFunction_INTERFACE_DEFINED__
+EXTERN_C const IID IID_ITfFunction;
+MIDL_INTERFACE("DB593490-098F-11D3-8DF0-00105A2799B5")
+ITfFunction : public IUnknown {
+public:
+    virtual HRESULT STDMETHODCALLTYPE GetDisplayName(
+        BSTR *pbstrName) = 0;
+};
+#endif
+
+#ifndef __ITfFnConfigure_INTERFACE_DEFINED__
+#define __ITfFnConfigure_INTERFACE_DEFINED__
+EXTERN_C const IID IID_ITfFnConfigure;
+MIDL_INTERFACE("88F567C6-1757-49F8-A1B2-89234C1EEFF9")
+ITfFnConfigure : public ITfFunction {
+public:
+    virtual HRESULT STDMETHODCALLTYPE Show(
+        HWND hwndParent,
+        LANGID langid,
+        REFGUID rguidProfile) = 0;
+};
+#endif
+
 // IID for ITfTextInputProcessorEx: {6E4E2102-F9CD-433D-B496-303CE03A6507}
 extern const GUID IID_ITfTextInputProcessorEx_Compat;
+
+// IIDs for ITfFunctionProvider / ITfFunction / ITfFnConfigure / ITfSourceSingle (link-safe across MSVC, MinGW, Zig)
+extern const GUID IID_ITfFunctionProvider_Compat;
+extern const GUID IID_ITfFunction_Compat;
+extern const GUID IID_ITfFnConfigure_Compat;
+extern const GUID IID_ITfSourceSingle_Compat;
+
+// Link-safe InputScope GUIDs for IS_URL / IS_SEARCH composition auto-guard
+extern const GUID GUID_PROP_INPUTSCOPE_Compat;
+extern const GUID IID_ITfInputScope_Compat;
+
+// Link-safe ITfInsertAtSelection IID for canonical CUAS composition start (SampleIME / Mozc / WeaselTSF)
+extern const GUID IID_ITfInsertAtSelection_Compat;
+
+// Link-safe Display Attribute GUIDs (ITfDisplayAttributeProvider / TF_LS_NONE no-underline composition)
+extern const GUID IID_ITfDisplayAttributeProvider_Compat;
+extern const GUID IID_ITfDisplayAttributeInfo_Compat;
+extern const GUID IID_IEnumTfDisplayAttributeInfo_Compat;
+extern const GUID GUID_PROP_ATTRIBUTE_Compat;
+extern const GUID GUID_VieLotusDisplayAttrNoUnderline;
 
 // Language Bar COM IIDs & Windows 8/10/11 Input Indicator GUID (link-safe across MSVC, MinGW, Zig)
 extern const GUID IID_ITfLangBarItemMgr_Compat;

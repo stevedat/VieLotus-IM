@@ -145,6 +145,15 @@ public final class EngineBridge {
         engine.simpleTelex = enabled
     }
 
+    public var extendedTelexW: Bool {
+        get { engine.extendedTelexW }
+        set { engine.extendedTelexW = newValue }
+    }
+
+    public func setExtendedTelexW(_ enabled: Bool) {
+        engine.extendedTelexW = enabled
+    }
+
     public var backspaceStyle: BackspaceStyle {
         get { engine.backspaceStyle }
         set { engine.backspaceStyle = newValue }

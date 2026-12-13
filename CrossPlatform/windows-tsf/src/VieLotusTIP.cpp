@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
 // Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 #include "VieLotusTIP.h"
+#include "BrokerContract.h"
 #include "EditSession.h"
 #include "LangBarButton.h"
 #include "Register.h"
@@ -58,6 +59,7 @@ struct VieLotusCApi {
     void (*set_grammar_profile)(vielotus_session_t, int32_t){nullptr};
     void (*set_smart_bilingual)(vielotus_session_t, bool){nullptr};
     void (*set_modern_orthography)(vielotus_session_t, bool){nullptr};
+    void (*set_extended_telex_w)(vielotus_session_t, bool){nullptr};
     int32_t (*feed_char)(vielotus_session_t, uint32_t){nullptr};
     int32_t (*feed_backspace)(vielotus_session_t){nullptr};
     int32_t (*commit_word)(vielotus_session_t){nullptr};
@@ -107,6 +109,7 @@ struct VieLotusCApi {
         set_grammar_profile = reinterpret_cast<decltype(set_grammar_profile)>(GetProcAddress(hModule, "vielotus_set_grammar_profile"));
         set_smart_bilingual = reinterpret_cast<decltype(set_smart_bilingual)>(GetProcAddress(hModule, "vielotus_set_smart_bilingual"));
         set_modern_orthography = reinterpret_cast<decltype(set_modern_orthography)>(GetProcAddress(hModule, "vielotus_set_modern_orthography"));
+        set_extended_telex_w = reinterpret_cast<decltype(set_extended_telex_w)>(GetProcAddress(hModule, "vielotus_set_extended_telex_w"));
         feed_char = reinterpret_cast<decltype(feed_char)>(GetProcAddress(hModule, "vielotus_feed_char"));
         feed_backspace = reinterpret_cast<decltype(feed_backspace)>(GetProcAddress(hModule, "vielotus_feed_backspace"));
         commit_word = reinterpret_cast<decltype(commit_word)>(GetProcAddress(hModule, "vielotus_commit_word"));
@@ -124,10 +127,22 @@ struct VieLotusCApi {
     }
 };
 
-const VieLotusCApi &GetCApi() {
-    static VieLotusCApi s_api;
-    return s_api;
-}
+    const VieLotusCApi &GetCApi() {
+        static VieLotusCApi s_api;
+        return s_api;
+    }
+
+    struct TipRefGuard {
+        CVieLotusTIP *self;
+        explicit TipRefGuard(CVieLotusTIP *p) : self(p) {
+            if (self) self->AddRef();
+        }
+        ~TipRefGuard() {
+            if (self) self->Release();
+        }
+        TipRefGuard(const TipRefGuard &) = delete;
+        TipRefGuard &operator=(const TipRefGuard &) = delete;
+    };
 
 } // namespace
 
@@ -304,6 +319,16 @@ CVieLotusTIP::CVieLotusTIP() {
     DllAddRef();
     m_currentExeName = GetCurrentHostExeLowerName();
     m_isRemoteProcess = IsKnownRemoteDesktopExecutable(m_currentExeName);
+    std::string exeAsciiLower;
+    exeAsciiLower.reserve(m_currentExeName.size());
+    for (wchar_t ch : m_currentExeName) {
+        if (ch >= L'A' && ch <= L'Z') {
+            exeAsciiLower.push_back(static_cast<char>(ch + (L'a' - L'A')));
+        } else if (ch > 0 && ch < 128) {
+            exeAsciiLower.push_back(static_cast<char>(ch));
+        }
+    }
+    m_isSearchHostProcess = vielotus_tsf_guard::IsAsyncSearchHostExeLower(exeAsciiLower.c_str());
 }
 
 CVieLotusTIP::~CVieLotusTIP() {
@@ -328,6 +353,12 @@ STDMETHODIMP CVieLotusTIP::QueryInterface(REFIID riid, void **ppvObj) {
         *ppvObj = static_cast<ITfActiveLanguageProfileNotifySink *>(this);
     } else if (IsEqualIID(riid, IID_ITfCompositionSink)) {
         *ppvObj = static_cast<ITfCompositionSink *>(this);
+    } else if (IsEqualIID(riid, IID_ITfFunctionProvider_Compat)) {
+        *ppvObj = static_cast<ITfFunctionProvider *>(this);
+    } else if (IsEqualIID(riid, IID_ITfFnConfigure_Compat) || IsEqualIID(riid, IID_ITfFunction_Compat)) {
+        *ppvObj = static_cast<ITfFnConfigure *>(this);
+    } else if (IsEqualIID(riid, IID_ITfDisplayAttributeProvider_Compat)) {
+        *ppvObj = static_cast<ITfDisplayAttributeProvider *>(this);
     }
 
     if (*ppvObj) {
@@ -468,7 +499,7 @@ static void ReloadCustomMacrosIfChanged() {
 }
 #endif
 
-void CVieLotusTIP::ReloadUserPreferences() {
+void CVieLotusTIP::ReloadUserPreferences(bool notifyLangBar) {
     m_lastPrefsRevision = GetLocalPrefsRevision();
     const uint32_t currentSettingsRev = LoadSettingsRevision();
     if (!m_hasInitializedSettingsRevision) {
@@ -479,22 +510,53 @@ void CVieLotusTIP::ReloadUserPreferences() {
                    currentSettingsRev)) {
         m_lastSettingsRevision = currentSettingsRev;
         m_hasManualProcessOverride = false;
+    } else {
+        m_lastSettingsRevision = currentSettingsRev;
     }
     VieLotusWindowsPrefs prefs{};
     LoadVieLotusPrefs(prefs);
     m_isVniMode = prefs.isVni;
+    m_toggleHotkeyMode = NormalizeToggleHotkeyMode(prefs.toggleHotkeyMode);
+    const bool prevPerAppLang = m_perAppLanguageMemory;
+    m_perAppLanguageMemory = prefs.perAppLanguageMemory;
+    if (!m_perAppLanguageMemory || prevPerAppLang != m_perAppLanguageMemory) {
+        ClearProcessLocalTypingLanguage();
+        m_lastPrefsRevision = GetLocalPrefsRevision();
+    }
+
+    uint32_t processLocalLang = 0u;
+    const bool hasProcessLocalLang = m_perAppLanguageMemory && LoadProcessLocalTypingLanguage(processLocalLang);
+    uint32_t perAppSavedLang = 0u;
+    const bool hasPerAppSavedLang = m_perAppLanguageMemory
+        ? LoadPerAppLanguagePreference(m_currentExeName.c_str(), perAppSavedLang)
+        : false;
+    m_enabledLanguagesMask = NormalizeEnabledLanguagesMask(prefs.enabledLanguagesMask);
+    m_typingLanguage = vielotus_tsf_guard::ResolveTypingLanguageAfterReload(
+        m_perAppLanguageMemory,
+        hasProcessLocalLang,
+        processLocalLang,
+        hasPerAppSavedLang,
+        perAppSavedLang,
+        prefs.typingLanguage,
+        m_enabledLanguagesMask
+    );
+    m_enabledLanguagesMask |= (1u << m_typingLanguage);
+    m_latinAutoAccent = prefs.latinAutoAccent;
+    m_hideUnderline = prefs.hideUnderline;
 
     bool perAppBypass = false;
     bool hasPerAppPref = LoadPerAppBypassPreference(m_currentExeName.c_str(), perAppBypass);
-    m_isVietnameseMode = vielotus_tsf_guard::ResolveVietnameseModeAfterReload(
+    const bool activeAllowed = vielotus_tsf_guard::ResolveVietnameseModeAfterReload(
         m_hasManualProcessOverride,
         m_manualProcessVietnameseMode,
         hasPerAppPref,
         perAppBypass,
         m_isRemoteProcess,
         prefs.autoBypassRemoteApps,
-        prefs.vietnameseEnabled
+        true
     );
+    m_isBypassed = !activeAllowed;
+    m_isVietnameseMode = (!m_isBypassed && m_typingLanguage == 0u);
 
 #if defined(VIELOTUS_EMBEDDED_ENGINE)
     m_nativeEngine.setInputMethod(m_isVniMode ? vielotus_win::InputMethod::VNI : vielotus_win::InputMethod::Telex);
@@ -502,8 +564,15 @@ void CVieLotusTIP::ReloadUserPreferences() {
     m_nativeEngine.setSmartBilingual(prefs.smartBilingual);
     m_nativeEngine.setModernOrthography(prefs.modernOrthography);
     m_nativeEngine.setQuickTelex(prefs.quickTelex);
+    m_nativeEngine.setExtendedTelexW(prefs.extendedTelexW);
     m_nativeEngine.setRelaxedCoda(prefs.relaxedCoda);
     m_nativeEngine.setMacroEnabled(prefs.macroEnabled);
+    m_nativeEngine.setTypingLanguage(
+        m_isBypassed
+            ? vielotus_win::TypingLanguage::English
+            : static_cast<vielotus_win::TypingLanguage>(m_typingLanguage)
+    );
+    m_nativeEngine.setLatinAutoAccent(m_isBypassed ? false : m_latinAutoAccent);
     if (prefs.macroEnabled) {
         ReloadCustomMacrosIfChanged();
     }
@@ -515,8 +584,57 @@ void CVieLotusTIP::ReloadUserPreferences() {
         api.set_grammar_profile(m_session, prefs.senFlex ? VIELOTUS_GRAMMAR_SEN_FLEX : VIELOTUS_GRAMMAR_CLASSIC);
         api.set_smart_bilingual(m_session, prefs.smartBilingual);
         api.set_modern_orthography(m_session, prefs.modernOrthography);
+        if (api.set_extended_telex_w) {
+            api.set_extended_telex_w(m_session, prefs.extendedTelexW);
+        }
     }
-    UpdateLanguageBar(false);
+    UpdateLanguageBar(false, notifyLangBar);
+}
+
+bool CVieLotusTIP::SyncPreferencesIfStale(bool forceCheck, bool notifyLangBar) {
+    if (!forceCheck) {
+        if (IsComposingSession()) {
+            return false;
+        }
+        const ULONGLONG now = GetTickCount64();
+        if (m_lastPrefsPollTick != 0 && (now - m_lastPrefsPollTick) < 150ULL) {
+            return false;
+        }
+        m_lastPrefsPollTick = now;
+    } else {
+        m_lastPrefsPollTick = GetTickCount64();
+    }
+
+    const uint32_t localRev = GetLocalPrefsRevision();
+    const uint32_t settingsRev = LoadSettingsRevision();
+    const uint32_t imRev = LoadInputMethodRevision();
+    const bool imChanged = m_hasInitializedImRevision && (imRev != m_lastInputMethodRevision);
+    const bool stale =
+        !m_hasInitializedSettingsRevision ||
+        (localRev != m_lastPrefsRevision) ||
+        (settingsRev != m_lastSettingsRevision) ||
+        imChanged;
+    if (!stale) {
+        return false;
+    }
+
+    const uint32_t prevLang = m_typingLanguage;
+    const bool prevBypassed = m_isBypassed;
+    const bool prevVni = m_isVniMode;
+    const bool prevHideUnderline = m_hideUnderline;
+    ReloadUserPreferences(notifyLangBar);
+    if (imChanged) {
+        if (notifyLangBar) {
+            SyncActiveLanguageProfile();
+        } else {
+            m_lastInputMethodRevision = LoadInputMethodRevision();
+        }
+    }
+    if (m_typingLanguage != prevLang || m_isBypassed != prevBypassed || m_isVniMode != prevVni || m_hideUnderline != prevHideUnderline) {
+        ResetComposingSession();
+        ReleaseCompositionRefs();
+    }
+    return true;
 }
 
 void CVieLotusTIP::InitSession() {
@@ -532,6 +650,9 @@ void CVieLotusTIP::InitSession() {
             api.set_grammar_profile(m_session, prefs.senFlex ? VIELOTUS_GRAMMAR_SEN_FLEX : VIELOTUS_GRAMMAR_CLASSIC);
             api.set_smart_bilingual(m_session, prefs.smartBilingual);
             api.set_modern_orthography(m_session, prefs.modernOrthography);
+            if (api.set_extended_telex_w) {
+                api.set_extended_telex_w(m_session, prefs.extendedTelexW);
+            }
         }
     }
     SyncActiveLanguageProfile();
@@ -577,77 +698,50 @@ void CVieLotusTIP::SyncActiveLanguageProfile(bool forcePushToProfile) {
 
     bool desiredVni = m_isVniMode;
     const bool hasLegacyOverride = ConsumeSettingsVniOverride(desiredVni);
-    const uint32_t currentImRev = LoadInputMethodRevision();
     if (!hasLegacyOverride) {
         LoadPersistedVniPreference(desiredVni);
     }
+    const uint32_t currentImRev = LoadInputMethodRevision();
 
-    ITfInputProcessorProfiles *pProfiles = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr, CLSCTX_INPROC_SERVER, IID_ITfInputProcessorProfiles, reinterpret_cast<void **>(&pProfiles))) || !pProfiles) {
-        if (m_isVniMode != desiredVni) {
-            ApplyVniMode(desiredVni, false);
-        }
-        m_hasInitializedImRevision = true;
-        m_lastInputMethodRevision = currentImRev;
-        m_inProfileSync = false;
-        return;
+    // Single TSF profile architecture (GUID_VieLotusProfile = "SenBoard"):
+    // Telex/VNI and TypingLanguage are Registry-driven across all processes,
+    // never inferred from separate TSF profile GUIDs.
+    if (m_isVniMode != desiredVni) {
+        ApplyVniMode(desiredVni, false);
     }
 
-    ITfInputProcessorProfileMgr *pProfileMgr = nullptr;
-    pProfiles->QueryInterface(IID_ITfInputProcessorProfileMgr, reinterpret_cast<void **>(&pProfileMgr));
+    if (m_inActivateEx || forcePushToProfile) {
+        ITfInputProcessorProfiles *pProfiles = nullptr;
+        if (SUCCEEDED(CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr, CLSCTX_INPROC_SERVER, IID_ITfInputProcessorProfiles, reinterpret_cast<void **>(&pProfiles))) && pProfiles) {
+            ITfInputProcessorProfileMgr *pProfileMgr = nullptr;
+            pProfiles->QueryInterface(IID_ITfInputProcessorProfileMgr, reinterpret_cast<void **>(&pProfileMgr));
 
-    TF_INPUTPROCESSORPROFILE activeProfile{};
-    const bool gotActive = (pProfileMgr != nullptr) &&
-        SUCCEEDED(pProfileMgr->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD, &activeProfile));
-    const bool selfTipActive = gotActive && IsEqualCLSID(activeProfile.clsid, CLSID_VieLotusTIP);
-    const bool activeIsVni = selfTipActive && IsEqualGUID(activeProfile.guidProfile, GUID_VieLotusProfileVNI);
-    const bool activeIsTelex = selfTipActive && IsEqualGUID(activeProfile.guidProfile, GUID_VieLotusProfile);
-    const bool hasKnownActiveProfileVni = activeIsVni || activeIsTelex;
-    const bool activeProfileIsNullOrMissing = !gotActive || IsEqualGUID(activeProfile.clsid, GUID_NULL);
+            TF_INPUTPROCESSORPROFILE activeProfile{};
+            const bool gotActive = (pProfileMgr != nullptr) &&
+                SUCCEEDED(pProfileMgr->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD, &activeProfile));
+            const bool selfSingleProfileActive =
+                gotActive &&
+                IsEqualCLSID(activeProfile.clsid, CLSID_VieLotusTIP) &&
+                IsEqualGUID(activeProfile.guidProfile, GUID_VieLotusProfile);
+            const bool activeProfileIsNullOrMissing = !gotActive || IsEqualGUID(activeProfile.clsid, GUID_NULL);
+            const bool legacyVniActive =
+                gotActive &&
+                IsEqualCLSID(activeProfile.clsid, CLSID_VieLotusTIP) &&
+                IsEqualGUID(activeProfile.guidProfile, GUID_VieLotusProfileVNI);
 
-    const auto action = vielotus_tsf_guard::PlanProfileSync(
-        m_hasInitializedImRevision,
-        m_lastInputMethodRevision,
-        currentImRev,
-        forcePushToProfile || hasLegacyOverride,
-        selfTipActive,
-        hasKnownActiveProfileVni,
-        activeIsVni,
-        desiredVni,
-        m_inActivateEx,
-        activeProfileIsNullOrMissing
-    );
+            if (legacyVniActive || (m_inActivateEx && activeProfileIsNullOrMissing) || (forcePushToProfile && !selfSingleProfileActive && activeProfileIsNullOrMissing)) {
+                ActivateProfileForProcessAndSession(pProfiles, pProfileMgr, GUID_VieLotusProfile);
+            }
 
-    switch (action) {
-    case vielotus_tsf_guard::ProfileSyncAction::PushRegistryToActiveProfile: {
-        if (m_isVniMode != desiredVni) {
-            ApplyVniMode(desiredVni, false);
+            if (pProfileMgr) {
+                pProfileMgr->Release();
+            }
+            pProfiles->Release();
         }
-        const GUID &targetGuid = desiredVni ? GUID_VieLotusProfileVNI : GUID_VieLotusProfile;
-        if (forcePushToProfile || !selfTipActive || !IsEqualGUID(activeProfile.guidProfile, targetGuid)) {
-            ActivateProfileForProcessAndSession(pProfiles, pProfileMgr, targetGuid);
-        }
-        break;
-    }
-    case vielotus_tsf_guard::ProfileSyncAction::AdoptActiveProfileLocally:
-        if (m_isVniMode != activeIsVni) {
-            ApplyVniMode(activeIsVni, false);
-        }
-        break;
-    case vielotus_tsf_guard::ProfileSyncAction::NoChange:
-        if (m_isVniMode != desiredVni && !selfTipActive) {
-            ApplyVniMode(desiredVni, false);
-        }
-        break;
     }
 
     m_hasInitializedImRevision = true;
     m_lastInputMethodRevision = currentImRev;
-
-    if (pProfileMgr) {
-        pProfileMgr->Release();
-    }
-    pProfiles->Release();
     m_inProfileSync = false;
 }
 
@@ -728,6 +822,30 @@ bool CVieLotusTIP::WillRestoreOnTelexDigitSession() const {
     }
 #endif
     return false;
+}
+
+bool CVieLotusTIP::HasLatinPendingUndoSession() const {
+    const auto &api = GetCApi();
+    if (m_session && api.isValid) {
+        return false;
+    }
+#if defined(VIELOTUS_EMBEDDED_ENGINE)
+    return m_nativeEngine.hasLatinPendingUndo();
+#else
+    return false;
+#endif
+}
+
+bool CVieLotusTIP::WillLatinBoundaryReplaceSession(uint32_t codePoint) const {
+    if (m_session) {
+        return false;
+    }
+#if defined(VIELOTUS_EMBEDDED_ENGINE)
+    return m_nativeEngine.willLatinBoundaryReplace(codePoint);
+#else
+    (void)codePoint;
+    return false;
+#endif
 }
 
 int32_t CVieLotusTIP::FeedCharSession(uint32_t codePoint) {
@@ -892,7 +1010,7 @@ bool CVieLotusTIP::TryRehydrateWin32EditBeforeFeed(uint32_t codePoint) {
 
     WCHAR buf[2052] = {0};
     LRESULT copied = SendMessageW(hFocus, WM_GETTEXT, static_cast<WPARAM>(dwStart + 2), reinterpret_cast<LPARAM>(buf));
-    if (copied < static_cast<LRESULT>(dwStart)) {
+    if (copied < static_cast<LRESULT>(dwStart) || copied >= 2052) {
         return false;
     }
 
@@ -965,7 +1083,10 @@ void CVieLotusTIP::EndActiveComposition(ITfContext *pic) {
         false,
         &m_pComposition,
         &m_pCompositionContext,
-        static_cast<ITfCompositionSink *>(this)
+        static_cast<ITfCompositionSink *>(this),
+        false,
+        TF_INVALID_GUIDATOM,
+        &m_isActive
     );
     HRESULT hrReq = E_OUTOFMEMORY;
     HRESULT hrSession = E_OUTOFMEMORY;
@@ -1076,16 +1197,37 @@ vielotus_tsf_guard::TsfEditOutcome CVieLotusTIP::ExecuteEditSession(
         return TsfEditOutcome::Succeeded;
     }
 
-    const bool keepComposition = !bCommit && HasActiveWordSession();
+    TF_STATUS ctxStatus{};
+    const bool isCuasTransitory =
+        SUCCEEDED(pic->GetStatus(&ctxStatus)) &&
+        vielotus_tsf_guard::IsCuasTransitoryContext(
+            static_cast<uint32_t>(ctxStatus.dwDynamicFlags),
+            static_cast<uint32_t>(ctxStatus.dwStaticFlags)
+        );
+    const auto compPlan = vielotus_tsf_guard::PlanCompositionModeForTyping(
+        m_hideUnderline,
+        m_isSearchHostProcess || isCuasTransitory,
+        bCommit,
+        HasActiveWordSession()
+    );
+    const TfGuidAtom displayAttrAtom = compPlan.suppressCompositionUnderline
+        ? EnsureDisplayAttributeGuidAtom()
+        : TF_INVALID_GUIDATOM;
+    const bool allowClearSelRetry = (backspaces > 0 && !compPlan.keepComposition);
     CEditSession *pEdit = new (std::nothrow) CEditSession(
         pic,
         backspaces,
         text,
         bCommit,
-        keepComposition,
+        compPlan.keepComposition,
         &m_pComposition,
         &m_pCompositionContext,
-        static_cast<ITfCompositionSink *>(this)
+        static_cast<ITfCompositionSink *>(this),
+        compPlan.checkInputScopeAutoGuard,
+        displayAttrAtom,
+        &m_isActive,
+        allowClearSelRetry,
+        isCuasTransitory
     );
     if (!pEdit) {
         m_lastEditSetTextHr = E_OUTOFMEMORY;
@@ -1094,6 +1236,36 @@ vielotus_tsf_guard::TsfEditOutcome CVieLotusTIP::ExecuteEditSession(
 
     HRESULT hrSession = S_OK;
     HRESULT hrReq = pic->RequestEditSession(m_tfClientId, pEdit, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hrSession);
+    if (!pEdit->WasExecuted()) {
+        // Prevent any async-deferred DoEditSession from taking the 2-step selection-clear branch
+        // after ReplaceText() has already returned.
+        pEdit->DisableClearSelectionRetry();
+    }
+    if (pEdit->WasExecuted() && pEdit->ClearedSelectionPendingRetry() &&
+        SUCCEEDED(hrReq) && SUCCEEDED(hrSession) && SUCCEEDED(pEdit->GetSetTextHr())) {
+        pEdit->Release();
+        pEdit = new (std::nothrow) CEditSession(
+            pic,
+            backspaces,
+            text,
+            bCommit,
+            compPlan.keepComposition,
+            &m_pComposition,
+            &m_pCompositionContext,
+            static_cast<ITfCompositionSink *>(this),
+            compPlan.checkInputScopeAutoGuard,
+            displayAttrAtom,
+            &m_isActive,
+            false,
+            isCuasTransitory
+        );
+        if (!pEdit) {
+            m_lastEditSetTextHr = E_OUTOFMEMORY;
+            return TsfEditOutcome::Failed;
+        }
+        hrSession = S_OK;
+        hrReq = pic->RequestEditSession(m_tfClientId, pEdit, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hrSession);
+    }
     const bool wasExecuted = pEdit->WasExecuted();
     const bool deleteRefused = pEdit->WasDeleteRefused();
     const HRESULT hrSetText = pEdit->GetSetTextHr();
@@ -1179,6 +1351,36 @@ bool FindSettingsExecutablePath(std::wstring &outPath) {
     return false;
 }
 
+bool TryInvokeSettingsBroker(uint32_t brokerCmdId) {
+    if (brokerCmdId == vielotus_broker::kBrokerCmdOpenSettings) {
+        AllowSetForegroundWindow(ASFW_ANY);
+    }
+    IDispatch *pDisp = nullptr;
+    const HRESULT hrCo = CoCreateInstance(
+        vielotus_broker::kClsidSenBoardSettingsBroker,
+        nullptr,
+        CLSCTX_LOCAL_SERVER,
+        IID_IDispatch,
+        reinterpret_cast<void **>(&pDisp)
+    );
+    if (FAILED(hrCo) || !pDisp) {
+        return false;
+    }
+    DISPPARAMS dp{};
+    const HRESULT hrInvoke = pDisp->Invoke(
+        static_cast<DISPID>(brokerCmdId),
+        IID_NULL,
+        LOCALE_USER_DEFAULT,
+        DISPATCH_METHOD,
+        &dp,
+        nullptr,
+        nullptr,
+        nullptr
+    );
+    pDisp->Release();
+    return SUCCEEDED(hrInvoke);
+}
+
 } // namespace
 
 void CVieLotusTIP::InitLanguageBar() {
@@ -1189,7 +1391,14 @@ void CVieLotusTIP::InitLanguageBar() {
     if (FAILED(m_pThreadMgr->QueryInterface(IID_ITfLangBarItemMgr_Compat, reinterpret_cast<void **>(&pLangBarMgr))) || !pLangBarMgr) {
         return;
     }
-    CLangBarItemButton *pButton = new (std::nothrow) CLangBarItemButton(this, m_isVietnameseMode, m_isVniMode);
+    CLangBarItemButton *pButton = new (std::nothrow) CLangBarItemButton(
+        this,
+        m_typingLanguage,
+        m_enabledLanguagesMask,
+        m_isVniMode,
+        m_latinAutoAccent,
+        m_isBypassed
+    );
     if (pButton) {
         if (SUCCEEDED(pLangBarMgr->AddItem(static_cast<ITfLangBarItem *>(pButton)))) {
             m_pLangBarButton = pButton;
@@ -1218,9 +1427,17 @@ void CVieLotusTIP::UninitLanguageBar() {
     m_pLangBarButton = nullptr;
 }
 
-void CVieLotusTIP::UpdateLanguageBar(bool forceNotify) {
+void CVieLotusTIP::UpdateLanguageBar(bool forceNotify, bool notifySink) {
     if (m_pLangBarButton) {
-        m_pLangBarButton->UpdateState(m_isVietnameseMode, m_isVniMode, forceNotify);
+        m_pLangBarButton->UpdateState(
+            m_typingLanguage,
+            m_enabledLanguagesMask,
+            m_isVniMode,
+            m_latinAutoAccent,
+            m_isBypassed,
+            forceNotify,
+            notifySink
+        );
     }
 }
 
@@ -1251,24 +1468,59 @@ HWND CVieLotusTIP::GetFocusedContextWindow() const {
 }
 
 void CVieLotusTIP::SetVietnameseModeFromUi(bool enable, ITfContext *pic) {
-    m_isVietnameseMode = enable;
+    if (enable) {
+        SetTypingLanguageFromUi(0u, pic);
+    } else {
+        const uint32_t nextLang = (m_typingLanguage != 0u) ? m_typingLanguage : 1u;
+        SetTypingLanguageFromUi(nextLang, pic);
+    }
+}
+
+void CVieLotusTIP::ToggleVietnameseModeFromUi(ITfContext *pic) {
+    CycleNextLanguageFromUi(pic);
+}
+
+void CVieLotusTIP::SetTypingLanguageFromUi(uint32_t typingLanguage, ITfContext *pic) {
+    const uint32_t normLang = NormalizeTypingLanguage(typingLanguage);
+    m_typingLanguage = normLang;
+    m_isBypassed = false;
+    m_isVietnameseMode = (normLang == 0u);
 
     VieLotusWindowsPrefs prefs{};
     LoadVieLotusPrefs(prefs);
     bool existingPerAppBypass = false;
     const bool hasPerAppPref = LoadPerAppBypassPreference(m_currentExeName.c_str(), existingPerAppBypass);
-    if (vielotus_tsf_guard::ShouldRetainManualProcessOverrideOnUiToggle(m_isRemoteProcess, hasPerAppPref)) {
+    if (normLang == 0u && vielotus_tsf_guard::ShouldRetainManualProcessOverrideOnUiToggle(m_isRemoteProcess, hasPerAppPref)) {
         m_hasManualProcessOverride = true;
-        m_manualProcessVietnameseMode = m_isVietnameseMode;
-        SavePerAppBypassPreference(m_currentExeName.c_str(), !m_isVietnameseMode);
+        m_manualProcessVietnameseMode = true;
+        SavePerAppBypassPreference(m_currentExeName.c_str(), false);
     } else {
         m_hasManualProcessOverride = false;
-        prefs.vietnameseEnabled = m_isVietnameseMode;
+    }
+
+    if (vielotus_tsf_guard::ShouldPersistGlobalTypingLanguage(m_perAppLanguageMemory)) {
+        ClearProcessLocalTypingLanguage();
+        prefs.typingLanguage = normLang;
+        prefs.vietnameseEnabled = (normLang == 0u);
+        prefs.enabledLanguagesMask = NormalizeEnabledLanguagesMask(prefs.enabledLanguagesMask) | (1u << normLang);
+        m_enabledLanguagesMask = prefs.enabledLanguagesMask;
         SaveVieLotusPrefs(prefs);
         m_lastSettingsRevision = LoadSettingsRevision();
         m_hasInitializedSettingsRevision = true;
         m_lastPrefsRevision = GetLocalPrefsRevision();
+    } else {
+        StoreProcessLocalTypingLanguage(normLang);
+        m_lastPrefsRevision = GetLocalPrefsRevision();
+        m_enabledLanguagesMask = NormalizeEnabledLanguagesMask(prefs.enabledLanguagesMask) | (1u << normLang);
+        if (!IsRunningInAppContainer()) {
+            SavePerAppLanguagePreference(m_currentExeName.c_str(), normLang);
+        }
     }
+
+#if defined(VIELOTUS_EMBEDDED_ENGINE)
+    m_nativeEngine.setTypingLanguage(static_cast<vielotus_win::TypingLanguage>(normLang));
+    m_nativeEngine.setLatinAutoAccent(m_latinAutoAccent);
+#endif
 
     ResetComposingSession();
     if (pic) {
@@ -1279,10 +1531,81 @@ void CVieLotusTIP::SetVietnameseModeFromUi(bool enable, ITfContext *pic) {
         ReleaseCompositionRefs();
     }
     UpdateLanguageBar(true);
+    m_lastPrefsPollTick = GetTickCount64();
+
+    HWND hSettings = FindWindowW(kSettingsWndClassName, nullptr);
+    if (hSettings && IsWindow(hSettings)) {
+        PostMessageW(hSettings, kWmVieLotusSyncPrefs, 0, 0);
+    }
 }
 
-void CVieLotusTIP::ToggleVietnameseModeFromUi(ITfContext *pic) {
-    SetVietnameseModeFromUi(!m_isVietnameseMode, pic);
+void CVieLotusTIP::CycleNextLanguageFromUi(ITfContext *pic) {
+    const uint32_t nextLang = CycleNextEnabledLanguage(m_typingLanguage, m_enabledLanguagesMask);
+    SetTypingLanguageFromUi(nextLang, pic);
+}
+
+void CVieLotusTIP::SetLatinAutoAccentFromUi(bool enabled) {
+    m_latinAutoAccent = enabled;
+    VieLotusWindowsPrefs prefs{};
+    LoadVieLotusPrefs(prefs);
+    prefs.latinAutoAccent = enabled;
+    SaveVieLotusPrefs(prefs);
+    m_lastSettingsRevision = LoadSettingsRevision();
+    m_hasInitializedSettingsRevision = true;
+    m_lastPrefsRevision = GetLocalPrefsRevision();
+#if defined(VIELOTUS_EMBEDDED_ENGINE)
+    m_nativeEngine.setLatinAutoAccent(enabled);
+#endif
+    UpdateLanguageBar(true);
+    m_lastPrefsPollTick = GetTickCount64();
+
+    HWND hSettings = FindWindowW(kSettingsWndClassName, nullptr);
+    if (hSettings && IsWindow(hSettings)) {
+        PostMessageW(hSettings, kWmVieLotusSyncPrefs, 0, 0);
+    }
+}
+
+void CVieLotusTIP::ConvertClipboardFromUi(uint32_t charsetMode) {
+#if defined(VIELOTUS_EMBEDDED_ENGINE)
+    const auto activeLang = static_cast<vielotus_win::TypingLanguage>(m_typingLanguage);
+    if ((vielotus_win::WindowsNativeEngine::supportedClipboardModes(activeLang) & (1u << charsetMode)) == 0u) {
+        return;
+    }
+    const uint32_t brokerCmd = vielotus_tsf_guard::ResolveBrokerClipboardCmdId(charsetMode);
+    if (brokerCmd != 0u && TryInvokeSettingsBroker(brokerCmd)) {
+        return;
+    }
+    if (IsRunningInAppContainer()) {
+        return;
+    }
+    std::wstring settingsExe;
+    if (!FindSettingsExecutablePath(settingsExe)) {
+        return;
+    }
+    const WCHAR *param = nullptr;
+    switch (charsetMode) {
+    case 0u: param = L"--convert-clipboard-nfd"; break;
+    case 1u: param = L"--convert-clipboard-tcvn3"; break;
+    case 2u: param = L"--convert-clipboard-vni"; break;
+    case 3u: param = L"--convert-clipboard-strip"; break;
+    case 4u: param = L"--convert-clipboard-upper"; break;
+    case 5u: param = L"--convert-clipboard-lower"; break;
+    case 6u: param = L"--convert-clipboard-title"; break;
+    case 7u: param = L"--convert-clipboard-to-tcvn3"; break;
+    case 8u: param = L"--convert-clipboard-to-vni"; break;
+    default: return;
+    }
+    ShellExecuteW(
+        nullptr,
+        L"open",
+        settingsExe.c_str(),
+        param,
+        nullptr,
+        SW_HIDE
+    );
+#else
+    (void)charsetMode;
+#endif
 }
 
 void CVieLotusTIP::OpenSettingsWindowFromTip() {
@@ -1303,30 +1626,42 @@ void CVieLotusTIP::OpenSettingsWindowFromTip() {
     std::wstring settingsExe;
     const bool hasSettingsExe =
         (!hasExistingWindow && !pipeWakeSucceeded && !isAppContainer && FindSettingsExecutablePath(settingsExe));
+    // Prefer direct ShellExecuteW on Win32 desktop hosts so the launched Settings window inherits
+    // the user's foreground activation immediately (avoiding rpcss background-activation focus lock).
+    // Reserve the COM LocalServer32 broker for AppContainer / UWP hosts (or as a fallback).
+    bool comBrokerSucceeded = false;
+    if (!hasExistingWindow && !pipeWakeSucceeded && (isAppContainer || !hasSettingsExe)) {
+        comBrokerSucceeded = TryInvokeSettingsBroker(vielotus_broker::kBrokerCmdOpenSettings);
+    }
 
-    const auto plan = vielotus_tsf_guard::PlanSettingsLaunch(
+    const auto plan = vielotus_tsf_guard::PlanSettingsLaunchWithBroker(
         hasExistingWindow,
         pipeWakeSucceeded,
+        comBrokerSucceeded,
         isAppContainer,
         hasSettingsExe
     );
 
     switch (plan) {
-    case vielotus_tsf_guard::SettingsLaunchPlan::PostToExistingWindow: {
+    case vielotus_tsf_guard::BrokerLaunchAction::PostToExistingWindow: {
         DWORD targetPid = 0;
         if (GetWindowThreadProcessId(hExisting, &targetPid) != 0 && targetPid != 0) {
             AllowSetForegroundWindow(targetPid);
         }
         // VieLotusSettings.exe allows kWmVieLotusShowSettings across compatible UIPI and brings itself to front.
         if (!PostMessageW(hExisting, kWmVieLotusShowSettings, 0, 0)) {
-            TryWakeSettingsViaNamedPipe(50);
+            if (!TryWakeSettingsViaNamedPipe(50)) {
+                TryInvokeSettingsBroker(vielotus_broker::kBrokerCmdOpenSettings);
+            }
         }
         break;
     }
-    case vielotus_tsf_guard::SettingsLaunchPlan::WakeViaNamedPipe:
+    case vielotus_tsf_guard::BrokerLaunchAction::WakeViaNamedPipe:
+    case vielotus_tsf_guard::BrokerLaunchAction::ActivateComBroker:
         break;
-    case vielotus_tsf_guard::SettingsLaunchPlan::LaunchSettingsExe:
-        ShellExecuteW(
+    case vielotus_tsf_guard::BrokerLaunchAction::LaunchSettingsExe: {
+        AllowSetForegroundWindow(ASFW_ANY);
+        HINSTANCE hExec = ShellExecuteW(
             nullptr,
             L"open",
             settingsExe.c_str(),
@@ -1334,8 +1669,12 @@ void CVieLotusTIP::OpenSettingsWindowFromTip() {
             nullptr,
             SW_SHOWNORMAL
         );
+        if (reinterpret_cast<INT_PTR>(hExec) <= 32) {
+            TryInvokeSettingsBroker(vielotus_broker::kBrokerCmdOpenSettings);
+        }
         break;
-    case vielotus_tsf_guard::SettingsLaunchPlan::SkipUnavailable:
+    }
+    case vielotus_tsf_guard::BrokerLaunchAction::SkipUnavailable:
         break;
     }
 }
@@ -1344,20 +1683,46 @@ void CVieLotusTIP::HandleLangBarMenuSelect(UINT wID) {
     using vielotus_tsf_guard::LangBarMenuAction;
     switch (vielotus_tsf_guard::ResolveLangBarMenuAction(static_cast<uint32_t>(wID))) {
     case LangBarMenuAction::SetVietnamese:
-        SetVietnameseModeFromUi(true, nullptr);
+        SetTypingLanguageFromUi(0u, nullptr);
         break;
     case LangBarMenuAction::SetEnglish:
-        SetVietnameseModeFromUi(false, nullptr);
+        SetTypingLanguageFromUi(1u, nullptr);
         break;
+    case LangBarMenuAction::SetTypingLanguage:
+        SetTypingLanguageFromUi(static_cast<uint32_t>(wID) - vielotus_tsf_guard::kLangBarCmdLangBase, nullptr);
+        break;
+    case LangBarMenuAction::ToggleLatinAutoAccent:
+        SetLatinAutoAccentFromUi(!m_latinAutoAccent);
+        break;
+    case LangBarMenuAction::ConvertClipboardNfd:
+        ConvertClipboardFromUi(0u);
+        break;
+    case LangBarMenuAction::ConvertClipboardTcvn3:
+        ConvertClipboardFromUi(1u);
+        break;
+    case LangBarMenuAction::ConvertClipboardVni:
+        ConvertClipboardFromUi(2u);
+        break;
+    case LangBarMenuAction::ConvertClipboard: {
+        const uint32_t mode = vielotus_tsf_guard::ResolveLangBarClipboardCharsetMode(static_cast<uint32_t>(wID));
+        if (mode != 0xFFFFFFFFu) {
+            ConvertClipboardFromUi(mode);
+        }
+        break;
+    }
     case LangBarMenuAction::SetTelex:
         ApplyVniMode(false, true);
-        SyncActiveLanguageProfile(true);
+        m_lastInputMethodRevision = LoadInputMethodRevision();
+        m_hasInitializedImRevision = true;
+        m_lastPrefsPollTick = GetTickCount64();
         NotifySettingsWindowInputMethodChanged(false);
         UpdateLanguageBar(true);
         break;
     case LangBarMenuAction::SetVni:
         ApplyVniMode(true, true);
-        SyncActiveLanguageProfile(true);
+        m_lastInputMethodRevision = LoadInputMethodRevision();
+        m_hasInitializedImRevision = true;
+        m_lastPrefsPollTick = GetTickCount64();
         NotifySettingsWindowInputMethodChanged(true);
         UpdateLanguageBar(true);
         break;
@@ -1388,14 +1753,21 @@ STDMETHODIMP CVieLotusTIP::Activate(ITfThreadMgr *ptim, TfClientId tid) {
 STDMETHODIMP CVieLotusTIP::ActivateEx(ITfThreadMgr *ptim, TfClientId tid, DWORD dwFlags) {
     (void)dwFlags;
     if (!ptim) return E_INVALIDARG;
+    TipRefGuard refGuard(this);
+    try {
+    if (m_pThreadMgr) {
+        Deactivate();
+    }
 
     m_pThreadMgr = ptim;
     m_pThreadMgr->AddRef();
     m_tfClientId = tid;
+    m_isActive = true;
 
     m_inActivateEx = true;
     InitSession();
     m_inActivateEx = false;
+    EnsureDisplayAttributeGuidAtom();
 
     // 1. Advise KeyEventSink
     ITfKeystrokeMgr *pKeystrokeMgr = nullptr;
@@ -1415,13 +1787,41 @@ STDMETHODIMP CVieLotusTIP::ActivateEx(ITfThreadMgr *ptim, TfClientId tid, DWORD 
     // 3. Register Taskbar Input Indicator button (GUID_LBI_INPUTMODE — fail-safe)
     InitLanguageBar();
 
+    // 4. Advise ITfFunctionProvider (ITfFnConfigure for Windows Settings -> Keyboard options)
+    ITfSourceSingle *pSourceSingle = nullptr;
+    if (SUCCEEDED(m_pThreadMgr->QueryInterface(IID_ITfSourceSingle_Compat, reinterpret_cast<void **>(&pSourceSingle))) && pSourceSingle) {
+        if (SUCCEEDED(pSourceSingle->AdviseSingleSink(
+                m_tfClientId,
+                IID_ITfFunctionProvider_Compat,
+                static_cast<ITfFunctionProvider *>(this)))) {
+            m_advisedFunctionProvider = true;
+        }
+        pSourceSingle->Release();
+    }
+
     return S_OK;
+    } catch (...) {
+        m_inActivateEx = false;
+        Deactivate();
+        return E_FAIL;
+    }
 }
 
 STDMETHODIMP CVieLotusTIP::Deactivate() {
+    TipRefGuard refGuard(this);
+    m_isActive = false;
     if (!m_pThreadMgr) return S_OK;
+    try {
 
-    // Remove Language Bar button before releasing m_pThreadMgr so no COM ref keeps VieLotusTIP.dll pinned
+    // Remove Language Bar button & FunctionProvider before releasing m_pThreadMgr so no COM ref keeps VieLotusTIP.dll pinned
+    if (m_advisedFunctionProvider) {
+        ITfSourceSingle *pSourceSingle = nullptr;
+        if (SUCCEEDED(m_pThreadMgr->QueryInterface(IID_ITfSourceSingle_Compat, reinterpret_cast<void **>(&pSourceSingle))) && pSourceSingle) {
+            pSourceSingle->UnadviseSingleSink(m_tfClientId, IID_ITfFunctionProvider_Compat);
+            pSourceSingle->Release();
+        }
+        m_advisedFunctionProvider = false;
+    }
     UninitLanguageBar();
 
     // 1. Unadvise KeyEventSink
@@ -1452,9 +1852,20 @@ STDMETHODIMP CVieLotusTIP::Deactivate() {
     m_tfClientId = TF_CLIENTID_NULL;
 
     return S_OK;
+    } catch (...) {
+        CleanSession();
+        if (m_pThreadMgr) {
+            m_pThreadMgr->Release();
+            m_pThreadMgr = nullptr;
+        }
+        m_tfClientId = TF_CLIENTID_NULL;
+        return S_OK;
+    }
 }
 
 STDMETHODIMP CVieLotusTIP::OnSetFocus(BOOL fForeground) {
+    TipRefGuard refGuard(this);
+    try {
     if (fForeground) {
         ReloadUserPreferences();
         SyncActiveLanguageProfile();
@@ -1463,11 +1874,21 @@ STDMETHODIMP CVieLotusTIP::OnSetFocus(BOOL fForeground) {
     ReleaseCompositionRefs();
     ResetComposingSession();
     return S_OK;
+    } catch (...) {
+        ReleaseCompositionRefs();
+        ResetComposingSession();
+        return S_OK;
+    }
 }
 
 STDMETHODIMP CVieLotusTIP::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lParam, BOOL *pfEaten) {
     if (!pfEaten) return E_POINTER;
     *pfEaten = FALSE;
+    TipRefGuard refGuard(this);
+    try {
+
+
+    SyncPreferencesIfStale(false, true);
 
     const bool hasCtrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
     const bool hasShift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
@@ -1482,14 +1903,16 @@ STDMETHODIMP CVieLotusTIP::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARAM 
         hasAlt,
         hasWin,
         m_isVietnameseMode,
-        contextReadOnly
+        contextReadOnly,
+        static_cast<vielotus_tsf_guard::ToggleHotkeyMode>(m_toggleHotkeyMode),
+        m_isBypassed
     );
     if (hotkey != vielotus_tsf_guard::HotkeyKind::None) {
         *pfEaten = TRUE;
         return S_OK;
     }
 
-    if (!m_isVietnameseMode) return S_OK;
+    if (m_isBypassed) return S_OK;
 
     if (contextReadOnly) {
         if (IsComposingSession() || HasActiveWordSession()) {
@@ -1501,6 +1924,47 @@ STDMETHODIMP CVieLotusTIP::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARAM 
 
     // Bare modifier / lock keys (Shift, Ctrl, Alt, Win, CapsLock, NumLock, ScrollLock) -> touch nothing
     if (IsBareModifierOrToggleKey(wParam)) {
+        return S_OK;
+    }
+
+    // Non-Vietnamese Global Keyboard mode (EN, ES, PT, FR, DE, ID, IT):
+    // Pass through 100% of typing keys untouched; only intercept a boundary key when
+    // it triggers Auto-Fix/Auto-Accent/Macro replacement, or Backspace for 1-step undo.
+    if (m_typingLanguage != 0u) {
+        if (hasCtrl || hasAlt || hasWin) {
+            const bool isPlainCtrl = hasCtrl && !hasAlt && !hasWin;
+            if (isPlainCtrl && (wParam == 'A' || wParam == 'V' || wParam == 'X' ||
+                                wParam == 'Z' || wParam == 'Y' || wParam == 'L')) {
+                ResetComposingSession();
+            }
+            return S_OK;
+        }
+        if (IsNavigationOrLineBreakKey(wParam)) {
+            ResetComposingSession();
+            EndActiveComposition(pic);
+            return S_OK;
+        }
+        if (wParam == VK_BACK) {
+            if (HasLatinPendingUndoSession()) {
+                *pfEaten = TRUE;
+            } else {
+                FeedBackspaceSession();
+            }
+            return S_OK;
+        }
+        if ((wParam >= 'A' && wParam <= 'Z') || IsPrintableNonAlphaVk(wParam)) {
+            WCHAR ch = 0;
+            if (TranslatePassiveKey(wParam, lParam, ch) == PassiveKeyKind::AsciiPrintable) {
+                if (WillLatinBoundaryReplaceSession(static_cast<uint32_t>(ch))) {
+                    *pfEaten = TRUE;
+                    return S_OK;
+                }
+                FeedCharSession(static_cast<uint32_t>(ch));
+                return S_OK;
+            }
+            ResetComposingSession();
+            return S_OK;
+        }
         return S_OK;
     }
 
@@ -1619,16 +2083,22 @@ STDMETHODIMP CVieLotusTIP::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARAM 
     }
 
     return S_OK;
+    } catch (...) {
+        ReleaseCompositionRefs();
+        ResetComposingSession();
+        *pfEaten = FALSE;
+        return S_OK;
+    }
 }
 
 STDMETHODIMP CVieLotusTIP::OnKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lParam, BOOL *pfEaten) {
     if (!pfEaten) return E_POINTER;
     *pfEaten = FALSE;
+    TipRefGuard refGuard(this);
+    try {
 
 
-    if (GetLocalPrefsRevision() != m_lastPrefsRevision) {
-        ReloadUserPreferences();
-    }
+    SyncPreferencesIfStale(false, true);
 
     const bool hasCtrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
     const bool hasShift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
@@ -1643,29 +2113,77 @@ STDMETHODIMP CVieLotusTIP::OnKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lPar
         hasAlt,
         hasWin,
         m_isVietnameseMode,
-        contextReadOnly
+        contextReadOnly,
+        static_cast<vielotus_tsf_guard::ToggleHotkeyMode>(m_toggleHotkeyMode),
+        m_isBypassed
     );
 
-    // Hotkey toggle: Ctrl + Space (or Ctrl + Shift + Space); bare Shift + Space is never intercepted
+    // Hotkey toggle: strict Ctrl+Space when enabled and not bypassed; eat repeats without re-toggling
     if (hotkey == vielotus_tsf_guard::HotkeyKind::ToggleVietnamese) {
-        ToggleVietnameseModeFromUi(pic);
+        const bool isKeyRepeat = vielotus_tsf_guard::IsKeyRepeatLParam(static_cast<uint64_t>(lParam));
+        if (vielotus_tsf_guard::ShouldExecuteHotkeyOnKeyDown(hotkey, isKeyRepeat)) {
+            SyncPreferencesIfStale(true, true);
+            CycleNextLanguageFromUi(pic);
+        }
         *pfEaten = TRUE;
         return S_OK;
     }
 
-    // Hotkey: Ctrl + Shift + S -> Open Sen Viet Settings Window (only when VN mode is ON & context writable)
+    // Hotkey: Ctrl + Shift + S -> Open SenBoard Settings Window
     if (hotkey == vielotus_tsf_guard::HotkeyKind::OpenSettings) {
         OpenSettingsWindowFromTip();
         *pfEaten = TRUE;
         return S_OK;
     }
 
-    if (!m_isVietnameseMode) {
+    if (m_isBypassed) {
         if (m_pComposition) {
             if (pic) {
                 EndActiveComposition(pic);
             } else {
                 ReleaseCompositionRefs();
+            }
+        }
+        return S_OK;
+    }
+
+    if (m_typingLanguage != 0u) {
+        if (contextReadOnly || !pic || IsBareModifierOrToggleKey(wParam) || hasCtrl || hasAlt || hasWin) {
+            return S_OK;
+        }
+        if (IsNavigationOrLineBreakKey(wParam)) {
+            ResetComposingSession();
+            EndActiveComposition(pic);
+            return S_OK;
+        }
+        if (wParam == VK_BACK) {
+            if (HasLatinPendingUndoSession()) {
+                const int32_t action = FeedBackspaceSession();
+                if (action == VIELOTUS_ACTION_REPLACE) {
+                    const int32_t bs = GetLastBackspacesSession();
+                    const char *replacement = GetLastTextSession();
+                    const auto outcome = ExecuteEditSession(pic, bs, Utf8ToWide(replacement), false);
+                    ApplyEditOutcome(outcome, pfEaten);
+                }
+            }
+            return S_OK;
+        }
+        BYTE keyState[256];
+        if (!GetKeyboardState(keyState)) {
+            return S_OK;
+        }
+        WCHAR chBuf[4] = {0};
+        int toAsciiRes = ToUnicodeEx(static_cast<UINT>(wParam), HIWORD(lParam) & 0xFF, keyState, chBuf, 4, 0, GetUsQwertyHkl());
+        if (toAsciiRes == 1 && chBuf[0] >= 32 && chBuf[0] <= 126) {
+            const uint32_t codePoint = static_cast<uint32_t>(chBuf[0]);
+            const int32_t action = FeedCharSession(codePoint);
+            if (action == VIELOTUS_ACTION_COMMIT) {
+                const char *committed = GetLastCommitDiffTextSession();
+                const int32_t bs = GetLastCommitDiffBackspacesSession();
+                std::wstring wCommitted = Utf8ToWide(committed);
+                wCommitted += chBuf[0];
+                const auto outcome = ExecuteEditSession(pic, bs, wCommitted, true);
+                ApplyEditOutcome(outcome, pfEaten);
             }
         }
         return S_OK;
@@ -1777,6 +2295,12 @@ STDMETHODIMP CVieLotusTIP::OnKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lPar
     }
 
     return S_OK;
+    } catch (...) {
+        ReleaseCompositionRefs();
+        ResetComposingSession();
+        *pfEaten = FALSE;
+        return S_OK;
+    }
 }
 
 STDMETHODIMP CVieLotusTIP::OnTestKeyUp(ITfContext *pic, WPARAM wParam, LPARAM lParam, BOOL *pfEaten) {
@@ -1813,74 +2337,374 @@ STDMETHODIMP CVieLotusTIP::OnUninitDocumentMgr(ITfDocumentMgr *pdim) {
 }
 
 STDMETHODIMP CVieLotusTIP::OnSetFocus(ITfDocumentMgr *pdimFocus, ITfDocumentMgr *pdimPrevFocus) {
+    TipRefGuard refGuard(this);
+    try {
     if (pdimFocus != nullptr && pdimFocus == pdimPrevFocus) {
+        if (SyncPreferencesIfStale(true, true)) {
+            SyncActiveLanguageProfile();
+        }
         return S_OK;
     }
-    if (pdimFocus != nullptr &&
-        (GetLocalPrefsRevision() != m_lastPrefsRevision ||
-         LoadInputMethodRevision() != m_lastInputMethodRevision ||
-         LoadSettingsRevision() != m_lastSettingsRevision)) {
-        ReloadUserPreferences();
-        SyncActiveLanguageProfile();
-    }
     if (pdimFocus != nullptr) {
+        if (SyncPreferencesIfStale(true, true)) {
+            SyncActiveLanguageProfile();
+        }
         UpdateLanguageBar(false);
     }
     ReleaseCompositionRefs();
     ResetComposingSession();
     return S_OK;
+    } catch (...) {
+        ReleaseCompositionRefs();
+        ResetComposingSession();
+        return S_OK;
+    }
 }
 
 STDMETHODIMP CVieLotusTIP::OnPushContext(ITfContext *pic) {
-    (void)pic;
-    ReleaseCompositionRefs();
-    ResetComposingSession();
+    TipRefGuard refGuard(this);
+    try {
+    ITfContext *pFocusTop = nullptr;
+    if (m_pThreadMgr) {
+        ITfDocumentMgr *pFocusDim = nullptr;
+        if (SUCCEEDED(m_pThreadMgr->GetFocus(&pFocusDim)) && pFocusDim) {
+            pFocusDim->GetTop(&pFocusTop);
+            pFocusDim->Release();
+        }
+    }
+    const bool shouldReset = vielotus_tsf_guard::ShouldResetCompositionOnPushContext(
+        m_pCompositionContext != nullptr,
+        (m_pCompositionContext != nullptr && pFocusTop == m_pCompositionContext),
+        pFocusTop != nullptr,
+        (pFocusTop != nullptr && pic == pFocusTop)
+    );
+    if (pFocusTop) {
+        pFocusTop->Release();
+    }
+    if (shouldReset) {
+        ReleaseCompositionRefs();
+        ResetComposingSession();
+    }
     return S_OK;
+    } catch (...) {
+        ReleaseCompositionRefs();
+        ResetComposingSession();
+        return S_OK;
+    }
 }
 
 STDMETHODIMP CVieLotusTIP::OnPopContext(ITfContext *pic) {
-    (void)pic;
-    ReleaseCompositionRefs();
-    ResetComposingSession();
+    TipRefGuard refGuard(this);
+    try {
+    ITfContext *pFocusTop = nullptr;
+    if (m_pThreadMgr) {
+        ITfDocumentMgr *pFocusDim = nullptr;
+        if (SUCCEEDED(m_pThreadMgr->GetFocus(&pFocusDim)) && pFocusDim) {
+            pFocusDim->GetTop(&pFocusTop);
+            pFocusDim->Release();
+        }
+    }
+    const bool shouldReset = vielotus_tsf_guard::ShouldResetCompositionOnPopContext(
+        m_pCompositionContext != nullptr,
+        (m_pCompositionContext != nullptr && pic == m_pCompositionContext),
+        pFocusTop != nullptr,
+        (pFocusTop != nullptr && pic == pFocusTop)
+    );
+    if (pFocusTop) {
+        pFocusTop->Release();
+    }
+    if (shouldReset) {
+        ReleaseCompositionRefs();
+        ResetComposingSession();
+    }
     return S_OK;
+    } catch (...) {
+        ReleaseCompositionRefs();
+        ResetComposingSession();
+        return S_OK;
+    }
 }
 
 STDMETHODIMP CVieLotusTIP::OnActivated(REFCLSID clsid, REFGUID guidProfile, BOOL fActivated) {
+    (void)guidProfile;
+    TipRefGuard refGuard(this);
+    try {
     if (fActivated && IsEqualCLSID(clsid, CLSID_VieLotusTIP)) {
-        bool hasTargetVni = false;
-        bool targetVni = m_isVniMode;
-        if (IsEqualGUID(guidProfile, GUID_VieLotusProfileVNI)) {
-            hasTargetVni = true;
-            targetVni = true;
-        } else if (IsEqualGUID(guidProfile, GUID_VieLotusProfile)) {
-            hasTargetVni = true;
-            targetVni = false;
-        }
-        if (hasTargetVni) {
-            bool persistedVni = targetVni;
-            const bool hasPersisted = LoadPersistedVniPreference(persistedVni);
-            const bool persistChoice = vielotus_tsf_guard::ShouldPersistOnProfileActivated(
-                m_inProfileSync,
-                hasPersisted,
-                persistedVni,
-                targetVni
-            );
-            ApplyVniMode(targetVni, persistChoice);
-            m_lastInputMethodRevision = LoadInputMethodRevision();
-            m_hasInitializedImRevision = true;
-            if (!m_inProfileSync) {
-                NotifySettingsWindowInputMethodChanged(targetVni);
-            }
-        }
+        ReloadUserPreferences(true);
+        m_lastInputMethodRevision = LoadInputMethodRevision();
+        m_hasInitializedImRevision = true;
+        m_lastPrefsPollTick = GetTickCount64();
+        UpdateLanguageBar(true);
     }
     return S_OK;
+    } catch (...) {
+        return S_OK;
+    }
 }
 
 STDMETHODIMP CVieLotusTIP::OnCompositionTerminated(TfEditCookie ecWrite, ITfComposition *pComposition) {
     (void)ecWrite;
+    TipRefGuard refGuard(this);
+    try {
     if (m_pComposition && (!pComposition || m_pComposition == pComposition)) {
         ReleaseCompositionRefs();
         ClearWordStateSession();
     }
     return S_OK;
+    } catch (...) {
+        ReleaseCompositionRefs();
+        ClearWordStateSession();
+        return S_OK;
+    }
+}
+
+STDMETHODIMP CVieLotusTIP::GetType(GUID *pguid) {
+    if (!pguid) return E_INVALIDARG;
+    *pguid = CLSID_VieLotusTIP;
+    return S_OK;
+}
+
+STDMETHODIMP CVieLotusTIP::GetDescription(BSTR *pbstrDesc) {
+    if (!pbstrDesc) return E_INVALIDARG;
+    *pbstrDesc = SysAllocString(L"SenBoard");
+    return (*pbstrDesc != nullptr) ? S_OK : E_OUTOFMEMORY;
+}
+
+STDMETHODIMP CVieLotusTIP::GetFunction(REFGUID rguid, REFIID riid, IUnknown **ppunk) {
+    if (!ppunk) return E_INVALIDARG;
+    *ppunk = nullptr;
+    if ((IsEqualGUID(rguid, GUID_NULL) || IsEqualGUID(rguid, CLSID_VieLotusTIP)) &&
+        (IsEqualIID(riid, IID_ITfFnConfigure_Compat) ||
+         IsEqualIID(riid, IID_ITfFunction_Compat) ||
+         IsEqualIID(riid, IID_IUnknown))) {
+        ITfFnConfigure *pFn = static_cast<ITfFnConfigure *>(this);
+        pFn->AddRef();
+        *ppunk = static_cast<IUnknown *>(pFn);
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+
+STDMETHODIMP CVieLotusTIP::GetDisplayName(BSTR *pbstrName) {
+    if (!pbstrName) return E_INVALIDARG;
+    *pbstrName = SysAllocString(L"SenBoard Settings");
+    return (*pbstrName != nullptr) ? S_OK : E_OUTOFMEMORY;
+}
+
+STDMETHODIMP CVieLotusTIP::Show(HWND hwndParent, LANGID langid, REFGUID rguidProfile) {
+    (void)hwndParent;
+    (void)langid;
+    (void)rguidProfile;
+    TipRefGuard refGuard(this);
+    try {
+        OpenSettingsWindowFromTip();
+        return S_OK;
+    } catch (...) {
+        return E_FAIL;
+    }
+}
+
+namespace {
+
+TF_DISPLAYATTRIBUTE MakeNoUnderlineDisplayAttribute() {
+    TF_DISPLAYATTRIBUTE attr{};
+    attr.crText.type = TF_CT_NONE;
+    attr.crBk.type = TF_CT_NONE;
+    attr.lsStyle = TF_LS_NONE;
+    attr.fBoldLine = FALSE;
+    attr.crLine.type = TF_CT_NONE;
+    attr.bAttr = TF_ATTR_INPUT;
+    return attr;
+}
+
+class CDisplayAttributeInfoNoUnderline final : public ITfDisplayAttributeInfo {
+public:
+    CDisplayAttributeInfoNoUnderline() : m_attr(MakeNoUnderlineDisplayAttribute()) {
+        DllAddRef();
+    }
+    ~CDisplayAttributeInfoNoUnderline() {
+        DllRelease();
+    }
+
+    STDMETHODIMP QueryInterface(REFIID riid, void **ppvObj) override {
+        if (!ppvObj) return E_POINTER;
+        *ppvObj = nullptr;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_ITfDisplayAttributeInfo_Compat)) {
+            *ppvObj = static_cast<ITfDisplayAttributeInfo *>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+
+    STDMETHODIMP_(ULONG) AddRef() override {
+        return static_cast<ULONG>(m_cRef.fetch_add(1, std::memory_order_relaxed) + 1);
+    }
+
+    STDMETHODIMP_(ULONG) Release() override {
+        LONG cRef = m_cRef.fetch_sub(1, std::memory_order_relaxed) - 1;
+        if (cRef == 0) {
+            delete this;
+        }
+        return static_cast<ULONG>(cRef);
+    }
+
+    STDMETHODIMP GetGUID(GUID *pguid) override {
+        if (!pguid) return E_INVALIDARG;
+        *pguid = GUID_VieLotusDisplayAttrNoUnderline;
+        return S_OK;
+    }
+
+    STDMETHODIMP GetDescription(BSTR *pbstrDesc) override {
+        if (!pbstrDesc) return E_INVALIDARG;
+        *pbstrDesc = SysAllocString(L"SenBoard No-Underline Composition");
+        return (*pbstrDesc != nullptr) ? S_OK : E_OUTOFMEMORY;
+    }
+
+    STDMETHODIMP GetAttributeInfo(TF_DISPLAYATTRIBUTE *pda) override {
+        if (!pda) return E_INVALIDARG;
+        *pda = m_attr;
+        return S_OK;
+    }
+
+    STDMETHODIMP SetAttributeInfo(const TF_DISPLAYATTRIBUTE *pda) override {
+        if (!pda) return E_INVALIDARG;
+        m_attr = *pda;
+        return S_OK;
+    }
+
+    STDMETHODIMP Reset() override {
+        m_attr = MakeNoUnderlineDisplayAttribute();
+        return S_OK;
+    }
+
+private:
+    std::atomic<LONG> m_cRef{1};
+    TF_DISPLAYATTRIBUTE m_attr;
+};
+
+class CEnumDisplayAttributeInfo final : public IEnumTfDisplayAttributeInfo {
+public:
+    explicit CEnumDisplayAttributeInfo(ULONG index = 0) : m_index(index) {
+        DllAddRef();
+    }
+    ~CEnumDisplayAttributeInfo() {
+        DllRelease();
+    }
+
+    STDMETHODIMP QueryInterface(REFIID riid, void **ppvObj) override {
+        if (!ppvObj) return E_POINTER;
+        *ppvObj = nullptr;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IEnumTfDisplayAttributeInfo_Compat)) {
+            *ppvObj = static_cast<IEnumTfDisplayAttributeInfo *>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+
+    STDMETHODIMP_(ULONG) AddRef() override {
+        return static_cast<ULONG>(m_cRef.fetch_add(1, std::memory_order_relaxed) + 1);
+    }
+
+    STDMETHODIMP_(ULONG) Release() override {
+        LONG cRef = m_cRef.fetch_sub(1, std::memory_order_relaxed) - 1;
+        if (cRef == 0) {
+            delete this;
+        }
+        return static_cast<ULONG>(cRef);
+    }
+
+    STDMETHODIMP Clone(IEnumTfDisplayAttributeInfo **ppEnum) override {
+        if (!ppEnum) return E_INVALIDARG;
+        *ppEnum = new (std::nothrow) CEnumDisplayAttributeInfo(m_index);
+        return (*ppEnum != nullptr) ? S_OK : E_OUTOFMEMORY;
+    }
+
+    STDMETHODIMP Next(ULONG ulCount, ITfDisplayAttributeInfo **rgInfo, ULONG *pcFetched) override {
+        if (ulCount == 0) {
+            if (pcFetched) *pcFetched = 0;
+            return S_OK;
+        }
+        if (!rgInfo) return E_INVALIDARG;
+        if (ulCount > 1 && !pcFetched) return E_INVALIDARG;
+
+        ULONG fetched = 0;
+        while (fetched < ulCount && m_index < kItemCount) {
+            ITfDisplayAttributeInfo *pInfo = new (std::nothrow) CDisplayAttributeInfoNoUnderline();
+            if (!pInfo) {
+                for (ULONG i = 0; i < fetched; ++i) {
+                    rgInfo[i]->Release();
+                    rgInfo[i] = nullptr;
+                }
+                if (pcFetched) *pcFetched = 0;
+                return E_OUTOFMEMORY;
+            }
+            rgInfo[fetched++] = pInfo;
+            ++m_index;
+        }
+        if (pcFetched) {
+            *pcFetched = fetched;
+        }
+        return (fetched == ulCount) ? S_OK : S_FALSE;
+    }
+
+    STDMETHODIMP Reset() override {
+        m_index = 0;
+        return S_OK;
+    }
+
+    STDMETHODIMP Skip(ULONG ulCount) override {
+        const ULONG remaining = (m_index < kItemCount) ? (kItemCount - m_index) : 0;
+        if (ulCount <= remaining) {
+            m_index += ulCount;
+            return S_OK;
+        }
+        m_index = kItemCount;
+        return S_FALSE;
+    }
+
+private:
+    static constexpr ULONG kItemCount = 1;
+    std::atomic<LONG> m_cRef{1};
+    ULONG m_index{0};
+};
+
+} // namespace
+
+TfGuidAtom CVieLotusTIP::EnsureDisplayAttributeGuidAtom() {
+    if (m_gaDisplayAttrNoUnderline != TF_INVALID_GUIDATOM) {
+        return m_gaDisplayAttrNoUnderline;
+    }
+    ITfCategoryMgr *pCategoryMgr = nullptr;
+    if (SUCCEEDED(CoCreateInstance(
+            CLSID_TF_CategoryMgr,
+            nullptr,
+            CLSCTX_INPROC_SERVER,
+            IID_ITfCategoryMgr,
+            reinterpret_cast<void **>(&pCategoryMgr))) && pCategoryMgr) {
+        TfGuidAtom atom = TF_INVALID_GUIDATOM;
+        if (SUCCEEDED(pCategoryMgr->RegisterGUID(GUID_VieLotusDisplayAttrNoUnderline, &atom)) &&
+            atom != TF_INVALID_GUIDATOM) {
+            m_gaDisplayAttrNoUnderline = atom;
+        }
+        pCategoryMgr->Release();
+    }
+    return m_gaDisplayAttrNoUnderline;
+}
+
+STDMETHODIMP CVieLotusTIP::EnumDisplayAttributeInfo(IEnumTfDisplayAttributeInfo **ppEnum) {
+    if (!ppEnum) return E_INVALIDARG;
+    *ppEnum = new (std::nothrow) CEnumDisplayAttributeInfo(0);
+    return (*ppEnum != nullptr) ? S_OK : E_OUTOFMEMORY;
+}
+
+STDMETHODIMP CVieLotusTIP::GetDisplayAttributeInfo(REFGUID guid, ITfDisplayAttributeInfo **ppInfo) {
+    if (!ppInfo) return E_INVALIDARG;
+    *ppInfo = nullptr;
+    if (IsEqualGUID(guid, GUID_VieLotusDisplayAttrNoUnderline)) {
+        *ppInfo = new (std::nothrow) CDisplayAttributeInfoNoUnderline();
+        return (*ppInfo != nullptr) ? S_OK : E_OUTOFMEMORY;
+    }
+    return E_INVALIDARG;
 }

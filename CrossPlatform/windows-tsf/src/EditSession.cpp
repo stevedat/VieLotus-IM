@@ -24,7 +24,55 @@ bool IsWin32EditOrRichEditHwnd(HWND hwnd) {
     return wcsstr(clsName, L"edit") != nullptr;
 }
 
+void ClearCompositionDisplayAttribute(
+    ITfContext *pContext,
+    TfEditCookie ec,
+    ITfComposition *pComp
+) {
+    if (!pContext || !pComp) {
+        return;
+    }
+    ITfRange *pCompRange = nullptr;
+    if (SUCCEEDED(pComp->GetRange(&pCompRange)) && pCompRange) {
+        ITfProperty *pProp = nullptr;
+        if (SUCCEEDED(pContext->GetProperty(GUID_PROP_ATTRIBUTE_Compat, &pProp)) && pProp) {
+            pProp->Clear(ec, pCompRange);
+            pProp->Release();
+        }
+        pCompRange->Release();
+    }
+}
+
+HRESULT ApplyCompositionDisplayAttribute(
+    ITfContext *pContext,
+    TfEditCookie ec,
+    ITfComposition *pComp,
+    TfGuidAtom displayAttrAtom
+) {
+    if (!pContext || !pComp || displayAttrAtom == TF_INVALID_GUIDATOM) {
+        return S_FALSE;
+    }
+    ITfRange *pCompRange = nullptr;
+    HRESULT hr = pComp->GetRange(&pCompRange);
+    if (FAILED(hr) || !pCompRange) {
+        return FAILED(hr) ? hr : E_FAIL;
+    }
+    ITfProperty *pProp = nullptr;
+    hr = pContext->GetProperty(GUID_PROP_ATTRIBUTE_Compat, &pProp);
+    if (SUCCEEDED(hr) && pProp) {
+        VARIANT var{};
+        VariantInit(&var);
+        var.vt = VT_I4;
+        var.lVal = static_cast<LONG>(displayAttrAtom);
+        hr = pProp->SetValue(ec, pCompRange, &var);
+        pProp->Release();
+    }
+    pCompRange->Release();
+    return hr;
+}
+
 void SafeEndAndClearComposition(
+    ITfContext *pContext,
     TfEditCookie ec,
     ITfComposition **ppComposition,
     ITfContext **ppCompositionContext
@@ -32,6 +80,8 @@ void SafeEndAndClearComposition(
     if (ppComposition && *ppComposition) {
         ITfComposition *pComp = *ppComposition;
         *ppComposition = nullptr;
+        ITfContext *pClearCtx = pContext ? pContext : (ppCompositionContext ? *ppCompositionContext : nullptr);
+        ClearCompositionDisplayAttribute(pClearCtx, ec, pComp);
         if (ppCompositionContext && *ppCompositionContext) {
             (*ppCompositionContext)->Release();
             *ppCompositionContext = nullptr;
@@ -58,6 +108,50 @@ void SafeReleaseStaleComposition(
     }
 }
 
+bool IsUrlOrSearchInputScope(ITfContext *pContext, TfEditCookie ec, ITfRange *pRange, int32_t *outFirstScope = nullptr) {
+    if (outFirstScope) {
+        *outFirstScope = -1;
+    }
+    if (!pContext || !pRange) {
+        return false;
+    }
+    ITfReadOnlyProperty *pProp = nullptr;
+    if (FAILED(pContext->GetAppProperty(GUID_PROP_INPUTSCOPE_Compat, &pProp)) || !pProp) {
+        return false;
+    }
+    VARIANT var{};
+    VariantInit(&var);
+    bool matched = false;
+    if (SUCCEEDED(pProp->GetValue(ec, pRange, &var))) {
+        if (var.vt == VT_UNKNOWN && var.punkVal != nullptr) {
+            ITfInputScope *pInputScope = nullptr;
+            if (SUCCEEDED(var.punkVal->QueryInterface(
+                    IID_ITfInputScope_Compat,
+                    reinterpret_cast<void **>(&pInputScope))) &&
+                pInputScope) {
+                InputScope *prgScopes = nullptr;
+                UINT cScopes = 0;
+                if (SUCCEEDED(pInputScope->GetInputScopes(&prgScopes, &cScopes)) && prgScopes) {
+                    if (cScopes > 0 && outFirstScope) {
+                        *outFirstScope = static_cast<int32_t>(prgScopes[0]);
+                    }
+                    for (UINT i = 0; i < cScopes; ++i) {
+                        if (vielotus_tsf_guard::ShouldForceCompositionForInputScope(static_cast<int32_t>(prgScopes[i]))) {
+                            matched = true;
+                            break;
+                        }
+                    }
+                    CoTaskMemFree(prgScopes);
+                }
+                pInputScope->Release();
+            }
+        }
+        VariantClear(&var);
+    }
+    pProp->Release();
+    return matched;
+}
+
 } // namespace
 
 CEditSession::CEditSession(
@@ -68,24 +162,44 @@ CEditSession::CEditSession(
     bool bKeepComposition,
     ITfComposition **ppComposition,
     ITfContext **ppCompositionContext,
-    ITfCompositionSink *pCompositionSink
+    ITfCompositionSink *pCompositionSink,
+    bool bAutoGuardInputScope,
+    TfGuidAtom displayAttrAtom,
+    const bool *pOwnerActive,
+    bool bAllowClearSelectionRetry,
+    bool bIsCuasTransitory
 ) : m_pContext(pContext),
     m_backspaces(backspaces),
     m_insertText(insertText),
     m_bCommit(bCommit),
     m_bKeepComposition(bKeepComposition),
+    m_bAutoGuardInputScope(bAutoGuardInputScope),
+    m_bAllowClearSelectionRetry(bAllowClearSelectionRetry),
+    m_bIsCuasTransitory(bIsCuasTransitory),
+    m_displayAttrAtom(displayAttrAtom),
     m_ppComposition(ppComposition),
     m_ppCompositionContext(ppCompositionContext),
-    m_pCompositionSink(pCompositionSink) {
+    m_pCompositionSink(pCompositionSink),
+    m_pOwnerActive(pOwnerActive) {
+    DllAddRef();
     if (m_pContext) {
         m_pContext->AddRef();
+    }
+    if (m_pCompositionSink) {
+        m_pCompositionSink->AddRef();
     }
 }
 
 CEditSession::~CEditSession() {
+    if (m_pCompositionSink) {
+        m_pCompositionSink->Release();
+        m_pCompositionSink = nullptr;
+    }
     if (m_pContext) {
         m_pContext->Release();
+        m_pContext = nullptr;
     }
+    DllRelease();
 }
 
 STDMETHODIMP CEditSession::QueryInterface(REFIID riid, void **ppvObj) {
@@ -113,14 +227,32 @@ STDMETHODIMP_(ULONG) CEditSession::Release() {
 }
 
 STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
+    try {
     m_executed = true;
     m_deleteRefused = false;
     m_actualShifted = 0;
     m_hrSetText = S_OK;
+    m_inputScopeMatched = false;
+    m_firstInputScope = -1;
+    m_effectiveKeepComposition = false;
+    m_usedWin32EditPath = false;
+    m_hrShift = S_OK;
+    m_hrStartComp = S_OK;
+    m_displayAttrApplied = false;
+    m_hrDisplayAttr = S_OK;
+    m_clearedSelectionPendingRetry = false;
 
     if (!m_pContext) {
         m_hrSetText = E_FAIL;
         return E_FAIL;
+    }
+
+    // If the owning TIP was deactivated while this edit session was queued asynchronously (TF_S_ASYNC),
+    // safely end any lingering composition and return without mutating or opening a new composition.
+    if (m_pOwnerActive && !(*m_pOwnerActive)) {
+        SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
+        m_hrSetText = S_OK;
+        return S_OK;
     }
 
     if (m_ppComposition && *m_ppComposition &&
@@ -131,7 +263,7 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
 
     // Pure composition-termination session (e.g. before non-eaten Enter/Tab/Arrow key)
     if (m_backspaces == 0 && m_insertText.empty() && !m_bKeepComposition) {
-        SafeEndAndClearComposition(ec, m_ppComposition, m_ppCompositionContext);
+        SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
         return S_OK;
     }
 
@@ -141,7 +273,8 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
     // synchronously via EM_GETSEL / EM_SETSEL / EM_REPLACESEL without opening an ITfComposition.
     HWND hFocusTop = GetFocus();
     if (IsClassicWin32EditHwnd(hFocusTop)) {
-        SafeEndAndClearComposition(ec, m_ppComposition, m_ppCompositionContext);
+        m_usedWin32EditPath = true;
+        SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
         if ((GetWindowLongW(hFocusTop, GWL_STYLE) & ES_READONLY) != 0) {
             m_hrSetText = TS_E_READONLY;
             return TS_E_READONLY;
@@ -189,14 +322,14 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
 
     // Get current caret selection
     if (FAILED(m_pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &sel, &cFetched)) || cFetched == 0) {
-        SafeEndAndClearComposition(ec, m_ppComposition, m_ppCompositionContext);
+        SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
         m_hrSetText = E_FAIL;
         return E_FAIL;
     }
 
     ITfRange *pRange = sel.range;
     if (!pRange) {
-        SafeEndAndClearComposition(ec, m_ppComposition, m_ppCompositionContext);
+        SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
         m_hrSetText = E_FAIL;
         return E_FAIL;
     }
@@ -205,12 +338,217 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
     pRange->IsEmpty(ec, &fWasEmpty);
     m_wasEmpty = (fWasEmpty != FALSE);
 
-    // If backspaces > 0 and there was no active selection, expand range backwards
+    // Canonical CUAS (TS_SS_TRANSITORY) composition path (Microsoft SampleIME / Google Mozc /
+    // Rime WeaselTSF):
+    // On IMM32-wrapped CUAS hosts (Python IDLE / Tkinter TkChild, conhost, Java Swing, PuTTY,
+    // Scintilla), writing char #1 into a pre-StartComposition GetSelection() range and mutating
+    // partial sub-ranges + backward ITfComposition::ShiftStart() drops char #1 from CUAS's
+    // GCS_COMPSTR / GCS_RESULTSTR span ("rừng" -> "ừng", "rồi" -> "ồi").
+    // Start composition via ITfInsertAtSelection(TF_IAS_QUERYONLY) and perform EVERY read and
+    // full-word replacement atomically through (*m_ppComposition)->GetRange()->SetText(...).
+    // Strictly gated on m_bIsCuasTransitory so Chrome/Edge/Word/WinUI/Win32 Edit are untouched.
+    if (m_bIsCuasTransitory &&
+        m_ppComposition != nullptr &&
+        fWasEmpty &&
+        (*m_ppComposition != nullptr || (m_bKeepComposition && !m_insertText.empty()))) {
+        if (*m_ppComposition == nullptr) {
+            ITfRange *pInsertRange = nullptr;
+            ITfInsertAtSelection *pInsertAtSel = nullptr;
+            if (SUCCEEDED(m_pContext->QueryInterface(
+                    IID_ITfInsertAtSelection_Compat,
+                    reinterpret_cast<void **>(&pInsertAtSel))) && pInsertAtSel) {
+                if (FAILED(pInsertAtSel->InsertTextAtSelection(
+                        ec, TF_IAS_QUERYONLY, nullptr, 0, &pInsertRange))) {
+                    pInsertRange = nullptr;
+                }
+                pInsertAtSel->Release();
+            }
+            ITfRange *pStartTarget = pInsertRange ? pInsertRange : pRange;
+            ITfContextComposition *pCtxComp = nullptr;
+            if (SUCCEEDED(m_pContext->QueryInterface(
+                    IID_ITfContextComposition,
+                    reinterpret_cast<void **>(&pCtxComp))) && pCtxComp) {
+                ITfComposition *pNewComp = nullptr;
+                m_hrStartComp = pCtxComp->StartComposition(ec, pStartTarget, m_pCompositionSink, &pNewComp);
+                pCtxComp->Release();
+                if (SUCCEEDED(m_hrStartComp) && pNewComp) {
+                    *m_ppComposition = pNewComp;
+                    if (m_ppCompositionContext) {
+                        if (*m_ppCompositionContext) {
+                            (*m_ppCompositionContext)->Release();
+                        }
+                        *m_ppCompositionContext = m_pContext;
+                        m_pContext->AddRef();
+                    }
+                } else if (pNewComp) {
+                    pNewComp->Release();
+                }
+            }
+            if (pInsertRange) {
+                pInsertRange->Release();
+            }
+        }
+
+        if (*m_ppComposition != nullptr) {
+            ITfRange *pCompRange = nullptr;
+            HRESULT hrCompRange = (*m_ppComposition)->GetRange(&pCompRange);
+            if (SUCCEEDED(hrCompRange) && pCompRange) {
+                WCHAR existingBuf[256] = {};
+                size_t existingLen = 0u;
+                bool existingTruncated = false;
+                bool readOk = false;
+                ITfRange *pReadClone = nullptr;
+                if (SUCCEEDED(pCompRange->Clone(&pReadClone)) && pReadClone) {
+                    readOk = true;
+                    for (;;) {
+                        WCHAR chunk[64] = {};
+                        ULONG cchGot = 0;
+                        HRESULT hrGet = pReadClone->GetText(ec, TF_TF_MOVESTART, chunk, 64, &cchGot);
+                        if (FAILED(hrGet)) {
+                            readOk = false;
+                            break;
+                        }
+                        if (cchGot == 0) {
+                            break;
+                        }
+                        if (existingLen + cchGot > 256u) {
+                            existingTruncated = true;
+                            break;
+                        }
+                        for (ULONG i = 0; i < cchGot; ++i) {
+                            existingBuf[existingLen + i] = chunk[i];
+                        }
+                        existingLen += cchGot;
+                    }
+                    pReadClone->Release();
+                }
+
+                WCHAR newCompBuf[384] = {};
+                size_t newCompLen = 0u;
+                int32_t effBs = 0;
+                const auto cuasStatus = (!readOk || existingTruncated)
+                    ? vielotus_tsf_guard::CuasCompEditStatus::Refuse
+                    : vielotus_tsf_guard::ComputeCuasCompositionReplacement(
+                          existingBuf,
+                          existingLen,
+                          m_backspaces,
+                          m_insertText.c_str(),
+                          m_insertText.size(),
+                          m_bCommit,
+                          newCompBuf,
+                          384u,
+                          newCompLen,
+                          effBs
+                      );
+                m_actualShifted = -static_cast<LONG>(effBs);
+
+                if (cuasStatus == vielotus_tsf_guard::CuasCompEditStatus::Refuse) {
+                    pCompRange->Release();
+                    SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
+                    pRange->Release();
+                    m_deleteRefused = true;
+                    m_hrSetText = S_FALSE;
+                    return S_FALSE;
+                }
+
+                m_hrSetText = pCompRange->SetText(ec, 0, newCompBuf, static_cast<LONG>(newCompLen));
+                if (FAILED(m_hrSetText)) {
+                    pCompRange->Release();
+                    SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
+                    pRange->Release();
+                    return m_hrSetText;
+                }
+
+                pCompRange->Collapse(ec, TF_ANCHOR_END);
+                TF_SELECTION compSel{};
+                compSel.range = pCompRange;
+                compSel.style.ase = TF_AE_NONE;
+                compSel.style.fInterimChar = FALSE;
+                m_pContext->SetSelection(ec, 1, &compSel);
+                pCompRange->Release();
+
+                if (m_bKeepComposition && newCompLen > 0u) {
+                    m_effectiveKeepComposition = true;
+                    if (m_displayAttrAtom != TF_INVALID_GUIDATOM) {
+                        m_hrDisplayAttr = ApplyCompositionDisplayAttribute(
+                            m_pContext, ec, *m_ppComposition, m_displayAttrAtom
+                        );
+                        m_displayAttrApplied = SUCCEEDED(m_hrDisplayAttr);
+                    }
+                } else {
+                    m_effectiveKeepComposition = false;
+                    SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
+                }
+
+                pRange->Release();
+                return S_OK;
+            }
+        }
+    }
+
+    // If backspaces > 0 and there was no active selection, expand range backwards.
+    // In Direct Mode (Hide Underline ON) inside browser URL / search bars (IS_URL=1, IS_SEARCH=50/52),
+    // inline autocomplete highlights a reversed selection {end, start} after the user's caret (!fWasEmpty).
+    // Step 1 deletes ONLY [selStart, selEnd] via empty SetText("") so Chromium runs forward
+    // SetEditableSelectionRange + ExtendSelectionAndDelete(0, 0) and suppresses autocomplete re-injection,
+    // then Step 2 (immediately in CVieLotusTIP::ReplaceText) runs ShiftStart(-m_backspaces) + SetText(out)
+    // on the cleanly collapsed caret with zero underline.
     LONG cchShifted = 0;
     if (m_backspaces > 0 && fWasEmpty) {
         HRESULT hrShift = pRange->ShiftStart(ec, -m_backspaces, &cchShifted, nullptr);
+        m_hrShift = hrShift;
         if (FAILED(hrShift)) {
             cchShifted = 0;
+        }
+    } else if (m_backspaces > 0 && !fWasEmpty) {
+        int32_t preScope = -1;
+        const bool scopeForcesComp = IsUrlOrSearchInputScope(m_pContext, ec, pRange, &preScope);
+        m_firstInputScope = preScope;
+        const bool preEffectiveKeepComp =
+            m_ppComposition != nullptr &&
+            (m_bKeepComposition || (m_bAutoGuardInputScope && scopeForcesComp));
+
+        int32_t probePreShift = 0;
+        if (!preEffectiveKeepComp &&
+            m_bAllowClearSelectionRetry &&
+            vielotus_tsf_guard::IsInlineAutocompleteInputScope(preScope)) {
+            ITfRange *pProbe = nullptr;
+            if (SUCCEEDED(pRange->Clone(&pProbe)) && pProbe) {
+                pProbe->Collapse(ec, TF_ANCHOR_START);
+                LONG probeMoved = 0;
+                if (SUCCEEDED(pProbe->ShiftStart(ec, -m_backspaces, &probeMoved, nullptr)) && probeMoved < 0) {
+                    probePreShift = static_cast<int32_t>(-probeMoved);
+                }
+                pProbe->Release();
+            }
+        }
+
+        if (vielotus_tsf_guard::ShouldUseTwoStepAutocompleteClear(
+                m_backspaces,
+                false,
+                preEffectiveKeepComp,
+                m_bAllowClearSelectionRetry,
+                preScope,
+                probePreShift
+            )) {
+            m_hrSetText = pRange->SetText(ec, 0, L"", 0);
+            if (SUCCEEDED(m_hrSetText)) {
+                pRange->Collapse(ec, TF_ANCHOR_START);
+                sel.style.ase = TF_AE_NONE;
+                sel.style.fInterimChar = FALSE;
+                m_pContext->SetSelection(ec, 1, &sel);
+                m_clearedSelectionPendingRetry = true;
+            }
+            pRange->Release();
+            return m_hrSetText;
+        }
+
+        if (vielotus_tsf_guard::IsInlineAutocompleteInputScope(preScope)) {
+            HRESULT hrShift = pRange->ShiftStart(ec, -m_backspaces, &cchShifted, nullptr);
+            m_hrShift = hrShift;
+            if (FAILED(hrShift)) {
+                cchShifted = 0;
+            }
         }
     }
     m_actualShifted = cchShifted;
@@ -226,7 +564,7 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
         win32SelEmpty = (win32SelStart == win32SelEnd);
     }
 
-    const auto shiftPlan = vielotus_tsf_guard::PlanRangeShiftEdit(
+    auto shiftPlan = vielotus_tsf_guard::PlanRangeShiftEdit(
         m_backspaces,
         actualShifted,
         fWasEmpty != FALSE,
@@ -236,10 +574,27 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
     );
 
     if (shiftPlan == vielotus_tsf_guard::ShiftEditPlan::RefuseNoMutation) {
+        size_t secondWordStart = 0u;
+        if (vielotus_tsf_guard::TryClampCuasTwoWordRetroCommit(
+                m_bIsCuasTransitory,
+                m_bCommit,
+                fWasEmpty != FALSE,
+                m_backspaces,
+                actualShifted,
+                m_insertText.c_str(),
+                m_insertText.size(),
+                secondWordStart
+            )) {
+            m_insertText.erase(0, secondWordStart);
+            shiftPlan = vielotus_tsf_guard::ShiftEditPlan::ApplyFullRange;
+        }
+    }
+
+    if (shiftPlan == vielotus_tsf_guard::ShiftEditPlan::RefuseNoMutation) {
         // Host shifted 0 or only part of the requested backspaces (e.g. non-standard game chat
         // control or externally cleared/truncated field). Abort with zero mutation so replacement
         // text can never duplicate or overwrite unrelated characters.
-        SafeEndAndClearComposition(ec, m_ppComposition, m_ppCompositionContext);
+        SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
         pRange->Release();
         m_deleteRefused = true;
         m_hrSetText = S_FALSE;
@@ -250,7 +605,8 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
         // End composition metadata without deleting any text first, then re-verify EM_GETSEL
         // and execute ONE atomic EM_SETSEL + EM_REPLACESEL across the full m_backspaces span.
         // If the caret no longer covers m_backspaces, refuse with zero characters deleted.
-        SafeEndAndClearComposition(ec, m_ppComposition, m_ppCompositionContext);
+        m_usedWin32EditPath = true;
+        SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
         DWORD dwStart = 0, dwEnd = 0;
         SendMessageW(hFocus, EM_GETSEL, reinterpret_cast<WPARAM>(&dwStart), reinterpret_cast<LPARAM>(&dwEnd));
         if (!vielotus_tsf_guard::CanWin32AtomicFallbackReplace(
@@ -279,6 +635,7 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
 
     // Anchor composition start with backward gravity before mutating text
     ITfRange *pCompStartAnchor = nullptr;
+    bool rangeExtendedBeforeComp = false;
     if (m_ppComposition && *m_ppComposition) {
         ITfRange *pExistingCompRange = nullptr;
         if (SUCCEEDED((*m_ppComposition)->GetRange(&pExistingCompRange)) && pExistingCompRange) {
@@ -286,6 +643,7 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
                 pCompStartAnchor->Collapse(ec, TF_ANCHOR_START);
                 LONG lCmp = 0;
                 if (SUCCEEDED(pCompStartAnchor->CompareStart(ec, pRange, TF_ANCHOR_START, &lCmp)) && lCmp > 0) {
+                    rangeExtendedBeforeComp = true;
                     pCompStartAnchor->ShiftStartToRange(ec, pRange, TF_ANCHOR_START);
                     pCompStartAnchor->Collapse(ec, TF_ANCHOR_START);
                 }
@@ -306,23 +664,92 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
     if (fWasEmpty && isWin32Edit && !isWin32ReadOnly && win32SelStart < win32SelEnd) {
         SendMessageW(hFocus, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(m_insertText.c_str()));
         handledByWin32Edit = true;
+        m_usedWin32EditPath = true;
         m_hrSetText = S_OK;
     }
 
     if (!handledByWin32Edit) {
+        // Determine effectiveKeepComposition BEFORE SetText so CUAS / TS_SS_TRANSITORY hosts
+        // (conhost.exe, legacy IMM32-wrapped windows) open ITfComposition before char #1 is
+        // written instead of committing char #1 outside the composition buffer.
+        bool effectiveKeepComposition = false;
+        if (m_ppComposition) {
+            effectiveKeepComposition = m_bKeepComposition;
+            m_effectiveKeepComposition = effectiveKeepComposition;
+        }
+
         // Ensure forward gravity on the end anchor so newly inserted text is included in pRange
         pRange->SetGravity(ec, TF_GRAVITY_BACKWARD, TF_GRAVITY_FORWARD);
 
+        if (m_ppComposition && vielotus_tsf_guard::ShouldStartCompositionBeforeSetText(
+                *m_ppComposition != nullptr,
+                effectiveKeepComposition,
+                !m_insertText.empty()
+            )) {
+            ITfContextComposition *pCtxComp = nullptr;
+            if (SUCCEEDED(m_pContext->QueryInterface(IID_ITfContextComposition, reinterpret_cast<void **>(&pCtxComp))) && pCtxComp) {
+                ITfComposition *pNewComp = nullptr;
+                m_hrStartComp = pCtxComp->StartComposition(ec, pRange, m_pCompositionSink, &pNewComp);
+                pCtxComp->Release();
+                if (SUCCEEDED(m_hrStartComp) && pNewComp) {
+                    if (*m_ppComposition) {
+                        (*m_ppComposition)->Release();
+                    }
+                    *m_ppComposition = pNewComp;
+                    if (m_ppCompositionContext) {
+                        if (*m_ppCompositionContext) {
+                            (*m_ppCompositionContext)->Release();
+                        }
+                        *m_ppCompositionContext = m_pContext;
+                        m_pContext->AddRef();
+                    }
+                    if (m_bIsCuasTransitory && m_backspaces == 0) {
+                        ITfRange *pStartedCompRange = nullptr;
+                        if (SUCCEEDED((*m_ppComposition)->GetRange(&pStartedCompRange)) && pStartedCompRange) {
+                            pRange->Release();
+                            pRange = pStartedCompRange;
+                            sel.range = pRange;
+                            pRange->SetGravity(ec, TF_GRAVITY_BACKWARD, TF_GRAVITY_FORWARD);
+                        }
+                    }
+                } else if (pNewComp) {
+                    pNewComp->Release();
+                }
+            }
+        }
+
+        // If this mutation extends before the active composition (e.g. cross-word Smart Bilingual
+        // retroactive restore "lát turn" -> "last turn "), strict TSF hosts like Microsoft Word
+        // (_WwG) return TF_E_RANGE_NOT_COVERED (0x80040507) unless the composition is ended (on commit)
+        // or expanded to cover the full replacement range before SetText.
+        if (m_ppComposition && *m_ppComposition && rangeExtendedBeforeComp) {
+            if (!effectiveKeepComposition) {
+                SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
+            } else if (pCompStartAnchor) {
+                (*m_ppComposition)->ShiftStart(ec, pCompStartAnchor);
+            }
+        }
+
         // Set new text (replaces the selected range)
-        if (!m_insertText.empty()) {
-            m_hrSetText = pRange->SetText(ec, 0, m_insertText.c_str(), static_cast<LONG>(m_insertText.length()));
-        } else if (m_backspaces > 0 || !fWasEmpty) {
-            // Pure backspace delete or active selection delete
-            m_hrSetText = pRange->SetText(ec, 0, L"", 0);
+        auto applySetText = [&]() {
+            if (!m_insertText.empty()) {
+                m_hrSetText = pRange->SetText(ec, 0, m_insertText.c_str(), static_cast<LONG>(m_insertText.length()));
+            } else if (m_backspaces > 0 || !fWasEmpty) {
+                // Pure backspace delete or active selection delete
+                m_hrSetText = pRange->SetText(ec, 0, L"", 0);
+            }
+        };
+        applySetText();
+        if (m_ppComposition && vielotus_tsf_guard::ShouldRetrySetTextAfterEndingComposition(
+                static_cast<int32_t>(m_hrSetText),
+                *m_ppComposition != nullptr
+            )) {
+            SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
+            applySetText();
         }
 
         if (FAILED(m_hrSetText)) {
-            SafeEndAndClearComposition(ec, m_ppComposition, m_ppCompositionContext);
+            SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
             if (pCompStartAnchor) {
                 pCompStartAnchor->Release();
             }
@@ -336,11 +763,14 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
         sel.style.fInterimChar = FALSE;
         m_pContext->SetSelection(ec, 1, &sel);
 
-        // Maintain ITfComposition lifecycle so Chromium TSFTextStore & Univer DocIMEInputController
+        // Maintain ITfComposition lifecycle so Chromium TSFTextStore, CUAS/conhost & Univer
         // track the active syllable via SetCompositionText / CommitText instead of ExtendSelectionAndDelete.
+        // When HideUnderline is ON, omit ITfComposition on normal hosts, and attach a TF_LS_NONE display
+        // attribute (via ITfDisplayAttributeProvider) on hosts/scopes that require an active composition.
         if (m_ppComposition) {
-            if (m_bKeepComposition) {
+            if (effectiveKeepComposition) {
                 if (*m_ppComposition == nullptr) {
+                    // Fallback if the host refused pre-SetText empty-range StartComposition
                     if (pCompStartAnchor) {
                         pCompStartAnchor->ShiftEndToRange(ec, pRange, TF_ANCHOR_END);
                         BOOL fCompEmpty = TRUE;
@@ -348,11 +778,23 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
                         if (!fCompEmpty) {
                             ITfContextComposition *pCtxComp = nullptr;
                             if (SUCCEEDED(m_pContext->QueryInterface(IID_ITfContextComposition, reinterpret_cast<void **>(&pCtxComp))) && pCtxComp) {
-                                pCtxComp->StartComposition(ec, pCompStartAnchor, m_pCompositionSink, m_ppComposition);
+                                ITfComposition *pNewComp = nullptr;
+                                m_hrStartComp = pCtxComp->StartComposition(ec, pCompStartAnchor, m_pCompositionSink, &pNewComp);
                                 pCtxComp->Release();
-                                if (*m_ppComposition && m_ppCompositionContext) {
-                                    *m_ppCompositionContext = m_pContext;
-                                    m_pContext->AddRef();
+                                if (SUCCEEDED(m_hrStartComp) && pNewComp) {
+                                    if (*m_ppComposition) {
+                                        (*m_ppComposition)->Release();
+                                    }
+                                    *m_ppComposition = pNewComp;
+                                    if (m_ppCompositionContext) {
+                                        if (*m_ppCompositionContext) {
+                                            (*m_ppCompositionContext)->Release();
+                                        }
+                                        *m_ppCompositionContext = m_pContext;
+                                        m_pContext->AddRef();
+                                    }
+                                } else if (pNewComp) {
+                                    pNewComp->Release();
                                 }
                             }
                         }
@@ -369,9 +811,13 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
                         pUpdatedCompRange->IsEmpty(ec, &fUpdatedEmpty);
                         pUpdatedCompRange->Release();
                         if (fUpdatedEmpty) {
-                            SafeEndAndClearComposition(ec, m_ppComposition, m_ppCompositionContext);
+                            SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
                         }
                     }
+                }
+                if (*m_ppComposition != nullptr && m_displayAttrAtom != TF_INVALID_GUIDATOM) {
+                    m_hrDisplayAttr = ApplyCompositionDisplayAttribute(m_pContext, ec, *m_ppComposition, m_displayAttrAtom);
+                    m_displayAttrApplied = SUCCEEDED(m_hrDisplayAttr);
                 }
             } else {
                 if (*m_ppComposition != nullptr) {
@@ -380,12 +826,12 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
                         (*m_ppComposition)->ShiftStart(ec, pCompStartAnchor);
                         (*m_ppComposition)->ShiftEnd(ec, pRange);
                     }
-                    SafeEndAndClearComposition(ec, m_ppComposition, m_ppCompositionContext);
+                    SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
                 }
             }
         }
     } else {
-        SafeEndAndClearComposition(ec, m_ppComposition, m_ppCompositionContext);
+        SafeEndAndClearComposition(m_pContext, ec, m_ppComposition, m_ppCompositionContext);
     }
 
     if (pCompStartAnchor) {
@@ -393,4 +839,9 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
     }
     pRange->Release();
     return S_OK;
+    } catch (...) {
+        SafeReleaseStaleComposition(m_ppComposition, m_ppCompositionContext);
+        m_hrSetText = E_FAIL;
+        return E_FAIL;
+    }
 }

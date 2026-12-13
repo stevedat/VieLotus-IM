@@ -196,6 +196,8 @@ static constexpr const wchar_t *kUninstallRegSubKey =
     L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\VieLotusIM";
 static constexpr const wchar_t *kInnoUninstallRegSubKey =
     L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{C7B08E9D-4762-4C97-8B1F-522197A598DE}_is1";
+static constexpr const wchar_t *kNsisUninstallRegSubKey =
+    L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SenBoard_VieLotusIM";
 static constexpr const wchar_t *kLegacyInnoUninstallRegSubKey =
     L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{8E2A7B44-5A1F-4B82-9B7C-123456789ABC}_is1";
 static constexpr const wchar_t *kTipClsidInprocSubKey =
@@ -263,7 +265,8 @@ inline bool HasValidUninstallStringInKey(HKEY hRoot, const wchar_t *subKey) {
 }
 
 inline bool IsUninstallEntryRegistered() {
-    if (HasValidUninstallStringInKey(HKEY_LOCAL_MACHINE, kInnoUninstallRegSubKey)) {
+    if (HasValidUninstallStringInKey(HKEY_LOCAL_MACHINE, kInnoUninstallRegSubKey) ||
+        HasValidUninstallStringInKey(HKEY_LOCAL_MACHINE, kNsisUninstallRegSubKey)) {
         return true;
     }
     if (!HasValidUninstallStringInKey(HKEY_LOCAL_MACHINE, kUninstallRegSubKey)) {
@@ -425,9 +428,9 @@ inline void RegisterWindowsInstalledAppAndShortcuts(const std::wstring &installD
             &hKey,
             nullptr
         ) == ERROR_SUCCESS && hKey) {
-        static const WCHAR kDisplayName[] = L"SenBoard \u2014 Powered by VieLotus Engine";
-        static const WCHAR kDisplayVersion[] = L"2.1.2";
-        static const WCHAR kPublisher[] = L"SenBoard (VieLotus Engine)";
+        static const WCHAR kDisplayName[] = L"SenBoard";
+        static const WCHAR kDisplayVersion[] = L"2.1.3";
+        static const WCHAR kPublisher[] = L"SenBoard";
         static const WCHAR kUrlInfo[] = L"https://senboard.app";
 
         RegSetValueExW(hKey, L"DisplayName", 0, REG_SZ, reinterpret_cast<const BYTE *>(kDisplayName), static_cast<DWORD>(sizeof(kDisplayName)));
@@ -461,11 +464,11 @@ inline void RegisterWindowsInstalledAppAndShortcuts(const std::wstring &installD
         std::wstring groupDir = std::wstring(commonProgs) + L"\\SenBoard";
         CreateDirectoryW(groupDir.c_str(), nullptr);
         CreateShortcutLink(
-            groupDir + L"\\C\u00E0i \u0111\u1EB7t SenBoard (VieLotus).lnk",
+            groupDir + L"\\C\u00E0i \u0111\u1EB7t SenBoard.lnk",
             iconExe,
             L"--settings",
             installDir,
-            L"M\u1EDF b\u1EA3ng \u0111i\u1EC1u khi\u1EC3n SenBoard (VieLotus Engine)",
+            L"M\u1EDF b\u1EA3ng \u0111i\u1EC1u khi\u1EC3n SenBoard",
             icoFile
         );
         CreateShortcutLink(
@@ -473,7 +476,27 @@ inline void RegisterWindowsInstalledAppAndShortcuts(const std::wstring &installD
             uninstallerExe,
             L"--uninstall",
             installDir,
-            L"G\u1EE1 c\u00E0i \u0111\u1EB7t SenBoard (VieLotus Engine)",
+            L"G\u1EE1 c\u00E0i \u0111\u1EB7t SenBoard",
+            icoFile
+        );
+        CreateShortcutLink(
+            std::wstring(commonProgs) + L"\\SenBoard.lnk",
+            iconExe,
+            L"--settings",
+            installDir,
+            L"M\u1EDF b\u1EA3ng \u0111i\u1EC1u khi\u1EC3n SenBoard",
+            icoFile
+        );
+    }
+
+    WCHAR commonDesktop[MAX_PATH] = {};
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_COMMON_DESKTOPDIRECTORY, nullptr, 0, commonDesktop)) && commonDesktop[0] != L'\0') {
+        CreateShortcutLink(
+            std::wstring(commonDesktop) + L"\\SenBoard.lnk",
+            iconExe,
+            L"--settings",
+            installDir,
+            L"M\u1EDF b\u1EA3ng \u0111i\u1EC1u khi\u1EC3n SenBoard",
             icoFile
         );
     }
@@ -586,7 +609,7 @@ inline int RunFullUninstallFlow(bool quiet) {
     if (!quiet) {
         int ans = MessageBoxW(
             nullptr,
-            L"B\u1EA1n c\u00F3 ch\u1EAFc ch\u1EAFn mu\u1ED1n g\u1EE1 c\u00E0i \u0111\u1EB7t SenBoard (VieLotus Engine) kh\u1ECFi m\u00E1y t\u00EDnh kh\u00F4ng?",
+            L"B\u1EA1n c\u00F3 ch\u1EAFc ch\u1EAFn mu\u1ED1n g\u1EE1 c\u00E0i \u0111\u1EB7t SenBoard kh\u1ECFi m\u00E1y t\u00EDnh kh\u00F4ng?",
             L"G\u1EE1 c\u00E0i \u0111\u1EB7t SenBoard",
             MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2 | MB_SETFOREGROUND
         );
@@ -641,7 +664,7 @@ inline int RunFullUninstallFlow(bool quiet) {
     if (!quiet) {
         MessageBoxW(
             nullptr,
-            L"\u0110\u00E3 g\u1EE1 c\u00E0i \u0111\u1EB7t SenBoard (VieLotus Engine) kh\u1ECFi h\u1EC7 th\u1ED1ng th\u00E0nh c\u00F4ng.",
+            L"\u0110\u00E3 g\u1EE1 c\u00E0i \u0111\u1EB7t SenBoard kh\u1ECFi h\u1EC7 th\u1ED1ng th\u00E0nh c\u00F4ng.",
             L"G\u1EE1 c\u00E0i \u0111\u1EB7t SenBoard",
             MB_ICONINFORMATION | MB_OK | MB_SETFOREGROUND
         );

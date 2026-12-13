@@ -4,7 +4,7 @@ import Foundation
 
 public struct AppInfo {
     public static var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.1.3"
     }
 
     public static var buildNumber: String {
@@ -52,7 +52,7 @@ public struct AppInfo {
         #endif
     }
 
-    /// Builds the official web feedback URL (`https://stevedat.github.io/VieLotus-IM/feedback.html`)
+    /// Builds the official web feedback URL (`https://senboard.app/feedback`)
     /// pre-populated with platform, app version, build number, OS version, and optional typing context.
     public static func feedbackURL(
         platform: String = defaultPlatformSlug,
@@ -60,9 +60,13 @@ public struct AppInfo {
         smartBilingual: Bool? = nil,
         typedKeys: String? = nil,
         actualOutput: String? = nil,
-        expectedOutput: String? = nil
+        expectedOutput: String? = nil,
+        targetApp: String? = nil,
+        kind: String? = nil,
+        message: String? = nil,
+        email: String? = nil
     ) -> URL {
-        var components = URLComponents(string: "https://stevedat.github.io/VieLotus-IM/feedback.html")!
+        var components = URLComponents(string: "https://senboard.app/feedback")!
         var items: [URLQueryItem] = [
             URLQueryItem(name: "platform", value: platform),
             URLQueryItem(name: "v", value: appVersion),
@@ -84,8 +88,20 @@ public struct AppInfo {
         if let expected = expectedOutput?.trimmingCharacters(in: .whitespacesAndNewlines), !expected.isEmpty {
             items.append(URLQueryItem(name: "expected", value: expected))
         }
+        if let app = targetApp?.trimmingCharacters(in: .whitespacesAndNewlines), !app.isEmpty {
+            items.append(URLQueryItem(name: "app", value: app))
+        }
+        if let kind = kind?.trimmingCharacters(in: .whitespacesAndNewlines), !kind.isEmpty {
+            items.append(URLQueryItem(name: "kind", value: kind))
+        }
+        if let msg = message?.trimmingCharacters(in: .whitespacesAndNewlines), !msg.isEmpty {
+            items.append(URLQueryItem(name: "message", value: String(msg.prefix(1200))))
+        }
+        if let email = email?.trimmingCharacters(in: .whitespacesAndNewlines), !email.isEmpty {
+            items.append(URLQueryItem(name: "email", value: email))
+        }
         components.queryItems = items
-        return components.url ?? URL(string: "https://stevedat.github.io/VieLotus-IM/feedback.html")!
+        return components.url ?? URL(string: "https://senboard.app/feedback")!
     }
 
     public static func formattedConfiguration(

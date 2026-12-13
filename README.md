@@ -2,15 +2,17 @@
 
 <p align="center"><strong>English</strong> · <a href="README.vi.md">Tiếng Việt</a></p>
 
-**SenBoard** (formerly Sen Việt, powered by the **VieLotus Engine**) — native Vietnamese input methods for macOS, Windows, and Linux (**v2.1.2** · [senboard.app](https://senboard.app)).
+**SenBoard** (formerly Sen Việt, powered by the **VieLotus Engine**) — native Vietnamese input methods for macOS, Windows, and Linux (**v2.1.3** · [senboard.app](https://senboard.app)).
 
 This repository contains the Swift engine and macOS InputMethodKit shell, plus the C++20 Windows and Linux engines, adapters, and freestanding `wasm32` SDK. iOS and Android applications are distributed separately; their application source is not in this repository.
 
-## What's new in v2.1.2
+## What's new in v2.1.3
 
-- **Multi-layout & CJK hardware keyboard preservation (macOS, Windows & Linux):** Preserves Japanese JIS, Korean 103/106, Chinese US-ANSI, European ISO/AZERTY/QWERTZ/UK/US-Intl Dead Keys & AltGr, Dvorak, and Colemak layouts across all three desktop shells (`TICapsLockLanguageSwitchCapable` & layout-aware shortcuts on macOS; real thread HKL + `Preload\1`/substitute preservation + CJK VKs on Windows TSF; `<layout>default</layout>`, EU dead-key/letter passthrough, CJK keysyms & system XKB detection on Linux IBus/Fcitx5).
-- **Debian / Ubuntu multi-DE install & activation hardening:** Strict GNOME vs XFCE/KDE/Cinnamon/MATE/LXQt/Budgie detection, X11 `im-config` & GTK/Qt IM env sync, KDE Plasma 5/6 Wayland activation, D-Bus-guarded `fcitx5-remote`, zombie-safe `/proc` checks, and automatic `glibc < 2.39` source-build fallback in `install.sh`.
-- **v2.1 foundation & Pure Vietnamese core parity:** Carries forward `docs/PURE_VIETNAMESE_CORE_SPEC.md` + **111** shared Swift/C++20 conformance vectors, unlocked macOS Smart Bilingual toggle (default On), Chromium per-focus Google Docs fallback, Linux Zero-Underline Direct-Commit (`vielotus-settings` v2.1.2), freestanding `wasm32` SDK, and dual-licensing under [`GPL-3.0-only`](LICENSE) or [`LicenseRef-VieLotus-Commercial`](LICENSE-COMMERCIAL.md).
+- **Full 3-platform desktop parity (macOS, Windows & Linux):**
+  - **Advanced Vietnamese settings:** Modern (`oà, uý`) vs Traditional (`òa, úy`) orthography and **Extended Telex** (`w → ư` after consonants: `tw → tư`, `trwongf → trường`, `ddwocj/ddwjoc → được`, `ww` cancels) across macOS, Windows TSF, and Linux.
+  - **8 offline typing languages (`VI/EN/ES/PT/FR/DE/ID/IT`):** Backed by the MIT/DFSG-clean UTF-8 NFC `global-latin-autocorrect` lexicon natively across macOS (`DesktopLatinAutoAccentLexicon`, `LanguageSwitchHUD`, per-app memory, quick-switch hotkeys), Windows TSF, and Linux `libvielotus0`, with per-language text shortcuts and single-Backspace undo.
+  - **15 UI languages + Arabic RTL & portable sync:** Unified 15-language Settings UI across all three desktop OSes (including Arabic RTL layout on Windows), offline `.senviet.json` macro/quick-phrase sync, and SHA-256 verified on-demand desktop updater.
+- **Built on v2.1.2 foundation:** Preserves JIS/Korean/Chinese/European hardware keyboard layouts across macOS, Windows & Linux, Debian/Ubuntu multi-DE activation hardening, `docs/PURE_VIETNAMESE_CORE_SPEC.md` (**111** shared Swift/C++20 conformance vectors), freestanding `wasm32` SDK, and dual-licensing under [`GPL-3.0-only`](LICENSE) or [`LicenseRef-VieLotus-Commercial`](LICENSE-COMMERCIAL.md).
 
 ## Platforms
 
@@ -27,11 +29,11 @@ This repository contains the Swift engine and macOS InputMethodKit shell, plus t
 
 | Ecosystem | Current status | Channel & tracking |
 | :--- | :--- | :--- |
-| **Debian** | In `testing` (`forky`, `2.0.8-1`) & `unstable` (`sid`, `2.0.13-1`); `2.1.2-1` staged | [Debian Tracker](https://tracker.debian.org/pkg/vielotus) · [ITP #1152533](https://bugs.debian.org/1152533) |
+| **Debian** | In `testing` (`forky`, `2.0.8-1`) & `unstable` (`sid`, `2.0.13-1`); `2.1.3-1` staged | [Debian Tracker](https://tracker.debian.org/pkg/vielotus) · [ITP #1152533](https://bugs.debian.org/1152533) |
 | **Ubuntu** | In `tenacious` (26.10) archive (`2.0.8-1` Release, `2.0.13-1` Proposed) + LTS PPA | [Ubuntu Archive](https://launchpad.net/ubuntu/+source/vielotus) · [PPA](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus) · [`language-selector` LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) |
 | **Fedora** | Official package review submitted (`NEW`); Copr active (`F43–F45` & `Rawhide`, `x86_64`/`aarch64`) | [Bugzilla #2595314](https://bugzilla.redhat.com/show_bug.cgi?id=2595314) · [Copr `stevedat/vielotus`](https://copr.fedorainfracloud.org/coprs/stevedat/vielotus/) |
 | **Arch Linux** | Source `PKGBUILD` verified in CI (`makepkg` + KDE/GNOME Wayland checks) | [`CrossPlatform/packaging/arch`](CrossPlatform/packaging/arch/) |
-| **macOS (Homebrew)** | Notarized Developer ID cask live (`v2.1.1`; `v2.1.2` staged) | [`stevedat/homebrew-tap`](https://github.com/stevedat/homebrew-tap) (`brew install --cask stevedat/tap/vielotusim`) |
+| **macOS (Homebrew)** | Notarized Developer ID cask live (`v2.1.2`; `v2.1.3` staged) | [`stevedat/homebrew-tap`](https://github.com/stevedat/homebrew-tap) (`brew install --cask stevedat/tap/vielotusim`) |
 
 ## Build and verify
 
@@ -54,7 +56,7 @@ CI verifies Linux IBus/Fcitx5 typing in GTK3 and Qt5 test widgets. The maintaine
 
 ## Benchmark snapshot
 
-Measured on 2026-12-13 from the `v2.1.2` source snapshot published with this README using `swift run VieLotusCLI --benchmark --json` (and the C++20 `VieLotusWinEngineLab` suite):
+Measured on 2026-12-13 from the `v2.1.3` source snapshot published with this README using `swift run VieLotusCLI --benchmark --json` (and the C++20 `VieLotusWinEngineLab` suite):
 
 | Metric | Swift CLI | C++20 Desktop Engine |
 | --- | ---: | ---: |

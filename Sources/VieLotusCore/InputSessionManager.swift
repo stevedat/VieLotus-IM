@@ -65,6 +65,11 @@ public class InputSessionManager {
             engine.setSmartBilingualEnabled(smartBilingualEnabled)
         }
     }
+    public var extendedTelexW: Bool = false {
+        didSet {
+            engine.setExtendedTelexW(extendedTelexW)
+        }
+    }
     public var inlineBilingualEnabled: Bool = false
     public var bilingualNoContextPolicy: BilingualNoContextPolicy = .probabilisticBilingual
     public var genZMode: Bool = false
@@ -333,6 +338,7 @@ public class InputSessionManager {
 
     public init() {
         engine.setSmartBilingualEnabled(smartBilingualEnabled)
+        engine.setExtendedTelexW(extendedTelexW)
     }
 
     public func isCurrentGeneration(_ generation: UInt64) -> Bool {
@@ -593,6 +599,13 @@ public class InputSessionManager {
         sessionLock.lock()
         defer { sessionLock.unlock() }
         engine.setSimpleTelex(enabled)
+    }
+
+    public func setExtendedTelexW(_ enabled: Bool) {
+        sessionLock.lock()
+        defer { sessionLock.unlock() }
+        self.extendedTelexW = enabled
+        engine.setExtendedTelexW(enabled)
     }
 
     /// Controls active composition Backspace behavior (`.appleSemantic` default vs `.gboardCharacter`).
@@ -2558,6 +2571,9 @@ public class InputSessionManager {
 
     public var macroEngine: MacroEngine? = MacroEngine.shared
     public var macroEnabled: Bool = false
+    /// Optional explicit macro language override (e.g. `.spanish` / `.portuguese` in mobile global mode).
+    /// When `nil`, preserves existing desktop/CLI behavior (`.english` when `literalOverrideEnabled`, else `.vietnamese`).
+    public var macroLanguageOverride: MacroLanguage? = nil
 
     /// Commit the current composition, applying Macro, Code Protection, and Smart Bilingual if needed
     public func commitWord(
@@ -2652,7 +2668,7 @@ public class InputSessionManager {
             boundaryChar: boundaryChar
         )
         let activeMacro = suppressMacro ? nil : (macroEngine ?? (self.macroEnabled ? self.macroEngine : nil))
-        let macroLanguage: MacroLanguage = engine.literalOverrideEnabled ? .english : .vietnamese
+        let macroLanguage: MacroLanguage = macroLanguageOverride ?? (engine.literalOverrideEnabled ? .english : .vietnamese)
         let candidateKey = rawWord.isEmpty ? output : rawWord
         let expansion = activeMacro?.lookup(word: candidateKey, language: macroLanguage)
             ?? (output != candidateKey ? activeMacro?.lookup(word: output, language: macroLanguage) : nil)

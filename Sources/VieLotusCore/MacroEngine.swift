@@ -2,18 +2,56 @@
 // Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 import Foundation
 
-/// Typing language namespace for shorthand macros so Vietnamese and English modes
+/// Typing language namespace for shorthand macros so Vietnamese, English, Spanish, Portuguese, French, and German modes
 /// each maintain their own defaults, user customizations, and storage files without cross-bleeding.
 public enum MacroLanguage: String, Codable, CaseIterable, Sendable, Identifiable {
     case vietnamese = "vi"
     case english = "en"
+    case spanish = "es"
+    case portuguese = "pt"
+    case french = "fr"
+    case german = "de"
+    case indonesian = "id"
+    case italian = "it"
 
     public var id: String { rawValue }
+
+    public var shortBadge: String {
+        switch self {
+        case .vietnamese: return "VI"
+        case .english: return "EN"
+        case .spanish: return "ES"
+        case .portuguese: return "PT"
+        case .french: return "FR"
+        case .german: return "DE"
+        case .indonesian: return "ID"
+        case .italian: return "IT"
+        }
+    }
 
     public var displayName: String {
         switch self {
         case .vietnamese: return "Tiếng Việt"
         case .english: return "English"
+        case .spanish: return "Español"
+        case .portuguese: return "Português"
+        case .french: return "Français"
+        case .german: return "Deutsch"
+        case .indonesian: return "Bahasa Indonesia"
+        case .italian: return "Italiano"
+        }
+    }
+
+    public func localizedDisplayName(isEnglishUI: Bool) -> String {
+        switch self {
+        case .vietnamese: return isEnglishUI ? "Vietnamese" : "Tiếng Việt"
+        case .english: return "English"
+        case .spanish: return "Español"
+        case .portuguese: return "Português"
+        case .french: return "Français"
+        case .german: return "Deutsch"
+        case .indonesian: return "Bahasa Indonesia"
+        case .italian: return "Italiano"
         }
     }
 }
@@ -30,7 +68,7 @@ public struct MacroEntry: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Thread-safe shorthand / macro replacement engine for Vietnamese & English typing.
+/// Thread-safe shorthand / macro replacement engine for Vietnamese, English, Spanish, Portuguese, French & German typing.
 public final class MacroEngine: @unchecked Sendable {
     public static let shared = MacroEngine(autoLoadFromDisk: true)
 
@@ -38,14 +76,32 @@ public final class MacroEngine: @unchecked Sendable {
 
     private var macros: [String: String] = [:]
     private var englishMacros: [String: String] = [:]
+    private var spanishMacros: [String: String] = [:]
+    private var portugueseMacros: [String: String] = [:]
+    private var frenchMacros: [String: String] = [:]
+    private var germanMacros: [String: String] = [:]
+    private var indonesianMacros: [String: String] = [:]
+    private var italianMacros: [String: String] = [:]
     private var supplementaryShortcuts: [String: String] = [:]
     private var _userDefinedKeys: Set<String> = []
     private var _isEnabled: Bool = true
     private var _autoSaveToDisk: Bool = true
     private var _storageURL: URL?
     private var _englishStorageURL: URL?
+    private var _spanishStorageURL: URL?
+    private var _portugueseStorageURL: URL?
+    private var _frenchStorageURL: URL?
+    private var _germanStorageURL: URL?
+    private var _indonesianStorageURL: URL?
+    private var _italianStorageURL: URL?
     private var fileModificationDate: Date? = nil
     private var englishFileModificationDate: Date? = nil
+    private var spanishFileModificationDate: Date? = nil
+    private var portugueseFileModificationDate: Date? = nil
+    private var frenchFileModificationDate: Date? = nil
+    private var germanFileModificationDate: Date? = nil
+    private var indonesianFileModificationDate: Date? = nil
+    private var italianFileModificationDate: Date? = nil
     private let lock = NSLock()
     private static let userDefinedKeysDefaultsKey = "VieLotus_UserDefinedMacroKeys_v1"
 
@@ -184,10 +240,132 @@ public final class MacroEngine: @unchecked Sendable {
         "nvm": "Never mind"
     ]
 
+    public static let defaultSpanishMacros: [String: String] = [
+        "xq": "porque",
+        "pq": "porque",
+        "tmb": "también",
+        "pfv": "por favor",
+        "grcs": "¡Muchas gracias!",
+        "ntp": "no te preocupes",
+        "qtl": "¿Qué tal?",
+        "dnd": "¿dónde?",
+        "cnd": "cuando",
+        "dsp": "después",
+        "msj": "mensaje",
+        "hlv": "¡Hasta luego!",
+        "bns": "¡Buenas!",
+        "bds": "¡Buenos días!",
+        "bts": "¡Buenas tardes!",
+        "fcm": "¡Feliz cumpleaños!"
+    ]
+
+    public static let defaultPortugueseMacros: [String: String] = [
+        "vc": "você",
+        "vcs": "vocês",
+        "pq": "porque",
+        "tbm": "também",
+        "pfv": "por favor",
+        "obg": "Obrigado!",
+        "blz": "Beleza!",
+        "tdb": "Tudo bem?",
+        "qnd": "quando",
+        "dps": "depois",
+        "fds": "fim de semana",
+        "bjs": "Beijos!",
+        "flw": "Falou!",
+        "cmg": "comigo",
+        "hj": "hoje",
+        "agr": "agora",
+        "mto": "muito",
+        "tmj": "Tamo junto!"
+    ]
+
+    public static let defaultFrenchMacros: [String: String] = [
+        "bjr": "Bonjour !",
+        "bsr": "Bonsoir !",
+        "mrc": "Merci beaucoup !",
+        "stp": "s'il te plaît",
+        "svp": "s'il vous plaît",
+        "bcp": "beaucoup",
+        "tkt": "t'inquiète pas",
+        "dcr": "D'accord !",
+        "rdv": "rendez-vous",
+        "ajd": "aujourd'hui",
+        "bnt": "bientôt",
+        "pdt": "pendant",
+        "prq": "pourquoi",
+        "qdn": "Quoi de neuf ?",
+        "cdlt": "Cordialement,",
+        "jtm": "Je t'aime"
+    ]
+
+    public static let defaultGermanMacros: [String: String] = [
+        "mfg": "Mit freundlichen Grüßen,",
+        "lg": "Liebe Grüße,",
+        "vg": "Viele Grüße,",
+        "glg": "Ganz liebe Grüße,",
+        "bzw": "beziehungsweise",
+        "ggf": "gegebenenfalls",
+        "evtl": "eventuell",
+        "vllt": "vielleicht",
+        "eigtl": "eigentlich",
+        "kp": "kein Problem",
+        "mmn": "meiner Meinung nach",
+        "bspw": "beispielsweise",
+        "usw": "und so weiter",
+        "dke": "Danke schön!",
+        "gw": "Herzlichen Glückwunsch!",
+        "bg": "Bis gleich!"
+    ]
+
+    public static let defaultIndonesianMacros: [String: String] = [
+        "yg": "yang",
+        "dg": "dengan",
+        "dgn": "dengan",
+        "utk": "untuk",
+        "tdk": "tidak",
+        "bgt": "banget",
+        "bkn": "bukan",
+        "sdh": "sudah",
+        "blm": "belum",
+        "lg": "lagi",
+        "jd": "jadi",
+        "krn": "karena",
+        "makasih": "Terima kasih!",
+        "mksh": "Terima kasih banyak!",
+        "otw": "Sedang di jalan!",
+        "slmt": "Selamat pagi!"
+    ]
+
+    public static let defaultItalianMacros: [String: String] = [
+        "cmq": "comunque",
+        "xke": "perché",
+        "xche": "perché",
+        "grz": "Grazie mille!",
+        "pfr": "per favore",
+        "nn": "non",
+        "qlc": "qualcosa",
+        "qnd": "quando",
+        "dp": "dopo",
+        "tt": "tutto",
+        "msg": "messaggio",
+        "tel": "telefono",
+        "app": "appena posso",
+        "okg": "Ok, grazie!",
+        "bg": "Buongiorno!",
+        "bs": "Buonasera!"
+    ]
+
     public static func defaultMacros(for language: MacroLanguage) -> [String: String] {
         switch language {
         case .vietnamese: return defaultMacros
         case .english: return defaultEnglishMacros
+        case .spanish: return defaultSpanishMacros
+        case .portuguese: return defaultPortugueseMacros
+        case .french: return defaultFrenchMacros
+        case .german: return defaultGermanMacros
+        case .indonesian: return defaultIndonesianMacros
+        case .italian: return defaultItalianMacros
         }
     }
 
@@ -209,28 +387,121 @@ public final class MacroEngine: @unchecked Sendable {
         defaultStorageURL?.deletingLastPathComponent().appendingPathComponent("macros_en.json")
     }
 
+    /// Default path for Spanish `macros_es.json` beside `macros.json`.
+    public static var defaultSpanishStorageURL: URL? {
+        defaultStorageURL?.deletingLastPathComponent().appendingPathComponent("macros_es.json")
+    }
+
+    /// Default path for Portuguese `macros_pt.json` beside `macros.json`.
+    public static var defaultPortugueseStorageURL: URL? {
+        defaultStorageURL?.deletingLastPathComponent().appendingPathComponent("macros_pt.json")
+    }
+
+    /// Default path for French `macros_fr.json` beside `macros.json`.
+    public static var defaultFrenchStorageURL: URL? {
+        defaultStorageURL?.deletingLastPathComponent().appendingPathComponent("macros_fr.json")
+    }
+
+    /// Default path for German `macros_de.json` beside `macros.json`.
+    public static var defaultGermanStorageURL: URL? {
+        defaultStorageURL?.deletingLastPathComponent().appendingPathComponent("macros_de.json")
+    }
+
+    /// Default path for Indonesian `macros_id.json` beside `macros.json`.
+    public static var defaultIndonesianStorageURL: URL? {
+        defaultStorageURL?.deletingLastPathComponent().appendingPathComponent("macros_id.json")
+    }
+
+    /// Default filename for a language's macro JSON file.
+    public static func storageFileName(for language: MacroLanguage) -> String {
+        switch language {
+        case .vietnamese: return "macros.json"
+        case .english: return "macros_en.json"
+        case .spanish: return "macros_es.json"
+        case .portuguese: return "macros_pt.json"
+        case .french: return "macros_fr.json"
+        case .german: return "macros_de.json"
+        case .indonesian: return "macros_id.json"
+        case .italian: return "macros_it.json"
+        }
+    }
+
+    /// Default path for the given `language` macro JSON file.
+    public static func defaultStorageURL(for language: MacroLanguage) -> URL? {
+        switch language {
+        case .vietnamese: return defaultStorageURL
+        case .english: return defaultEnglishStorageURL
+        case .spanish: return defaultSpanishStorageURL
+        case .portuguese: return defaultPortugueseStorageURL
+        case .french: return defaultFrenchStorageURL
+        case .german: return defaultGermanStorageURL
+        case .indonesian: return defaultIndonesianStorageURL
+        case .italian: return defaultItalianStorageURL
+        }
+    }
+
+    /// Default path for Italian `macros_it.json` beside `macros.json`.
+    public static var defaultItalianStorageURL: URL? {
+        defaultStorageURL?.deletingLastPathComponent().appendingPathComponent("macros_it.json")
+    }
+
     private func resolvedStorageURL(explicit url: URL?, language: MacroLanguage) -> URL? {
         if let url {
             return url
         }
+        if language == .vietnamese {
+            return storageURL ?? Self.defaultStorageURL
+        }
+        lock.lock()
+        let customForLang: URL?
+        let defaultURL: URL?
+        let suffix: String
         switch language {
         case .vietnamese:
-            return storageURL ?? Self.defaultStorageURL
+            customForLang = nil
+            defaultURL = Self.defaultStorageURL
+            suffix = ""
         case .english:
-            lock.lock()
-            let customEn = _englishStorageURL
-            let customVi = _storageURL
-            lock.unlock()
-            if let customEn {
-                return customEn
-            }
-            if let customVi {
-                let baseName = customVi.deletingPathExtension().lastPathComponent
-                let ext = customVi.pathExtension.isEmpty ? "json" : customVi.pathExtension
-                return customVi.deletingLastPathComponent().appendingPathComponent("\(baseName)_en.\(ext)")
-            }
-            return Self.defaultEnglishStorageURL
+            customForLang = _englishStorageURL
+            defaultURL = Self.defaultEnglishStorageURL
+            suffix = "en"
+        case .spanish:
+            customForLang = _spanishStorageURL
+            defaultURL = Self.defaultSpanishStorageURL
+            suffix = "es"
+        case .portuguese:
+            customForLang = _portugueseStorageURL
+            defaultURL = Self.defaultPortugueseStorageURL
+            suffix = "pt"
+        case .french:
+            customForLang = _frenchStorageURL
+            defaultURL = Self.defaultFrenchStorageURL
+            suffix = "fr"
+        case .german:
+            customForLang = _germanStorageURL
+            defaultURL = Self.defaultGermanStorageURL
+            suffix = "de"
+        case .indonesian:
+            customForLang = _indonesianStorageURL
+            defaultURL = Self.defaultIndonesianStorageURL
+            suffix = "id"
+        case .italian:
+            customForLang = _italianStorageURL
+            defaultURL = Self.defaultItalianStorageURL
+            suffix = "it"
         }
+        let customVi = _storageURL
+        lock.unlock()
+
+        if let customForLang {
+            return customForLang
+        }
+        if let customVi {
+            let baseName = customVi.deletingPathExtension().lastPathComponent
+            let ext = customVi.pathExtension.isEmpty ? "json" : customVi.pathExtension
+            return customVi.deletingLastPathComponent().appendingPathComponent("\(baseName)_\(suffix).\(ext)")
+        }
+        return defaultURL
     }
 
     private static var isRunningTests: Bool {
@@ -240,31 +511,110 @@ public final class MacroEngine: @unchecked Sendable {
     public init(
         initialMacros: [String: String]? = nil,
         initialEnglishMacros: [String: String]? = nil,
+        initialSpanishMacros: [String: String]? = nil,
+        initialPortugueseMacros: [String: String]? = nil,
+        initialFrenchMacros: [String: String]? = nil,
+        initialGermanMacros: [String: String]? = nil,
+        initialIndonesianMacros: [String: String]? = nil,
+        initialItalianMacros: [String: String]? = nil,
         autoLoadFromDisk: Bool = false,
         storageURL: URL? = nil,
         englishStorageURL: URL? = nil,
+        spanishStorageURL: URL? = nil,
+        portugueseStorageURL: URL? = nil,
+        frenchStorageURL: URL? = nil,
+        germanStorageURL: URL? = nil,
+        indonesianStorageURL: URL? = nil,
+        italianStorageURL: URL? = nil,
         autoSaveToDisk: Bool? = nil
     ) {
         self._storageURL = storageURL
         self._englishStorageURL = englishStorageURL
+        self._spanishStorageURL = spanishStorageURL
+        self._portugueseStorageURL = portugueseStorageURL
+        self._frenchStorageURL = frenchStorageURL
+        self._germanStorageURL = germanStorageURL
+        self._indonesianStorageURL = indonesianStorageURL
+        self._italianStorageURL = italianStorageURL
         self._autoSaveToDisk = autoSaveToDisk ?? (Self.isRunningTests ? false : true)
 
-        if let initial = initialMacros {
-            self.macros = initial
-        } else if autoLoadFromDisk && !Self.isRunningTests {
-            self.macros = Self.defaultMacros
-            _ = self.loadFromDisk(language: .vietnamese)
-        } else {
-            self.macros = Self.defaultMacros
+        func resolvedDict(_ initial: [String: String]?, _ language: MacroLanguage, _ fallback: [String: String]) -> [String: String] {
+            if let initial { return initial }
+            return fallback
         }
 
-        if let initialEn = initialEnglishMacros {
-            self.englishMacros = initialEn
-        } else if autoLoadFromDisk && !Self.isRunningTests {
-            self.englishMacros = Self.defaultEnglishMacros
-            _ = self.loadFromDisk(language: .english)
-        } else {
-            self.englishMacros = Self.defaultEnglishMacros
+        self.macros = resolvedDict(initialMacros, .vietnamese, Self.defaultMacros)
+        self.englishMacros = resolvedDict(initialEnglishMacros, .english, Self.defaultEnglishMacros)
+        self.spanishMacros = resolvedDict(initialSpanishMacros, .spanish, Self.defaultSpanishMacros)
+        self.portugueseMacros = resolvedDict(initialPortugueseMacros, .portuguese, Self.defaultPortugueseMacros)
+        self.frenchMacros = resolvedDict(initialFrenchMacros, .french, Self.defaultFrenchMacros)
+        self.germanMacros = resolvedDict(initialGermanMacros, .german, Self.defaultGermanMacros)
+        self.indonesianMacros = resolvedDict(initialIndonesianMacros, .indonesian, Self.defaultIndonesianMacros)
+        self.italianMacros = resolvedDict(initialItalianMacros, .italian, Self.defaultItalianMacros)
+
+        if autoLoadFromDisk && !Self.isRunningTests {
+            if initialMacros == nil { _ = self.loadFromDisk(language: .vietnamese) }
+            if initialEnglishMacros == nil { _ = self.loadFromDisk(language: .english) }
+            if initialSpanishMacros == nil { _ = self.loadFromDisk(language: .spanish) }
+            if initialPortugueseMacros == nil { _ = self.loadFromDisk(language: .portuguese) }
+            if initialFrenchMacros == nil { _ = self.loadFromDisk(language: .french) }
+            if initialGermanMacros == nil { _ = self.loadFromDisk(language: .german) }
+            if initialIndonesianMacros == nil { _ = self.loadFromDisk(language: .indonesian) }
+            if initialItalianMacros == nil { _ = self.loadFromDisk(language: .italian) }
+        }
+    }
+
+    /// Unlocked accessor to the storage dictionary for `language`.
+    private func dictionaryUnlocked(for language: MacroLanguage) -> [String: String] {
+        switch language {
+        case .vietnamese: return macros
+        case .english: return englishMacros
+        case .spanish: return spanishMacros
+        case .portuguese: return portugueseMacros
+        case .french: return frenchMacros
+        case .german: return germanMacros
+        case .indonesian: return indonesianMacros
+        case .italian: return italianMacros
+        }
+    }
+
+    /// Unlocked mutator to replace the storage dictionary for `language`.
+    private func setDictionaryUnlocked(_ newDict: [String: String], for language: MacroLanguage) {
+        switch language {
+        case .vietnamese: macros = newDict
+        case .english: englishMacros = newDict
+        case .spanish: spanishMacros = newDict
+        case .portuguese: portugueseMacros = newDict
+        case .french: frenchMacros = newDict
+        case .german: germanMacros = newDict
+        case .indonesian: indonesianMacros = newDict
+        case .italian: italianMacros = newDict
+        }
+    }
+
+    private func fileModDateUnlocked(for language: MacroLanguage) -> Date? {
+        switch language {
+        case .vietnamese: return fileModificationDate
+        case .english: return englishFileModificationDate
+        case .spanish: return spanishFileModificationDate
+        case .portuguese: return portugueseFileModificationDate
+        case .french: return frenchFileModificationDate
+        case .german: return germanFileModificationDate
+        case .indonesian: return indonesianFileModificationDate
+        case .italian: return italianFileModificationDate
+        }
+    }
+
+    private func setFileModDateUnlocked(_ date: Date?, for language: MacroLanguage) {
+        switch language {
+        case .vietnamese: fileModificationDate = date
+        case .english: englishFileModificationDate = date
+        case .spanish: spanishFileModificationDate = date
+        case .portuguese: portugueseFileModificationDate = date
+        case .french: frenchFileModificationDate = date
+        case .german: germanFileModificationDate = date
+        case .indonesian: indonesianFileModificationDate = date
+        case .italian: italianFileModificationDate = date
         }
     }
 
@@ -297,7 +647,7 @@ public final class MacroEngine: @unchecked Sendable {
         defer { lock.unlock() }
         guard _isEnabled else { return nil }
 
-        let activeDict = (language == .english) ? englishMacros : macros
+        let activeDict = dictionaryUnlocked(for: language)
 
         // 1. Direct match
         if let direct = activeDict[word] {
@@ -350,10 +700,10 @@ public final class MacroEngine: @unchecked Sendable {
         guard !cleanKey.isEmpty && !cleanVal.isEmpty else { return }
 
         lock.lock()
-        if language == .english {
-            englishMacros[cleanKey] = cleanVal
-        } else {
-            macros[cleanKey] = cleanVal
+        var target = dictionaryUnlocked(for: language)
+        target[cleanKey] = cleanVal
+        setDictionaryUnlocked(target, for: language)
+        if language == .vietnamese {
             _userDefinedKeys.insert(cleanKey)
         }
         let currentKeys = Array(_userDefinedKeys)
@@ -375,11 +725,12 @@ public final class MacroEngine: @unchecked Sendable {
     public func removeMacro(key: String, language: MacroLanguage = .vietnamese) {
         let cleanKey = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         lock.lock()
-        let removed: Bool
-        if language == .english {
-            removed = englishMacros.removeValue(forKey: cleanKey) != nil
-        } else {
-            removed = macros.removeValue(forKey: cleanKey) != nil
+        var target = dictionaryUnlocked(for: language)
+        let removed = target.removeValue(forKey: cleanKey) != nil
+        if removed {
+            setDictionaryUnlocked(target, for: language)
+        }
+        if language == .vietnamese {
             _userDefinedKeys.remove(cleanKey)
         }
         let currentKeys = Array(_userDefinedKeys)
@@ -403,26 +754,59 @@ public final class MacroEngine: @unchecked Sendable {
     public func getAllMacros(language: MacroLanguage = .vietnamese) -> [String: String] {
         lock.lock()
         defer { lock.unlock() }
-        return (language == .english) ? englishMacros : macros
+        return dictionaryUnlocked(for: language)
     }
 
     /// Returns all macro entries for the given language set sorted alphabetically by shorthand key.
     public func getMacroEntries(language: MacroLanguage = .vietnamese) -> [MacroEntry] {
         lock.lock()
         defer { lock.unlock() }
-        let source = (language == .english) ? englishMacros : macros
+        let source = dictionaryUnlocked(for: language)
         return source.map { MacroEntry(key: $0.key, value: $0.value) }
             .sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
+    }
+
+    /// Merges incoming shortcuts into the existing dictionary for `language` (overwriting collisions, preserving others).
+    /// Returns the number of cleaned non-empty entries merged.
+    @discardableResult
+    public func mergeMacros(_ incoming: [String: String], language: MacroLanguage = .vietnamese) -> Int {
+        var cleanedCount = 0
+        lock.lock()
+        var target = dictionaryUnlocked(for: language)
+        for (rawKey, rawValue) in incoming {
+            let cleanKey = rawKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let cleanVal = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleanKey.isEmpty, !cleanVal.isEmpty else { continue }
+            target[cleanKey] = cleanVal
+            if language == .vietnamese && Self.defaultMacros[cleanKey] != cleanVal {
+                _userDefinedKeys.insert(cleanKey)
+            }
+            cleanedCount += 1
+        }
+        if cleanedCount > 0 {
+            setDictionaryUnlocked(target, for: language)
+        }
+        let currentKeys = Array(_userDefinedKeys)
+        let currentStorageURL = _storageURL
+        let shouldAutoSave = _autoSaveToDisk
+        lock.unlock()
+
+        if cleanedCount > 0 {
+            if language == .vietnamese && currentStorageURL == nil && !Self.isRunningTests {
+                UserDefaults.standard.set(currentKeys, forKey: Self.userDefinedKeysDefaultsKey)
+            }
+            NotificationCenter.default.post(name: Self.macrosDidChangeNotification, object: self)
+            if shouldAutoSave {
+                try? saveToDisk(language: language)
+            }
+        }
+        return cleanedCount
     }
 
     /// Replaces the entire macro dictionary for the given language set.
     public func replaceAllMacros(_ newMacros: [String: String], language: MacroLanguage = .vietnamese) {
         lock.lock()
-        if language == .english {
-            englishMacros = newMacros
-        } else {
-            macros = newMacros
-        }
+        setDictionaryUnlocked(newMacros, for: language)
         let shouldAutoSave = _autoSaveToDisk
         lock.unlock()
 
@@ -435,10 +819,8 @@ public final class MacroEngine: @unchecked Sendable {
     /// Resets macros for the given language set to its standard factory defaults.
     public func resetToDefaults(language: MacroLanguage = .vietnamese) {
         lock.lock()
-        if language == .english {
-            englishMacros = Self.defaultEnglishMacros
-        } else {
-            macros = Self.defaultMacros
+        setDictionaryUnlocked(Self.defaultMacros(for: language), for: language)
+        if language == .vietnamese {
             supplementaryShortcuts.removeAll()
             _userDefinedKeys.removeAll()
         }
@@ -459,7 +841,7 @@ public final class MacroEngine: @unchecked Sendable {
     /// Exports macros dictionary for the given language set to JSON Data.
     public func exportJSON(language: MacroLanguage = .vietnamese) throws -> Data {
         lock.lock()
-        let copy = (language == .english) ? englishMacros : macros
+        let copy = dictionaryUnlocked(for: language)
         lock.unlock()
         return try JSONSerialization.data(withJSONObject: copy, options: [.prettyPrinted, .sortedKeys])
     }
@@ -470,33 +852,21 @@ public final class MacroEngine: @unchecked Sendable {
             throw NSError(domain: "MacroEngine", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid macro JSON format"])
         }
         lock.lock()
-        if language == .english {
-            if replaceAll {
-                englishMacros = [:]
-            }
-            for (k, v) in obj {
-                let cleanK = k.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                let cleanV = v.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !cleanK.isEmpty && !cleanV.isEmpty {
-                    englishMacros[cleanK] = cleanV
-                }
-            }
-        } else {
-            if replaceAll {
-                macros = [:]
-                _userDefinedKeys.removeAll()
-            }
-            for (k, v) in obj {
-                let cleanK = k.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                let cleanV = v.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !cleanK.isEmpty && !cleanV.isEmpty {
-                    macros[cleanK] = cleanV
-                    if Self.defaultMacros[cleanK] != cleanV {
-                        _userDefinedKeys.insert(cleanK)
-                    }
+        var target = replaceAll ? [:] : dictionaryUnlocked(for: language)
+        if replaceAll && language == .vietnamese {
+            _userDefinedKeys.removeAll()
+        }
+        for (k, v) in obj {
+            let cleanK = k.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let cleanV = v.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleanK.isEmpty && !cleanV.isEmpty {
+                target[cleanK] = cleanV
+                if language == .vietnamese && Self.defaultMacros[cleanK] != cleanV {
+                    _userDefinedKeys.insert(cleanK)
                 }
             }
         }
+        setDictionaryUnlocked(target, for: language)
         let currentKeys = Array(_userDefinedKeys)
         let currentStorageURL = _storageURL
         let shouldAutoSave = _autoSaveToDisk
@@ -537,10 +907,7 @@ public final class MacroEngine: @unchecked Sendable {
                 }
             }
             var didMigrateLegacyDefaultVN = false
-            if language == .english {
-                self.englishMacros = newMacros
-                self.englishFileModificationDate = mtime
-            } else {
+            if language == .vietnamese {
                 if url == nil && _storageURL == nil && !Self.isRunningTests {
                     if let savedUserKeys = UserDefaults.standard.stringArray(forKey: Self.userDefinedKeysDefaultsKey) {
                         _userDefinedKeys.formUnion(savedUserKeys)
@@ -564,9 +931,9 @@ public final class MacroEngine: @unchecked Sendable {
                         didMigrateLegacyDefaultVN = true
                     }
                 }
-                self.macros = newMacros
-                self.fileModificationDate = mtime
             }
+            setDictionaryUnlocked(newMacros, for: language)
+            setFileModDateUnlocked(mtime, for: language)
             lock.unlock()
 
             if didMigrateLegacyDefaultVN {
@@ -595,11 +962,7 @@ public final class MacroEngine: @unchecked Sendable {
         let mtime = attrs?[.modificationDate] as? Date
 
         lock.lock()
-        if language == .english {
-            self.englishFileModificationDate = mtime
-        } else {
-            self.fileModificationDate = mtime
-        }
+        setFileModDateUnlocked(mtime, for: language)
         lock.unlock()
     }
 
@@ -613,7 +976,7 @@ public final class MacroEngine: @unchecked Sendable {
         }
 
         lock.lock()
-        let prevMtime = (language == .english) ? englishFileModificationDate : fileModificationDate
+        let prevMtime = fileModDateUnlocked(for: language)
         let unchanged = (prevMtime != nil && prevMtime == mtime)
         lock.unlock()
 
@@ -622,11 +985,15 @@ public final class MacroEngine: @unchecked Sendable {
         return loadFromDisk(url: targetURL, language: language)
     }
 
-    /// Re-reads both Vietnamese and English macro files if either changed on disk.
+    /// Re-reads all supported language macro files if any changed on disk.
     @discardableResult
     public func reloadAllFromDiskIfChanged() -> Bool {
-        let viReloaded = reloadFromDiskIfChanged(language: .vietnamese)
-        let enReloaded = reloadFromDiskIfChanged(language: .english)
-        return viReloaded || enReloaded
+        var reloaded = false
+        for language in MacroLanguage.allCases {
+            if reloadFromDiskIfChanged(language: language) {
+                reloaded = true
+            }
+        }
+        return reloaded
     }
 }

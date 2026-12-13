@@ -426,4 +426,168 @@ final class MacroEngineTests: XCTestCase {
         engine.isEnabled = true
         XCTAssertEqual(engine.lookup(word: "hn"), "Hà Nội")
     }
+
+    func testSpanishAndPortugueseMacrosAreIsolatedAndExpandViaLanguageOverride() {
+        XCTAssertEqual(MacroEngine.defaultSpanishMacros.count, 16)
+        XCTAssertEqual(MacroEngine.defaultPortugueseMacros.count, 18)
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vielotus-macro-4lang-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let baseURL = tempDir.appendingPathComponent("macros.json")
+        let engine = MacroEngine(storageURL: baseURL, autoSaveToDisk: true)
+        engine.setMacro(key: "custom_es", value: "¡Vale perfecto!", language: .spanish)
+        engine.setMacro(key: "custom_pt", value: "Com certeza!", language: .portuguese)
+
+        XCTAssertEqual(engine.lookup(word: "pfv", language: .spanish), "por favor")
+        XCTAssertEqual(engine.lookup(word: "custom_es", language: .spanish), "¡Vale perfecto!")
+        XCTAssertNil(engine.lookup(word: "pfv", language: .vietnamese))
+        XCTAssertNil(engine.lookup(word: "custom_es", language: .portuguese))
+
+        XCTAssertEqual(engine.lookup(word: "obg", language: .portuguese), "Obrigado!")
+        XCTAssertEqual(engine.lookup(word: "custom_pt", language: .portuguese), "Com certeza!")
+        XCTAssertNil(engine.lookup(word: "obg", language: .spanish))
+        XCTAssertNil(engine.lookup(word: "omw", language: .spanish))
+
+        // Reload in a fresh instance sharing baseURL and verify disk persistence isolation
+        let reloaded = MacroEngine(autoLoadFromDisk: true, storageURL: baseURL, autoSaveToDisk: false)
+        XCTAssertTrue(reloaded.loadFromDisk(language: .spanish))
+        XCTAssertTrue(reloaded.loadFromDisk(language: .portuguese))
+        XCTAssertEqual(reloaded.lookup(word: "custom_es", language: .spanish), "¡Vale perfecto!")
+        XCTAssertEqual(reloaded.lookup(word: "custom_pt", language: .portuguese), "Com certeza!")
+
+        // InputSessionManager respects macroLanguageOverride for ES and PT
+        let session = InputSessionManager()
+        session.macroEngine = engine
+        session.macroEnabled = true
+        session.literalOverrideEnabled = true
+
+        session.macroLanguageOverride = .spanish
+        session.reset()
+        for ch in "pfv" { _ = session.handleCharacter(ch) }
+        let esAction = session.commitWord(smartBilingualEnabled: true, boundaryChar: " ")
+        if case .replace(_, let replacement) = esAction {
+            XCTAssertEqual(replacement, "por favor")
+        } else if case .commit(_, let committed, _) = esAction {
+            XCTAssertEqual(committed, "por favor")
+        } else {
+            XCTFail("Expected Spanish macro expansion for 'pfv', got \(esAction)")
+        }
+
+        session.macroLanguageOverride = .portuguese
+        session.reset()
+        for ch in "obg" { _ = session.handleCharacter(ch) }
+        let ptAction = session.commitWord(smartBilingualEnabled: true, boundaryChar: " ")
+        if case .replace(_, let replacement) = ptAction {
+            XCTAssertEqual(replacement, "Obrigado!")
+        } else if case .commit(_, let committed, _) = ptAction {
+            XCTAssertEqual(committed, "Obrigado!")
+        } else {
+            XCTFail("Expected Portuguese macro expansion for 'obg', got \(ptAction)")
+        }
+    }
+
+    func testFrenchAndGermanMacroDefaultsPersistenceAndSessionOverride() {
+        let baseURL = FileManager.default.temporaryDirectory.appendingPathComponent("MacroWave3_\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: baseURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseURL) }
+
+        let engine = MacroEngine(autoLoadFromDisk: false, storageURL: baseURL, autoSaveToDisk: true)
+        engine.isEnabled = true
+
+        XCTAssertEqual(engine.lookup(word: "bjr", language: .french), "Bonjour !")
+        XCTAssertEqual(engine.lookup(word: "mfg", language: .german), "Mit freundlichen Grüßen,")
+        XCTAssertNil(engine.lookup(word: "mfg", language: .french))
+
+        engine.setMacro(key: "sv", value: "SenBoard France", language: .french)
+        engine.setMacro(key: "gr", value: "Schöne Grüße!", language: .german)
+
+        let reloaded = MacroEngine(autoLoadFromDisk: true, storageURL: baseURL, autoSaveToDisk: false)
+        XCTAssertTrue(reloaded.loadFromDisk(language: .french))
+        XCTAssertTrue(reloaded.loadFromDisk(language: .german))
+        XCTAssertEqual(reloaded.lookup(word: "sv", language: .french), "SenBoard France")
+        XCTAssertEqual(reloaded.lookup(word: "gr", language: .german), "Schöne Grüße!")
+
+        let session = InputSessionManager()
+        session.macroEngine = engine
+        session.macroEnabled = true
+        session.literalOverrideEnabled = true
+
+        session.macroLanguageOverride = .french
+        session.reset()
+        for ch in "bjr" { _ = session.handleCharacter(ch) }
+        let frAction = session.commitWord(smartBilingualEnabled: true, boundaryChar: " ")
+        if case .replace(_, let replacement) = frAction {
+            XCTAssertEqual(replacement, "Bonjour !")
+        } else if case .commit(_, let committed, _) = frAction {
+            XCTAssertEqual(committed, "Bonjour !")
+        } else {
+            XCTFail("Expected French macro expansion for 'bjr', got \(frAction)")
+        }
+
+        session.macroLanguageOverride = .german
+        session.reset()
+        for ch in "mfg" { _ = session.handleCharacter(ch) }
+        let deAction = session.commitWord(smartBilingualEnabled: true, boundaryChar: " ")
+        if case .replace(_, let replacement) = deAction {
+            XCTAssertEqual(replacement, "Mit freundlichen Grüßen,")
+        } else if case .commit(_, let committed, _) = deAction {
+            XCTAssertEqual(committed, "Mit freundlichen Grüßen,")
+        } else {
+            XCTFail("Expected German macro expansion for 'mfg', got \(deAction)")
+        }
+    }
+
+    func testIndonesianAndItalianMacroDefaultsPersistenceAndSessionOverride() {
+        let baseURL = FileManager.default.temporaryDirectory.appendingPathComponent("MacroWave4_\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: baseURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: baseURL) }
+
+        let engine = MacroEngine(autoLoadFromDisk: false, storageURL: baseURL, autoSaveToDisk: true)
+        engine.isEnabled = true
+
+        XCTAssertEqual(engine.lookup(word: "mksh", language: .indonesian), "Terima kasih banyak!")
+        XCTAssertEqual(engine.lookup(word: "grz", language: .italian), "Grazie mille!")
+        XCTAssertNil(engine.lookup(word: "grz", language: .indonesian))
+
+        engine.setMacro(key: "sb", value: "SenBoard ID", language: .indonesian)
+        engine.setMacro(key: "ciao", value: "Ciao a tutti!", language: .italian)
+
+        let reloaded = MacroEngine(autoLoadFromDisk: true, storageURL: baseURL, autoSaveToDisk: false)
+        XCTAssertTrue(reloaded.loadFromDisk(language: .indonesian))
+        XCTAssertTrue(reloaded.loadFromDisk(language: .italian))
+        XCTAssertEqual(reloaded.lookup(word: "sb", language: .indonesian), "SenBoard ID")
+        XCTAssertEqual(reloaded.lookup(word: "ciao", language: .italian), "Ciao a tutti!")
+
+        let session = InputSessionManager()
+        session.macroEngine = engine
+        session.macroEnabled = true
+        session.literalOverrideEnabled = true
+
+        session.macroLanguageOverride = .indonesian
+        session.reset()
+        for ch in "mksh" { _ = session.handleCharacter(ch) }
+        let idAction = session.commitWord(smartBilingualEnabled: true, boundaryChar: " ")
+        if case .replace(_, let replacement) = idAction {
+            XCTAssertEqual(replacement, "Terima kasih banyak!")
+        } else if case .commit(_, let committed, _) = idAction {
+            XCTAssertEqual(committed, "Terima kasih banyak!")
+        } else {
+            XCTFail("Expected Indonesian macro expansion for 'mksh', got \(idAction)")
+        }
+
+        session.macroLanguageOverride = .italian
+        session.reset()
+        for ch in "grz" { _ = session.handleCharacter(ch) }
+        let itAction = session.commitWord(smartBilingualEnabled: true, boundaryChar: " ")
+        if case .replace(_, let replacement) = itAction {
+            XCTAssertEqual(replacement, "Grazie mille!")
+        } else if case .commit(_, let committed, _) = itAction {
+            XCTAssertEqual(committed, "Grazie mille!")
+        } else {
+            XCTFail("Expected Italian macro expansion for 'grz', got \(itAction)")
+        }
+    }
 }

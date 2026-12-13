@@ -20,6 +20,7 @@ BOOL WINAPI DllMain(HINSTANCE hInst, DWORD dwReason, LPVOID pvReserved) {
 STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, void **ppvObj) {
     if (!ppvObj) return E_POINTER;
     *ppvObj = nullptr;
+    try {
 
     if (!IsEqualCLSID(rclsid, CLSID_VieLotusTIP) &&
         !IsEqualCLSID(rclsid, CLSID_VieLotusTIP_Legacy) &&
@@ -58,6 +59,10 @@ STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, void **ppvObj) {
     HRESULT hr = pFactory->QueryInterface(riid, ppvObj);
     pFactory->Release();
     return hr;
+    } catch (...) {
+        *ppvObj = nullptr;
+        return E_OUTOFMEMORY;
+    }
 }
 
 STDAPI DllCanUnloadNow() {
@@ -65,11 +70,19 @@ STDAPI DllCanUnloadNow() {
 }
 
 STDAPI DllRegisterServer() {
-    return RegisterServer();
+    try {
+        return RegisterServer();
+    } catch (...) {
+        return E_FAIL;
+    }
 }
 
 STDAPI DllUnregisterServer() {
-    return UnregisterServer();
+    try {
+        return UnregisterServer();
+    } catch (...) {
+        return E_FAIL;
+    }
 }
 
 extern "C" void CALLBACK ActivateUserProfilesW(HWND hwnd, HINSTANCE hinst, LPWSTR lpszCmdLine, int nCmdShow) {
@@ -77,10 +90,13 @@ extern "C" void CALLBACK ActivateUserProfilesW(HWND hwnd, HINSTANCE hinst, LPWST
     (void)hinst;
     (void)lpszCmdLine;
     (void)nCmdShow;
-    HRESULT hrCo = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    ActivateUserProfiles(true);
-    if (SUCCEEDED(hrCo)) {
-        CoUninitialize();
+    try {
+        HRESULT hrCo = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        ActivateUserProfiles(true);
+        if (SUCCEEDED(hrCo)) {
+            CoUninitialize();
+        }
+    } catch (...) {
     }
 }
 
@@ -89,31 +105,37 @@ extern "C" void CALLBACK DeactivateUserProfilesW(HWND hwnd, HINSTANCE hinst, LPW
     (void)hinst;
     (void)lpszCmdLine;
     (void)nCmdShow;
-    HRESULT hrCo = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    DeactivateUserProfiles();
-    if (SUCCEEDED(hrCo)) {
-        CoUninitialize();
+    try {
+        HRESULT hrCo = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        DeactivateUserProfiles();
+        if (SUCCEEDED(hrCo)) {
+            CoUninitialize();
+        }
+    } catch (...) {
     }
 }
 
 extern "C" void CALLBACK ShowSettingsDialogW(HWND hwnd, HINSTANCE hinst, LPWSTR lpszCmdLine, int nCmdShow) {
     (void)hwnd;
     (void)hinst;
-    if (nCmdShow == SW_HIDE ||
-        (lpszCmdLine && (wcsstr(lpszCmdLine, L"--startup") != nullptr ||
-                         wcsstr(lpszCmdLine, L"/startup") != nullptr ||
-                         wcsstr(lpszCmdLine, L"--tray") != nullptr))) {
-        return;
-    }
-    HWND hExisting = FindWindowW(kSettingsWndClassName, nullptr);
-    if (hExisting && IsWindow(hExisting)) {
-        DWORD targetPid = 0;
-        if (GetWindowThreadProcessId(hExisting, &targetPid) != 0 && targetPid != 0) {
-            AllowSetForegroundWindow(targetPid);
-        }
-        if (PostMessageW(hExisting, kWmVieLotusShowSettings, 0, 0)) {
+    try {
+        if (nCmdShow == SW_HIDE ||
+            (lpszCmdLine && (wcsstr(lpszCmdLine, L"--startup") != nullptr ||
+                             wcsstr(lpszCmdLine, L"/startup") != nullptr ||
+                             wcsstr(lpszCmdLine, L"--tray") != nullptr))) {
             return;
         }
+        HWND hExisting = FindWindowW(kSettingsWndClassName, nullptr);
+        if (hExisting && IsWindow(hExisting)) {
+            DWORD targetPid = 0;
+            if (GetWindowThreadProcessId(hExisting, &targetPid) != 0 && targetPid != 0) {
+                AllowSetForegroundWindow(targetPid);
+            }
+            if (PostMessageW(hExisting, kWmVieLotusShowSettings, 0, 0)) {
+                return;
+            }
+        }
+        TryWakeSettingsViaNamedPipe(50);
+    } catch (...) {
     }
-    TryWakeSettingsViaNamedPipe(50);
 }

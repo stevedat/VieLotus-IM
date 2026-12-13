@@ -5,10 +5,17 @@
 #endif
 
 #include <windows.h>
+#include <objbase.h>
+#include <olectl.h>
+#include <sddl.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <strsafe.h>
+#include <atomic>
+#include <new>
 #include <string>
+#include <vector>
+#include "BrokerContract.h"
 #include "SettingsUI.h"
 #include "PrefsStore.h"
 #include "WinL10n.h"
@@ -569,7 +576,7 @@ static void ExecuteWizardInstallSteps(SetupWizardState *st) {
         }
     }
 
-    AppendWizardLog(st->hLogEdit, L"[4/4] \u0110ang d\u1ECDn d\u1EB9p b\u00E0n ph\u00EDm VIE-US th\u1EEBa v\u00E0 k\u00EDch ho\u1EA1t TSF \"Ti\u1EBFng Vi\u1EC7t (SenBoard - Telex)\" cho phi\u00EAn ng\u01B0\u1EDDi d\u00F9ng...\r\n");
+    AppendWizardLog(st->hLogEdit, L"[4/4] \u0110ang d\u1ECDn d\u1EB9p b\u00E0n ph\u00EDm th\u1EEBa v\u00E0 k\u00EDch ho\u1EA1t TSF \"SenBoard\" cho phi\u00EAn ng\u01B0\u1EDDi d\u00F9ng...\r\n");
 
     ResetWinLangListCleanStamp();
 
@@ -614,7 +621,7 @@ static LRESULT CALLBACK SetupWizardWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
 
         st->hTitle = CreateWindowExW(
             0, L"STATIC",
-            L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t SenBoard (VieLotus Engine) v2.1.2",
+            L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t SenBoard v2.1.3",
             WS_CHILD | WS_VISIBLE,
             pad, pad, w, static_cast<int>(28 * s),
             hwnd, nullptr, cs->hInstance, nullptr
@@ -633,10 +640,10 @@ static LRESULT CALLBACK SetupWizardWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
 
         st->hLogEdit = CreateWindowExW(
             WS_EX_CLIENTEDGE, L"EDIT",
-            L"Nh\u1EA5n \"C\u00E0i \u0111\u1EB7t ngay\" \u0111\u1EC3 c\u00E0i \u0111\u1EB7t ho\u1EB7c c\u1EADp nh\u1EADt SenBoard (VieLotus Engine) v\u00E0o Windows:\r\n"
+            L"Nh\u1EA5n \"C\u00E0i \u0111\u1EB7t ngay\" \u0111\u1EC3 c\u00E0i \u0111\u1EB7t ho\u1EB7c c\u1EADp nh\u1EADt SenBoard v\u00E0o Windows:\r\n"
             L"  \u2022 C\u00E0i \u0111\u1EB7t nh\u00E2n VieLotusTIP.dll v\u00E0o C:\\Program Files\\VieLotusIM\r\n"
             L"  \u2022 D\u1ECDn s\u1EA1ch b\u00E0n ph\u00EDm VIE-US / ENG th\u1EEBa tr\u00EAn thanh Win + Spacebar\r\n"
-            L"  \u2022 K\u00EDch ho\u1EA1t \"Ti\u1EBFng Vi\u1EC7t (SenBoard - Telex)\" tr\u00EAn to\u00E0n b\u1ED9 \u1EE9ng d\u1EE5ng\r\n"
+            L"  \u2022 K\u00EDch ho\u1EA1t b\u1ED9 g\u00F5 \"SenBoard\" (1 profile duy nh\u1EA5t) tr\u00EAn to\u00E0n b\u1ED9 \u1EE9ng d\u1EE5ng\r\n"
             L"  \u2022 \u0110\u0103ng k\u00FD v\u00E0o Windows Installed Apps (h\u1ED7 tr\u1EE3 G\u1EE1 c\u00E0i \u0111\u1EB7t ch\u00EDnh th\u1ED1ng)\r\n",
             WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY,
             pad, pad + static_cast<int>(78 * s), w, static_cast<int>(165 * s),
@@ -749,7 +756,7 @@ static bool RunInteractiveSetupWizard(HINSTANCE hInstance, bool &outOpenSettings
     HWND hwnd = CreateWindowExW(
         WS_EX_APPWINDOW,
         L"VieLotusSetupWizardWndClass",
-        L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t SenBoard (VieLotus Engine) v2.1.2",
+        L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t SenBoard v2.1.3",
         dwStyle,
         posX, posY, winW, winH,
         nullptr, nullptr, hInstance, &st
@@ -770,6 +777,287 @@ static bool RunInteractiveSetupWizard(HINSTANCE hInstance, bool &outOpenSettings
 
     outOpenSettings = st.userFinishedOk && st.openSettingsAfterFinish;
     return st.userFinishedOk;
+}
+
+constexpr UINT kWmBrokerCommand = WM_APP + 0x51;
+constexpr UINT_PTR kTimerBrokerIdleExit = 0x5101u;
+constexpr WCHAR kBrokerHostWndClassName[] = L"VieLotusBrokerHostWndClass";
+
+struct BrokerHostState {
+    HWND hwnd{nullptr};
+    bool settingsDialogActive{false};
+    bool openSettingsRequested{false};
+};
+
+void InitBrokerComSecurity() {
+    PSECURITY_DESCRIPTOR pSelfRelSd = nullptr;
+    ULONG sdSize = 0;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            vielotus_broker::kSenBoardBrokerAccessSddl,
+            SDDL_REVISION_1,
+            &pSelfRelSd,
+            &sdSize) ||
+        pSelfRelSd == nullptr) {
+        return;
+    }
+
+    // CoInitializeSecurity requires an ABSOLUTE security descriptor; passing the self-relative SD
+    // returned by ConvertStringSecurityDescriptorToSecurityDescriptorW fails with E_INVALIDARG.
+    DWORD absSdSize = 0, daclSize = 0, saclSize = 0, ownerSize = 0, groupSize = 0;
+    MakeAbsoluteSD(
+        pSelfRelSd,
+        nullptr, &absSdSize,
+        nullptr, &daclSize,
+        nullptr, &saclSize,
+        nullptr, &ownerSize,
+        nullptr, &groupSize
+    );
+    if (absSdSize > 0) {
+        std::vector<BYTE> absSdBuf(absSdSize);
+        std::vector<BYTE> daclBuf(daclSize);
+        std::vector<BYTE> saclBuf(saclSize);
+        std::vector<BYTE> ownerBuf(ownerSize);
+        std::vector<BYTE> groupBuf(groupSize);
+        if (MakeAbsoluteSD(
+                pSelfRelSd,
+                reinterpret_cast<PSECURITY_DESCRIPTOR>(absSdBuf.data()), &absSdSize,
+                daclSize > 0 ? reinterpret_cast<PACL>(daclBuf.data()) : nullptr, &daclSize,
+                saclSize > 0 ? reinterpret_cast<PACL>(saclBuf.data()) : nullptr, &saclSize,
+                ownerSize > 0 ? reinterpret_cast<PSID>(ownerBuf.data()) : nullptr, &ownerSize,
+                groupSize > 0 ? reinterpret_cast<PSID>(groupBuf.data()) : nullptr, &groupSize)) {
+            CoInitializeSecurity(
+                reinterpret_cast<PSECURITY_DESCRIPTOR>(absSdBuf.data()),
+                -1,
+                nullptr,
+                nullptr,
+                RPC_C_AUTHN_LEVEL_DEFAULT,
+                RPC_C_IMP_LEVEL_IDENTIFY,
+                nullptr,
+                EOAC_NONE,
+                nullptr
+            );
+        }
+    }
+    LocalFree(pSelfRelSd);
+}
+
+LRESULT CALLBACK BrokerHostWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    auto *st = reinterpret_cast<BrokerHostState *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    switch (msg) {
+    case WM_CREATE: {
+        auto *cs = reinterpret_cast<CREATESTRUCTW *>(lParam);
+        st = reinterpret_cast<BrokerHostState *>(cs ? cs->lpCreateParams : nullptr);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(st));
+        return 0;
+    }
+    case kWmBrokerCommand: {
+        if (!st) return 0;
+        const uint32_t cmdId = static_cast<uint32_t>(wParam);
+        if (cmdId == vielotus_broker::kBrokerCmdOpenSettings) {
+            KillTimer(hwnd, kTimerBrokerIdleExit);
+            HWND hExisting = FindWindowW(kSettingsWndClassName, nullptr);
+            if (hExisting && IsWindow(hExisting)) {
+                PostMessageW(hExisting, kWmVieLotusShowSettings, 0, 0);
+            } else {
+                st->openSettingsRequested = true;
+                if (!st->settingsDialogActive) {
+                    PostQuitMessage(0);
+                }
+            }
+        } else if (cmdId == vielotus_broker::kBrokerCmdSyncPrefs) {
+            HWND hExisting = FindWindowW(kSettingsWndClassName, nullptr);
+            if (hExisting && IsWindow(hExisting)) {
+                PostMessageW(hExisting, kWmVieLotusSyncPrefs, 0, 0);
+            }
+        } else {
+            const uint32_t charsetMode = vielotus_tsf_guard::ResolveBrokerClipboardCharsetMode(cmdId);
+            if (charsetMode != 0xFFFFFFFFu) {
+                VieLotusWindowsPrefs prefs{};
+                LoadVieLotusPrefs(prefs);
+                ConvertWindowsClipboardCharset(nullptr, charsetMode, prefs.typingLanguage);
+                if (!st->settingsDialogActive && !st->openSettingsRequested) {
+                    SetTimer(hwnd, kTimerBrokerIdleExit, 1500, nullptr);
+                }
+            }
+        }
+        return 0;
+    }
+    case WM_TIMER: {
+        if (wParam == kTimerBrokerIdleExit) {
+            KillTimer(hwnd, kTimerBrokerIdleExit);
+            if (st && !st->settingsDialogActive && !st->openSettingsRequested) {
+                PostQuitMessage(0);
+            }
+            return 0;
+        }
+        break;
+    }
+    default:
+        break;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+class CSenBoardBrokerDispatch final : public IDispatch {
+public:
+    explicit CSenBoardBrokerDispatch(HWND hwndHost) : m_hwndHost(hwndHost) {}
+
+    STDMETHODIMP QueryInterface(REFIID riid, void **ppvObj) override {
+        if (!ppvObj) return E_POINTER;
+        *ppvObj = nullptr;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IDispatch)) {
+            *ppvObj = static_cast<IDispatch *>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+
+    STDMETHODIMP_(ULONG) AddRef() override {
+        return static_cast<ULONG>(m_cRef.fetch_add(1, std::memory_order_relaxed) + 1);
+    }
+
+    STDMETHODIMP_(ULONG) Release() override {
+        const LONG c = m_cRef.fetch_sub(1, std::memory_order_relaxed) - 1;
+        if (c == 0) {
+            delete this;
+        }
+        return static_cast<ULONG>(c);
+    }
+
+    STDMETHODIMP GetTypeInfoCount(UINT *pctinfo) override {
+        if (!pctinfo) return E_POINTER;
+        *pctinfo = 0;
+        return S_OK;
+    }
+
+    STDMETHODIMP GetTypeInfo(UINT iTInfo, LCID lcid, ITypeInfo **ppTInfo) override {
+        (void)iTInfo;
+        (void)lcid;
+        if (ppTInfo) *ppTInfo = nullptr;
+        return E_NOTIMPL;
+    }
+
+    STDMETHODIMP GetIDsOfNames(
+        REFIID riid,
+        LPOLESTR *rgszNames,
+        UINT cNames,
+        LCID lcid,
+        DISPID *rgDispId
+    ) override {
+        (void)riid;
+        (void)rgszNames;
+        (void)cNames;
+        (void)lcid;
+        (void)rgDispId;
+        return DISP_E_UNKNOWNNAME;
+    }
+
+    STDMETHODIMP Invoke(
+        DISPID dispIdMember,
+        REFIID riid,
+        LCID lcid,
+        WORD wFlags,
+        DISPPARAMS *pDispParams,
+        VARIANT *pVarResult,
+        EXCEPINFO *pExcepInfo,
+        UINT *puArgErr
+    ) override {
+        (void)riid;
+        (void)lcid;
+        (void)wFlags;
+        (void)pDispParams;
+        (void)pVarResult;
+        (void)pExcepInfo;
+        (void)puArgErr;
+        if (dispIdMember < static_cast<DISPID>(vielotus_broker::kBrokerCmdOpenSettings) ||
+            dispIdMember > static_cast<DISPID>(vielotus_broker::kBrokerCmdMax)) {
+            return DISP_E_MEMBERNOTFOUND;
+        }
+        if (m_hwndHost && IsWindow(m_hwndHost)) {
+            PostMessageW(m_hwndHost, kWmBrokerCommand, static_cast<WPARAM>(dispIdMember), 0);
+        }
+        return S_OK;
+    }
+
+private:
+    std::atomic<LONG> m_cRef{1};
+    HWND m_hwndHost{nullptr};
+};
+
+class CSenBoardBrokerFactory final : public IClassFactory {
+public:
+    explicit CSenBoardBrokerFactory(HWND hwndHost) : m_hwndHost(hwndHost) {}
+
+    STDMETHODIMP QueryInterface(REFIID riid, void **ppvObj) override {
+        if (!ppvObj) return E_POINTER;
+        *ppvObj = nullptr;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IClassFactory)) {
+            *ppvObj = static_cast<IClassFactory *>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+
+    STDMETHODIMP_(ULONG) AddRef() override {
+        return static_cast<ULONG>(m_cRef.fetch_add(1, std::memory_order_relaxed) + 1);
+    }
+
+    STDMETHODIMP_(ULONG) Release() override {
+        const LONG c = m_cRef.fetch_sub(1, std::memory_order_relaxed) - 1;
+        if (c == 0) {
+            delete this;
+        }
+        return static_cast<ULONG>(c);
+    }
+
+    STDMETHODIMP CreateInstance(IUnknown *pUnkOuter, REFIID riid, void **ppvObj) override {
+        if (!ppvObj) return E_POINTER;
+        *ppvObj = nullptr;
+        if (pUnkOuter != nullptr) {
+            return CLASS_E_NOAGGREGATION;
+        }
+        auto *pObj = new (std::nothrow) CSenBoardBrokerDispatch(m_hwndHost);
+        if (!pObj) return E_OUTOFMEMORY;
+        const HRESULT hr = pObj->QueryInterface(riid, ppvObj);
+        pObj->Release();
+        return hr;
+    }
+
+    STDMETHODIMP LockServer(BOOL fLock) override {
+        (void)fLock;
+        return S_OK;
+    }
+
+private:
+    std::atomic<LONG> m_cRef{1};
+    HWND m_hwndHost{nullptr};
+};
+
+HWND CreateBrokerHostWindow(HINSTANCE hInstance, BrokerHostState *state) {
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = BrokerHostWndProc;
+    wc.hInstance = hInstance;
+    wc.lpszClassName = kBrokerHostWndClassName;
+    RegisterClassExW(&wc);
+
+    HWND hwnd = CreateWindowExW(
+        0,
+        kBrokerHostWndClassName,
+        L"",
+        0,
+        0, 0, 0, 0,
+        HWND_MESSAGE,
+        nullptr,
+        hInstance,
+        state
+    );
+    if (state) {
+        state->hwnd = hwnd;
+    }
+    return hwnd;
 }
 
 } // namespace
@@ -827,6 +1115,26 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
                                 cmdLine.find(L"/activate") != std::wstring::npos);
     const bool isDeactivateCmd = (cmdLine.find(L"--deactivate") != std::wstring::npos ||
                                   cmdLine.find(L"/deactivate") != std::wstring::npos);
+    int clipConvertMode = -1;
+    if (cmdLine.find(L"--convert-clipboard-nfd") != std::wstring::npos) {
+        clipConvertMode = 0;
+    } else if (cmdLine.find(L"--convert-clipboard-tcvn3") != std::wstring::npos) {
+        clipConvertMode = 1;
+    } else if (cmdLine.find(L"--convert-clipboard-vni") != std::wstring::npos) {
+        clipConvertMode = 2;
+    } else if (cmdLine.find(L"--convert-clipboard-strip") != std::wstring::npos) {
+        clipConvertMode = 3;
+    } else if (cmdLine.find(L"--convert-clipboard-upper") != std::wstring::npos) {
+        clipConvertMode = 4;
+    } else if (cmdLine.find(L"--convert-clipboard-lower") != std::wstring::npos) {
+        clipConvertMode = 5;
+    } else if (cmdLine.find(L"--convert-clipboard-title") != std::wstring::npos) {
+        clipConvertMode = 6;
+    } else if (cmdLine.find(L"--convert-clipboard-to-tcvn3") != std::wstring::npos) {
+        clipConvertMode = 7;
+    } else if (cmdLine.find(L"--convert-clipboard-to-vni") != std::wstring::npos) {
+        clipConvertMode = 8;
+    }
 
     if (isActivateCmd) {
         InvokeTipActivateUserProfiles(true);
@@ -836,10 +1144,71 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
         InvokeTipDeactivateUserProfiles();
         return 0;
     }
+    if (clipConvertMode >= 0) {
+        VieLotusWindowsPrefs prefs{};
+        LoadVieLotusPrefs(prefs);
+        ConvertWindowsClipboardCharset(nullptr, static_cast<uint32_t>(clipConvertMode), prefs.typingLanguage);
+        return 0;
+    }
 
     // Zero-background-process UX: legacy --startup / --tray launches clean up any stale Run entry and exit immediately.
     if (isStartupMode) {
         SyncStartWithWindowsRegistry(false);
+        return 0;
+    }
+
+    // On-demand COM LocalServer32 broker mode (launched by rpcss for AppContainer / UWP / Win32 requests).
+    const bool isComServerMode = (cmdLine.find(L"--com-server") != std::wstring::npos ||
+                                  cmdLine.find(L"-Embedding") != std::wstring::npos ||
+                                  cmdLine.find(L"/Embedding") != std::wstring::npos);
+    if (isComServerMode) {
+        HRESULT hrCo = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        InitBrokerComSecurity();
+
+        BrokerHostState brokerState{};
+        HWND hBrokerHost = CreateBrokerHostWindow(hInstance, &brokerState);
+        if (hBrokerHost) {
+            SetTimer(hBrokerHost, kTimerBrokerIdleExit, 10000, nullptr);
+        }
+
+        DWORD brokerCookie = 0;
+        auto *pFactory = new (std::nothrow) CSenBoardBrokerFactory(hBrokerHost);
+        if (pFactory) {
+            CoRegisterClassObject(
+                vielotus_broker::kClsidSenBoardSettingsBroker,
+                pFactory,
+                CLSCTX_LOCAL_SERVER,
+                REGCLS_MULTIPLEUSE,
+                &brokerCookie
+            );
+        }
+
+        MSG msg{};
+        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+
+        if (brokerState.openSettingsRequested) {
+            // Drain any duplicate WM_QUIT posted by racing broker commands/timers before entering UI loop.
+            MSG quitMsg{};
+            while (PeekMessageW(&quitMsg, nullptr, WM_QUIT, WM_QUIT, PM_REMOVE)) {}
+            brokerState.settingsDialogActive = true;
+            ShowVieLotusSettingsDialog(hInstance, nullptr, false, &InvokeTipActivateUserProfiles);
+        }
+
+        if (brokerCookie != 0) {
+            CoRevokeClassObject(brokerCookie);
+        }
+        if (pFactory) {
+            pFactory->Release();
+        }
+        if (hBrokerHost) {
+            DestroyWindow(hBrokerHost);
+        }
+        if (SUCCEEDED(hrCo)) {
+            CoUninitialize();
+        }
         return 0;
     }
 
@@ -867,8 +1236,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
         }
     }
 
-    // Fast-path single-instance wake for explicit --settings launches (<5ms, zero UAC, zero DLL load).
-    if (isExplicitSettings && WakeExistingSettingsWindow()) {
+    // Fast-path single-instance wake for ALL interactive launches (<5ms, zero UAC, zero DLL load).
+    if (WakeExistingSettingsWindow()) {
         return 0;
     }
 
@@ -883,29 +1252,53 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
         } else {
             RunElevatedSelfCommand(L"--install-msix-ime", 30000);
         }
-    } else if (WakeExistingSettingsWindow()) {
-        return 0;
     }
 
     if (ResolveExistingTipDllPath().empty()) {
         VieLotusWindowsPrefs prefs{};
         LoadVieLotusPrefs(prefs);
-        const bool isEn = win_l10n::ResolveWindowsIsEnglish(prefs.uiLanguage);
+        const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(prefs.uiLanguage);
         MessageBoxW(
             nullptr,
-            win_l10n::Tr(
-                isEn,
+            win_l10n::TrKey(
+                uiLang,
                 L"Kh\u00F4ng t\u00ECm th\u1EA5y t\u1EC7p nh\u00E2n b\u1ED9 g\u00F5 VieLotusTIP.dll.",
                 L"Could not find VieLotusTIP.dll."
             ),
-            L"SenBoard (VieLotus Engine)",
+            L"SenBoard",
             MB_ICONERROR | MB_OK
         );
         return 1;
     }
 
     HRESULT hrCo = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    InitBrokerComSecurity();
+    BrokerHostState brokerState{};
+    brokerState.settingsDialogActive = true;
+    HWND hBrokerHost = CreateBrokerHostWindow(hInstance, &brokerState);
+    DWORD brokerCookie = 0;
+    auto *pFactory = new (std::nothrow) CSenBoardBrokerFactory(hBrokerHost);
+    if (pFactory) {
+        CoRegisterClassObject(
+            vielotus_broker::kClsidSenBoardSettingsBroker,
+            pFactory,
+            CLSCTX_LOCAL_SERVER,
+            REGCLS_MULTIPLEUSE,
+            &brokerCookie
+        );
+    }
+
     ShowVieLotusSettingsDialog(hInstance, nullptr, false, &InvokeTipActivateUserProfiles);
+
+    if (brokerCookie != 0) {
+        CoRevokeClassObject(brokerCookie);
+    }
+    if (pFactory) {
+        pFactory->Release();
+    }
+    if (hBrokerHost) {
+        DestroyWindow(hBrokerHost);
+    }
     if (SUCCEEDED(hrCo)) {
         CoUninitialize();
     }

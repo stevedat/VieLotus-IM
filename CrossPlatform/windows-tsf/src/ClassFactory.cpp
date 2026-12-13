@@ -43,14 +43,19 @@ STDMETHODIMP CClassFactory::CreateInstance(IUnknown *pUnkOuter, REFIID riid, voi
         return CLASS_E_NOAGGREGATION;
     }
 
-    CVieLotusTIP *pTip = new (std::nothrow) CVieLotusTIP();
-    if (!pTip) {
+    try {
+        CVieLotusTIP *pTip = new (std::nothrow) CVieLotusTIP();
+        if (!pTip) {
+            return E_OUTOFMEMORY;
+        }
+
+        HRESULT hr = pTip->QueryInterface(riid, ppvObj);
+        pTip->Release();
+        return hr;
+    } catch (...) {
+        *ppvObj = nullptr;
         return E_OUTOFMEMORY;
     }
-
-    HRESULT hr = pTip->QueryInterface(riid, ppvObj);
-    pTip->Release();
-    return hr;
 }
 
 STDMETHODIMP CClassFactory::LockServer(BOOL fLock) {

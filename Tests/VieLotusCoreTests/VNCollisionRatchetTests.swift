@@ -352,4 +352,430 @@ final class VNCollisionRatchetTests: XCTestCase {
             XCTAssertEqual(committed, expected, "Committed word for '\(raw)' after 'a good plan'")
         }
     }
+
+    func testSmartBilingualDisabledPureTraditionalTelex() {
+        #if os(macOS)
+        SmartBilingualDetector.spellCheckerProvider = MacSpellChecker()
+        #endif
+        SmartBilingualDetector.resetCache()
+
+        func typeText(_ input: String, smartBilingual: Bool, inlineBilingual: Bool) -> String {
+            let session = InputSessionManager()
+            session.setSmartBilingualEnabled(smartBilingual)
+            session.inlineBilingualEnabled = inlineBilingual
+            var screen: [UInt16] = []
+            for ch in input {
+                if session.isWordBoundary(ch) {
+                    let act = session.commitWord(smartBilingualEnabled: smartBilingual, boundaryChar: ch)
+                    if case let .commit(bs, text, isOverride) = act, isOverride {
+                        if bs > 0 && bs <= screen.count { screen.removeLast(bs) }
+                        screen.append(contentsOf: text.utf16)
+                    }
+                    screen.append(contentsOf: String(ch).utf16)
+                } else {
+                    let act = session.handleCharacter(ch)
+                    switch act {
+                    case .passThrough:
+                        screen.append(contentsOf: String(ch).utf16)
+                    case .consumed:
+                        break
+                    case .replace(let bs, let text):
+                        if bs > 0 && bs <= screen.count { screen.removeLast(bs) }
+                        screen.append(contentsOf: text.utf16)
+                    case .commit(let bs, let text, _):
+                        if bs > 0 && bs <= screen.count { screen.removeLast(bs) }
+                        screen.append(contentsOf: text.utf16)
+                        screen.append(contentsOf: String(ch).utf16)
+                    case .reset:
+                        break
+                    }
+                }
+            }
+            return String(utf16CodeUnits: screen, count: screen.count)
+        }
+
+        let singleWordCases: [(input: String, expected: String)] = [
+            ("word ", "ưởd "),
+            ("world ", "ưởld "),
+            ("test ", "tét "),
+            ("free ", "frê "),
+            ("feel ", "fêl "),
+            ("error ", "eror "),
+            ("start ", "stảt "),
+            ("just ", "jút "),
+            ("window ", "ưindơ "),
+            ("swift ", "swift "),
+            ("for ", "fỏ "),
+            ("post ", "pót "),
+            ("food ", "fôd "),
+            ("last ", "lát "),
+            ("turn ", "tủn "),
+            ("text ", "tẽt "),
+            ("case ", "cáe "),
+            ("is ", "í "),
+            ("as ", "á "),
+            ("lost ", "lót "),
+            ("good ", "gôd "),
+            ("blood ", "blôd "),
+            ("MacBook ", "MacBôk "),
+            ("seene ", "sêne "),
+            ("roomo ", "rômo "),
+        ]
+
+        let multiWordCases: [(input: String, expected: String)] = [
+            ("last turn ", "lát tủn "),
+            ("turn on ", "tủn on "),
+            ("error log ", "eror log "),
+            ("truwowngf dduowcj ruwngf ", "trường được rừng "),
+            ("turr tuoww caaa ", "tur tuow caa "),
+        ]
+
+        for inlineBilingual in [false, true] {
+            for (input, expected) in singleWordCases + multiWordCases {
+                XCTAssertEqual(
+                    typeText(input, smartBilingual: false, inlineBilingual: inlineBilingual),
+                    expected,
+                    "Pure Telex failed for '\(input)' (inlineBilingual=\(inlineBilingual))"
+                )
+            }
+            XCTAssertEqual(
+                typeText("word test free the last turn ", smartBilingual: true, inlineBilingual: inlineBilingual),
+                "word test free the last turn ",
+                "Smart Bilingual ON must still preserve English (inlineBilingual=\(inlineBilingual))"
+            )
+        }
+    }
+
+    func testExtendedTelexWUnifiedMatrixAndInlineFlicker() {
+        #if os(macOS)
+        SmartBilingualDetector.spellCheckerProvider = MacSpellChecker()
+        #endif
+        SmartBilingualDetector.resetCache()
+
+        func traceWord(
+            _ raw: String,
+            profile: GrammarProfile,
+            smartBilingual: Bool,
+            extendedTelexW: Bool,
+            inlineBilingual: Bool = false
+        ) -> (steps: [String], finalInline: String, committed: String) {
+            let session = InputSessionManager()
+            session.setInputMethod(.telex)
+            session.setGrammarProfile(profile)
+            session.setSmartBilingualEnabled(smartBilingual)
+            session.setExtendedTelexW(extendedTelexW)
+            session.inlineBilingualEnabled = inlineBilingual
+
+            var screen: [UInt16] = []
+            var steps: [String] = []
+            for ch in raw {
+                let act = session.handleCharacter(ch)
+                switch act {
+                case .passThrough:
+                    screen.append(contentsOf: String(ch).utf16)
+                case .consumed:
+                    break
+                case .replace(let bs, let text):
+                    if bs > 0 && bs <= screen.count { screen.removeLast(bs) }
+                    screen.append(contentsOf: text.utf16)
+                case .commit(let bs, let text, _):
+                    if bs > 0 && bs <= screen.count { screen.removeLast(bs) }
+                    screen.append(contentsOf: text.utf16)
+                case .reset:
+                    break
+                }
+                steps.append(String(utf16CodeUnits: screen, count: screen.count))
+            }
+            let finalInline = String(utf16CodeUnits: screen, count: screen.count)
+            let commitAct = session.commitWord(smartBilingualEnabled: smartBilingual, boundaryChar: " ")
+            if case let .commit(bs, text, isOverride) = commitAct, isOverride {
+                if bs > 0 && bs <= screen.count { screen.removeLast(bs) }
+                screen.append(contentsOf: text.utf16)
+            }
+            let committed = String(utf16CodeUnits: screen, count: screen.count)
+            return (steps, finalInline, committed)
+        }
+
+        // 1. Default OFF invariant (decoupled from smartBilingual)
+        let defaultSession = InputSessionManager()
+        XCTAssertFalse(defaultSession.extendedTelexW, "extendedTelexW must default to false")
+        defaultSession.setSmartBilingualEnabled(false)
+        XCTAssertFalse(defaultSession.extendedTelexW, "Toggling smartBilingual must NOT enable extendedTelexW")
+
+        for smartBi in [true, false] {
+            // Existing baseline paths preserved with extendedTelexW == false
+            for profile in [GrammarProfile.classic, .senFlex] {
+                XCTAssertEqual(traceWord("dduowcj", profile: profile, smartBilingual: smartBi, extendedTelexW: false).committed, "được")
+                XCTAssertEqual(traceWord("ddw", profile: profile, smartBilingual: smartBi, extendedTelexW: false).committed, "đw")
+                XCTAssertEqual(traceWord("tw", profile: profile, smartBilingual: smartBi, extendedTelexW: false).finalInline, "tw")
+                // Zero inline flicker on swift/sweet/twitter when extendedTelexW == false
+                XCTAssertEqual(traceWord("swift", profile: profile, smartBilingual: smartBi, extendedTelexW: false).steps[1], "sw")
+                XCTAssertEqual(traceWord("sweet", profile: profile, smartBilingual: smartBi, extendedTelexW: false).steps[1], "sw")
+                XCTAssertEqual(traceWord("twitter", profile: profile, smartBilingual: smartBi, extendedTelexW: false).steps[1], "tw")
+            }
+            // senFlex pre-vowel horn after đ preserved when extendedTelexW == false
+            XCTAssertEqual(traceWord("ddwoij", profile: .senFlex, smartBilingual: smartBi, extendedTelexW: false).committed, "đợi")
+            XCTAssertEqual(traceWord("ddwats", profile: .senFlex, smartBilingual: smartBi, extendedTelexW: false).committed, "đắt")
+        }
+
+        // 2. Opt-in ON unified matrix across classic + senFlex and smartBilingual ON + OFF
+        let vnMatrix: [(raw: String, expected: String)] = [
+            ("tw", "tư"),
+            ("mwa", "mưa"),
+            ("mwngf", "mừng"),
+            ("cw", "cư"),
+            ("sw", "sư"),
+            ("ddw", "đư"),
+            ("twngf", "từng"),
+            ("trwongf", "trường"),
+            ("ngwoif", "người"),
+            ("ddwongf", "đường"),
+            ("ddwocj", "được"),
+            ("ddwjoc", "được"),
+            ("ddwuocj", "được"),
+            ("ddwjuoc", "được"),
+            ("dduowcj", "được"),
+            ("dduwocj", "được"),
+            ("trwuongf", "trường"),
+            ("trwfuong", "trường"),
+            ("Ddwocj", "Được"),
+            ("DDWOCJ", "ĐƯỢC"),
+            ("qw", "qw"),
+            ("ddww", "đw"),
+            ("tww", "tw"),
+            ("nhww", "nhw"),
+        ]
+
+        for profile in [GrammarProfile.classic, .senFlex] {
+            for smartBi in [true, false] {
+                for (raw, expected) in vnMatrix {
+                    let res = traceWord(raw, profile: profile, smartBilingual: smartBi, extendedTelexW: true)
+                    XCTAssertEqual(
+                        res.finalInline,
+                        expected,
+                        "Inline mismatch for '\(raw)' (profile=\(profile), smartBi=\(smartBi)): steps=\(res.steps)"
+                    )
+                    XCTAssertEqual(
+                        res.committed,
+                        expected,
+                        "Post-Space mismatch for '\(raw)' (profile=\(profile), smartBi=\(smartBi)): steps=\(res.steps)"
+                    )
+                }
+
+                // Standalone 'mw': inline is always 'mư' (so mwa->mưa, mwngf->mừng compose cleanly);
+                // post-Space keeps 'mư' when smartBilingual is OFF, while smartBilingual ON restores non-word abbreviation 'mw'.
+                let mwRes = traceWord("mw", profile: profile, smartBilingual: smartBi, extendedTelexW: true)
+                XCTAssertEqual(mwRes.finalInline, "mư", "Inline 'mw' must be 'mư' (profile=\(profile), smartBi=\(smartBi))")
+                XCTAssertEqual(mwRes.committed, smartBi ? "mw" : "mư", "Post-Space 'mw' mismatch (profile=\(profile), smartBi=\(smartBi))")
+
+                // 3. Dedicated step-by-step regression: ddwjoc preserves dot tone before ươ completes
+                let ddwjocTrace = traceWord("ddwjoc", profile: profile, smartBilingual: smartBi, extendedTelexW: true)
+                XCTAssertEqual(
+                    ddwjocTrace.steps,
+                    ["d", "đ", "đư", "đự", "đượ", "được"],
+                    "Step-by-step ddwjoc regression failed (profile=\(profile), smartBi=\(smartBi))"
+                )
+                XCTAssertEqual(ddwjocTrace.committed, "được")
+
+                // 4. Backspace undo sanity on ddw<, ddwj<, and ddwocj< (both .appleSemantic and .gboardCharacter)
+                let bsSession1 = InputSessionManager()
+                bsSession1.setGrammarProfile(profile)
+                bsSession1.setSmartBilingualEnabled(smartBi)
+                bsSession1.setExtendedTelexW(true)
+                for ch in "ddw" { _ = bsSession1.handleCharacter(ch) }
+                XCTAssertEqual(bsSession1.composingWord, "đư")
+                _ = bsSession1.handleBackspace()
+                XCTAssertEqual(bsSession1.composingWord, "đ", "ddw< should peel synthetic 'ư' back to 'đ' (profile=\(profile), smartBi=\(smartBi))")
+
+                let bsTone = InputSessionManager()
+                bsTone.setGrammarProfile(profile)
+                bsTone.setSmartBilingualEnabled(smartBi)
+                bsTone.setExtendedTelexW(true)
+                for ch in "ddwj" { _ = bsTone.handleCharacter(ch) }
+                XCTAssertEqual(bsTone.composingWord, "đự")
+                _ = bsTone.handleBackspace()
+                XCTAssertEqual(bsTone.composingWord, "đư", "ddwj< (.appleSemantic) should strip dot tone to 'đư' (profile=\(profile), smartBi=\(smartBi))")
+
+                let bsSemantic = InputSessionManager()
+                bsSemantic.setGrammarProfile(profile)
+                bsSemantic.setSmartBilingualEnabled(smartBi)
+                bsSemantic.setExtendedTelexW(true)
+                for ch in "ddwocj" { _ = bsSemantic.handleCharacter(ch) }
+                XCTAssertEqual(bsSemantic.composingWord, "được")
+                _ = bsSemantic.handleBackspace()
+                XCTAssertEqual(bsSemantic.composingWord, "đươc", "ddwocj< (.appleSemantic) should undo tone mark first (profile=\(profile), smartBi=\(smartBi))")
+
+                let bsChar = InputSessionManager()
+                bsChar.setGrammarProfile(profile)
+                bsChar.setSmartBilingualEnabled(smartBi)
+                bsChar.setExtendedTelexW(true)
+                bsChar.setBackspaceStyle(.gboardCharacter)
+                for ch in "ddwocj" { _ = bsChar.handleCharacter(ch) }
+                XCTAssertEqual(bsChar.composingWord, "được")
+                _ = bsChar.handleBackspace()
+                XCTAssertEqual(bsChar.composingWord, "đượ", "ddwocj< (.gboardCharacter) should drop final coda 'c' (profile=\(profile), smartBi=\(smartBi))")
+            }
+
+            // 5. English flicker + post-Space commit inspection on swift, sweet, twitter
+            for word in ["swift", "sweet", "twitter"] {
+                let onRes = traceWord(word, profile: profile, smartBilingual: true, extendedTelexW: true, inlineBilingual: true)
+                let offRes = traceWord(word, profile: profile, smartBilingual: false, extendedTelexW: true, inlineBilingual: false)
+                XCTAssertEqual(onRes.committed, word, "With smartBilingual ON, '\(word)' must commit as '\(word)' (profile=\(profile), steps=\(onRes.steps))")
+                XCTAssertNotEqual(offRes.committed, word, "With smartBilingual OFF + extendedTelexW ON, '\(word)' should retain Telex transform (profile=\(profile), steps=\(offRes.steps))")
+                print("[SWIFT-EXT-W-TRACE] profile=\(profile) word=\(word) sbON.steps=\(onRes.steps) sbON.commit=\(onRes.committed) | sbOFF.steps=\(offRes.steps) sbOFF.commit=\(offRes.committed)")
+            }
+        }
+    }
+
+    func testModernOrthographyTonePlacementMatrixTelexAndVNIAndPortableSync() throws {
+        #if os(macOS)
+        SmartBilingualDetector.spellCheckerProvider = MacSpellChecker()
+        #endif
+        SmartBilingualDetector.resetCache()
+
+        func commitWord(
+            _ raw: String,
+            method: InputMethodType,
+            profile: GrammarProfile,
+            smartBilingual: Bool,
+            modern: Bool
+        ) -> (inline: String, committed: String) {
+            let session = InputSessionManager()
+            session.setInputMethod(method)
+            session.setGrammarProfile(profile)
+            session.setSmartBilingualEnabled(smartBilingual)
+            session.setModernOrthography(modern)
+
+            var screen: [UInt16] = []
+            for ch in raw {
+                let act = session.handleCharacter(ch)
+                switch act {
+                case .passThrough:
+                    screen.append(contentsOf: String(ch).utf16)
+                case .consumed:
+                    break
+                case .replace(let bs, let text), .commit(let bs, let text, _):
+                    if bs > 0 && bs <= screen.count { screen.removeLast(bs) }
+                    screen.append(contentsOf: text.utf16)
+                case .reset:
+                    break
+                }
+            }
+            let inline = String(utf16CodeUnits: screen, count: screen.count)
+            let commitAct = session.commitWord(smartBilingualEnabled: smartBilingual, boundaryChar: " ")
+            if case let .commit(bs, text, isOverride) = commitAct, isOverride {
+                if bs > 0 && bs <= screen.count { screen.removeLast(bs) }
+                screen.append(contentsOf: text.utf16)
+            }
+            return (inline, String(utf16CodeUnits: screen, count: screen.count))
+        }
+
+        // Open oa/oe/uy diphthongs: flip between modern (oà/oè/uý) and traditional (òa/òe/úy)
+        let openPairs: [(telex: String, vni: String, modern: String, trad: String)] = [
+            ("hoaf", "hoa2", "hoà", "hòa"),
+            ("toaf", "toa2", "toà", "tòa"),
+            ("hoaj", "hoa5", "hoạ", "họa"),
+            ("thoar", "thoa3", "thoả", "thỏa"),
+            ("khoas", "khoa1", "khoá", "khóa"),
+            ("khoer", "khoe3", "khoẻ", "khỏe"),
+            ("loef", "loe2", "loè", "lòe"),
+            ("xoef", "xoe2", "xoè", "xòe"),
+            ("tuys", "tuy1", "tuý", "túy"),
+            ("thuys", "thuy1", "thuý", "thúy"),
+            ("huys", "huy1", "huý", "húy"),
+            ("nguyj", "nguy5", "nguỵ", "ngụy"),
+            ("luyx", "luy4", "luỹ", "lũy"),
+            ("uyf", "uy2", "uỳ", "ùy"),
+        ]
+
+        // Invariant syllables (incl. uê regression: huế/thuế/tuệ must NEVER become húê/thúê/tụê)
+        let invariants: [(telex: String, vni: String, expected: String)] = [
+            ("huees", "hue61", "huế"),
+            ("thuees", "thue61", "thuế"),
+            ("tueej", "tue65", "tuệ"),
+            ("quees", "que61", "quế"),
+            ("quys", "quy1", "quý"),
+            ("quaf", "qua2", "quà"),
+            ("giaf", "gia2", "già"),
+            ("toans", "toan1", "toán"),
+            ("hoanf", "hoan2", "hoàn"),
+            ("hoachj", "hoach5", "hoạch"),
+        ]
+
+        for profile in [GrammarProfile.classic, .senFlex] {
+            for smartBi in [true, false] {
+                for modern in [true, false] {
+                    for row in openPairs {
+                        let want = modern ? row.modern : row.trad
+                        let tx = commitWord(row.telex, method: .telex, profile: profile, smartBilingual: smartBi, modern: modern)
+                        XCTAssertEqual(tx.inline, want, "Telex inline '\(row.telex)' (modern=\(modern), p=\(profile), sb=\(smartBi))")
+                        XCTAssertEqual(tx.committed, want, "Telex commit '\(row.telex)' (modern=\(modern), p=\(profile), sb=\(smartBi))")
+                        let vn = commitWord(row.vni, method: .vni, profile: profile, smartBilingual: smartBi, modern: modern)
+                        XCTAssertEqual(vn.inline, want, "VNI inline '\(row.vni)' (modern=\(modern), p=\(profile), sb=\(smartBi))")
+                        XCTAssertEqual(vn.committed, want, "VNI commit '\(row.vni)' (modern=\(modern), p=\(profile), sb=\(smartBi))")
+                    }
+                    for row in invariants {
+                        let tx = commitWord(row.telex, method: .telex, profile: profile, smartBilingual: smartBi, modern: modern)
+                        XCTAssertEqual(tx.inline, row.expected, "Telex inline invariant '\(row.telex)' (modern=\(modern), p=\(profile), sb=\(smartBi))")
+                        XCTAssertEqual(tx.committed, row.expected, "Telex commit invariant '\(row.telex)' (modern=\(modern), p=\(profile), sb=\(smartBi))")
+                        let vn = commitWord(row.vni, method: .vni, profile: profile, smartBilingual: smartBi, modern: modern)
+                        XCTAssertEqual(vn.inline, row.expected, "VNI inline invariant '\(row.vni)' (modern=\(modern), p=\(profile), sb=\(smartBi))")
+                        XCTAssertEqual(vn.committed, row.expected, "VNI commit invariant '\(row.vni)' (modern=\(modern), p=\(profile), sb=\(smartBi))")
+                    }
+                }
+            }
+        }
+
+        // Portable sync (.senviet.json): explicit false round-trip AND legacy file missing field
+        let falsePrefs = SenBoardPortableSyncPackage.PreferencesPayload(
+            inputMethod: "telex",
+            smartBilingual: true,
+            extendedTelexW: true,
+            modernOrthography: false
+        )
+        let exported = SenBoardPortableSyncPackage(
+            schemaVersion: 2,
+            exportedAtEpochSeconds: 1_700_000_000,
+            sourcePlatform: "macos",
+            preferences: falsePrefs,
+            macros: .init(),
+            quickPhrases: .init()
+        )
+        let encoded = try exported.encodeJSONData()
+        let decoded = try SenBoardPortableSyncPackage.decodeJSONData(encoded)
+        XCTAssertEqual(decoded.preferences.modernOrthography, false)
+        XCTAssertEqual(decoded.preferences.extendedTelexW, true)
+
+        // Legacy payload missing both modernOrthography and extendedTelexW must decode cleanly as nil
+        let legacyJSON = """
+        {
+          "schemaVersion": 1,
+          "exportedAtEpochSeconds": 1700000000,
+          "sourcePlatform": "macos",
+          "preferences": {
+            "defaultTypingLanguage": "vi",
+            "inputMethod": "telex",
+            "showNumberRow": false,
+            "showCommaKey": false,
+            "smartBilingual": true,
+            "wordSuggestions": true,
+            "autoCorrect": true,
+            "autoCap": true,
+            "periodShortcut": true,
+            "macroEnabled": false,
+            "genZMode": false,
+            "glideTyping": false,
+            "hapticEnabled": false,
+            "autoDarkTheme": true,
+            "themeKey": "system_auto",
+            "uiLanguage": "auto"
+          },
+          "macros": { "vi": {} },
+          "quickPhrases": { "vi": [] }
+        }
+        """
+        let legacyDecoded = try SenBoardPortableSyncPackage.decodeJSONData(Data(legacyJSON.utf8))
+        XCTAssertNil(legacyDecoded.preferences.modernOrthography)
+        XCTAssertNil(legacyDecoded.preferences.extendedTelexW)
+    }
 }

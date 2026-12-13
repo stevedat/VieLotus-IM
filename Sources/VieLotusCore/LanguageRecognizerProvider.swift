@@ -20,11 +20,11 @@ extension LanguageRecognizerProvider {
 /// Apple-native implementation using `NLLanguageRecognizer` on macOS/iOS.
 internal final class AppleLanguageRecognizerProvider: LanguageRecognizerProvider, @unchecked Sendable {
     private let lock = NSLock()
-    /// Unconstrained recognizer for single-token / open-vocabulary `isDominantLanguageEnglish`.
-    private let recognizer = NLLanguageRecognizer()
+    /// Unconstrained recognizer for single-token / open-vocabulary `isDominantLanguageEnglish` (lazy + purgeable on low memory).
+    private var _recognizer: NLLanguageRecognizer?
     /// Dedicated binary-constrained recognizer (`[.vietnamese, .english]`) for sentence-context
     /// arbitration so probability mass is never diluted across 50+ unrelated languages.
-    private let contextRecognizer = NLLanguageRecognizer()
+    private var _contextRecognizer: NLLanguageRecognizer?
 
     /// 512-entry bounded caches with 25% FIFO batch eviction.
     private static let dominantLangCacheCapacity = 512
@@ -53,6 +53,28 @@ internal final class AppleLanguageRecognizerProvider: LanguageRecognizerProvider
         dominantLangCacheKeys.removeAll(keepingCapacity: keepingCapacity)
         confidentContextCache.removeAll(keepingCapacity: keepingCapacity)
         confidentContextCacheKeys.removeAll(keepingCapacity: keepingCapacity)
+        if !keepingCapacity {
+            _recognizer = nil
+            _contextRecognizer = nil
+        }
+    }
+
+    private func activeRecognizer() -> NLLanguageRecognizer {
+        if let existing = _recognizer {
+            return existing
+        }
+        let created = NLLanguageRecognizer()
+        _recognizer = created
+        return created
+    }
+
+    private func activeContextRecognizer() -> NLLanguageRecognizer {
+        if let existing = _contextRecognizer {
+            return existing
+        }
+        let created = NLLanguageRecognizer()
+        _contextRecognizer = created
+        return created
     }
 
     private func storeConfidentContextCache(_ context: String, result: Bool) {
@@ -77,9 +99,10 @@ internal final class AppleLanguageRecognizerProvider: LanguageRecognizerProvider
             return cached
         }
 
-        recognizer.reset()
-        recognizer.processString(text)
-        let result = recognizer.dominantLanguage == .english
+        let rec = activeRecognizer()
+        rec.reset()
+        rec.processString(text)
+        let result = rec.dominantLanguage == .english
 
         // Evict oldest 25% when cache is full
         if dominantLangCacheKeys.count >= Self.dominantLangCacheCapacity {
@@ -139,11 +162,12 @@ internal final class AppleLanguageRecognizerProvider: LanguageRecognizerProvider
         // Reject confident third-language phrases (e.g. "bonjour monsieur", "hola amigo")
         // before binary [vi, en] renormalization can force their mass onto .english.
         if !allKnownEnglishWords {
-            recognizer.reset()
-            recognizer.processString(trimmed)
-            let unconstrained = recognizer.languageHypotheses(withMaximum: 2)
+            let rec = activeRecognizer()
+            rec.reset()
+            rec.processString(trimmed)
+            let unconstrained = rec.languageHypotheses(withMaximum: 2)
             let unconstrainedEnglish = unconstrained[.english, default: 0]
-            if let dominant = recognizer.dominantLanguage,
+            if let dominant = rec.dominantLanguage,
                dominant != .english,
                dominant != .vietnamese,
                unconstrainedEnglish < 0.20 {
@@ -152,12 +176,13 @@ internal final class AppleLanguageRecognizerProvider: LanguageRecognizerProvider
             }
         }
 
-        contextRecognizer.reset()
+        let ctxRec = activeContextRecognizer()
+        ctxRec.reset()
         // Re-apply constraints after every reset(): Apple's NLLanguageRecognizer clears
         // internal constraint state on reset() even though the getter still reports them.
-        contextRecognizer.languageConstraints = Self.bilingualConstraints
-        contextRecognizer.processString(trimmed)
-        let hypotheses = contextRecognizer.languageHypotheses(withMaximum: 2)
+        ctxRec.languageConstraints = Self.bilingualConstraints
+        ctxRec.processString(trimmed)
+        let hypotheses = ctxRec.languageHypotheses(withMaximum: 2)
         let englishScore = hypotheses[.english, default: 0]
         let vietnameseScore = hypotheses[.vietnamese, default: 0]
         let result: Bool

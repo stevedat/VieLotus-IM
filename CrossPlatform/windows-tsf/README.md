@@ -44,7 +44,7 @@ CrossPlatform/windows-tsf/
 ```cmd
 regsvr32 /s VieLotusTIP.dll
 ```
-Ngay sau lệnh này, Windows sẽ nhận diện `Tiếng Việt (Sen Việt - Telex)` trong danh sách ngôn ngữ bàn phím (`Windows + Space`).
+Ngay sau lệnh này, Windows sẽ nhận diện duy nhất 1 profile `SenBoard` trong danh sách ngôn ngữ bàn phím (`Windows + Space`). Ngôn ngữ gõ và kiểu gõ (`Telex`/`VNI`) chuyển trực tiếp ở nút `[VI]`/`[EN]` trên Taskbar hoặc cửa sổ Cài đặt.
 
 ### Gỡ cài đặt thủ công:
 ```cmd

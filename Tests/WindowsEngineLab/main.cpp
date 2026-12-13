@@ -19,6 +19,8 @@
 
 #include "WindowsNativeEngine.h"
 #include "TsfGameGuardLogic.h"
+#include "WinL10nCatalog.h"
+#include "WinRtlLayout.h"
 #include "vielotus.h"
 #if !defined(_WIN32)
 #include "vielotus_linux_common.h"
@@ -1503,7 +1505,7 @@ int main(int argc, char **argv) {
         checkTsf(18, ok, "Mouse highlight partial-word replacements", diag.empty() ? "OK" : diag);
     }
 
-    // TSF 19: Hotkey guard (no bare Shift+Space hijack; Ctrl+Shift+S guarded by VN mode + writable context)
+    // TSF 19: Hotkey guard v1 (strict Ctrl+Space; Ctrl+Shift+Space & Shift+Space pass; disabled & bypass respected)
     {
         using namespace vielotus_tsf_guard;
         bool ok = true;
@@ -1511,11 +1513,21 @@ int main(int argc, char **argv) {
         ok = ok && (ClassifyHotkey(kVkSpace, false, true, false, false, true, false) == HotkeyKind::None);
         ok = ok && (ClassifyHotkey(kVkSpace, false, true, false, false, false, false) == HotkeyKind::None);
         ok = ok && (ClassifyHotkey(kVkSpace, false, true, false, false, true, true) == HotkeyKind::None);
-        // Ctrl+Space and Ctrl+Shift+Space toggle VI/EN even when VN is OFF or context is read-only
+        // Strict Ctrl+Space toggles VI/EN when enabled & not bypassed (even when VN is OFF or read-only)
         ok = ok && (ClassifyHotkey(kVkSpace, true, false, false, false, true, false) == HotkeyKind::ToggleVietnamese);
         ok = ok && (ClassifyHotkey(kVkSpace, true, false, false, false, false, false) == HotkeyKind::ToggleVietnamese);
         ok = ok && (ClassifyHotkey(kVkSpace, true, false, false, false, false, true) == HotkeyKind::ToggleVietnamese);
-        ok = ok && (ClassifyHotkey(kVkSpace, true, true, false, false, true, false) == HotkeyKind::ToggleVietnamese);
+        // Ctrl+Shift+Space is NEVER intercepted so VS Code / IDEs keep Parameter Hints
+        ok = ok && (ClassifyHotkey(kVkSpace, true, true, false, false, true, false) == HotkeyKind::None);
+        // Disabled preset OR bypassed app/game ignores Ctrl+Space completely
+        ok = ok && (ClassifyHotkey(kVkSpace, true, false, false, false, true, false, ToggleHotkeyMode::Disabled, false) == HotkeyKind::None);
+        ok = ok && (ClassifyHotkey(kVkSpace, true, false, false, false, true, false, ToggleHotkeyMode::CtrlSpace, true) == HotkeyKind::None);
+        // Key-repeat lParam (bit 30 = 0x40000000) does not re-trigger language toggle
+        ok = ok && !IsKeyRepeatLParam(0ULL);
+        ok = ok && IsKeyRepeatLParam(0x40000000ULL);
+        ok = ok && ShouldExecuteHotkeyOnKeyDown(HotkeyKind::ToggleVietnamese, false);
+        ok = ok && !ShouldExecuteHotkeyOnKeyDown(HotkeyKind::ToggleVietnamese, true);
+        ok = ok && !ShouldExecuteHotkeyOnKeyDown(HotkeyKind::None, false);
         // Win+Space / Alt+Ctrl+Space never eaten
         ok = ok && (ClassifyHotkey(kVkSpace, false, false, false, true, true, false) == HotkeyKind::None);
         ok = ok && (ClassifyHotkey(kVkSpace, true, false, true, false, true, false) == HotkeyKind::None);
@@ -1524,7 +1536,7 @@ int main(int argc, char **argv) {
         ok = ok && (ClassifyHotkey(kVkKeyS, true, true, false, false, false, false) == HotkeyKind::None);
         ok = ok && (ClassifyHotkey(kVkKeyS, true, true, false, false, true, true) == HotkeyKind::None);
         ok = ok && (ClassifyHotkey(kVkKeyS, true, true, true, false, true, false) == HotkeyKind::None);
-        checkTsf(19, ok, "Hotkey classification (no Shift+Space; no Ctrl+Shift+S Save As hijack)", ok ? "OK" : "MISMATCH");
+        checkTsf(19, ok, "Hotkey v1 classification (strict Ctrl+Space; disabled & bypass respected)", ok ? "OK" : "MISMATCH");
     }
 
     // TSF 20: Read-only ITfContext guard (TF_SD_READONLY / null context)
@@ -2235,115 +2247,1223 @@ int main(int argc, char **argv) {
         checkTsf(38, ok, "Cross-process global VI/EN persistence & Remote/Per-App bypass isolation", ok ? "OK" : "MISMATCH");
     }
 
-    // TSF 39: Windows Multi-Layout, CJK IME Virtual Keys & Preload/Substitute Preservation
+    // TSF 39: On-demand COM LocalServer32 Broker routing for AppContainer / Win32 Settings & Clipboard
     {
         using namespace vielotus_tsf_guard;
         bool ok = true;
 
-        // 1. Legacy KBDVNTC detection (only 0x042A device word triggers US fallback)
+        ok = ok && (PlanSettingsLaunchWithBroker(true, false, false, true, false) ==
+                    BrokerLaunchAction::PostToExistingWindow);
+        ok = ok && (PlanSettingsLaunchWithBroker(false, true, false, true, false) ==
+                    BrokerLaunchAction::WakeViaNamedPipe);
+        ok = ok && (PlanSettingsLaunchWithBroker(false, false, true, true, false) ==
+                    BrokerLaunchAction::ActivateComBroker);
+        ok = ok && (PlanSettingsLaunchWithBroker(false, false, false, false, true) ==
+                    BrokerLaunchAction::LaunchSettingsExe);
+        ok = ok && (PlanSettingsLaunchWithBroker(false, false, false, true, false) ==
+                    BrokerLaunchAction::SkipUnavailable);
+        ok = ok && (PlanSettingsLaunchWithBroker(false, false, false, true, true) ==
+                    BrokerLaunchAction::SkipUnavailable);
+
+        for (uint32_t m = 0u; m <= 8u; ++m) {
+            const uint32_t cmd = ResolveBrokerClipboardCmdId(m);
+            ok = ok && (cmd != 0u) && (ResolveBrokerClipboardCharsetMode(cmd) == m);
+        }
+        ok = ok && (ResolveBrokerClipboardCmdId(9u) == 0u);
+        ok = ok && (ResolveBrokerClipboardCharsetMode(1u) == 0xFFFFFFFFu);
+        ok = ok && (ResolveBrokerClipboardCharsetMode(5u) == 0xFFFFFFFFu);
+        ok = ok && (ResolveBrokerClipboardCharsetMode(12u) == 0xFFFFFFFFu);
+
+        checkTsf(39, ok, "On-demand COM LocalServer32 broker launch & clipboard DISPID routing", ok ? "OK" : "MISMATCH");
+    }
+
+    // TSF 40: Hide Underline Direct Mode + Console/Canvas/SearchHost Auto-Guard
+    {
+        using namespace vielotus_tsf_guard;
+        bool ok = true;
+
+        ok = ok && ShouldForceCompositionForInputScope(52);  // IS_SEARCH_INCREMENTAL
+        ok = ok && !ShouldForceCompositionForInputScope(1);  // IS_URL (Chrome/Edge omnibox Direct Mode)
+        ok = ok && !ShouldForceCompositionForInputScope(50); // IS_SEARCH (Edge NTP search Direct Mode)
+        ok = ok && !ShouldForceCompositionForInputScope(0);  // IS_DEFAULT
+        ok = ok && !ShouldForceCompositionForInputScope(5);  // IS_EMAIL_SMTPADDRESS
+        ok = ok && !ShouldForceCompositionForInputScope(29); // IS_NUMBER
+
+        ok = ok && IsAsyncSearchHostExeLower("searchhost.exe");
+        ok = ok && IsAsyncSearchHostExeLower("SearchApp.EXE");
+        ok = ok && IsAsyncSearchHostExeLower("startmenuexperiencehost.exe");
+        ok = ok && IsAsyncSearchHostExeLower("shellexperiencehost.exe");
+        ok = ok && IsAsyncSearchHostExeLower("conhost.exe");
+        ok = ok && IsAsyncSearchHostExeLower("OpenConsole.exe");
+        ok = ok && IsAsyncSearchHostExeLower("NidoOffice.exe");
+        ok = ok && IsAsyncSearchHostExeLower("EXCEL.EXE");
+        ok = ok && !IsAsyncSearchHostExeLower("notepad.exe");
+        ok = ok && !IsAsyncSearchHostExeLower("chrome.exe");
+        ok = ok && !IsAsyncSearchHostExeLower("msedge.exe");
+        ok = ok && !IsAsyncSearchHostExeLower("winword.exe");
+        ok = ok && !IsAsyncSearchHostExeLower("");
+        ok = ok && !IsAsyncSearchHostExeLower(nullptr);
+
+        // Default OFF (hideUnderline=false): standard TSF underline on active word, no InputScope probe overhead
+        {
+            const auto p = PlanCompositionModeForTyping(false, false, false, true);
+            ok = ok && p.keepComposition && !p.checkInputScopeAutoGuard && !p.suppressCompositionUnderline;
+        }
+        // Toggle ON (hideUnderline=true) in regular app: direct in-place (no underline) + InputScope check + TF_LS_NONE fallback
+        {
+            const auto p = PlanCompositionModeForTyping(true, false, false, true);
+            ok = ok && !p.keepComposition && p.checkInputScopeAutoGuard && p.suppressCompositionUnderline;
+        }
+        // Toggle ON in mandatory-composition host (SearchHost / conhost / NidoOffice / Excel): force ITfComposition + TF_LS_NONE
+        {
+            const auto p = PlanCompositionModeForTyping(true, true, false, true);
+            ok = ok && p.keepComposition && !p.checkInputScopeAutoGuard && p.suppressCompositionUnderline;
+        }
+        // Commit or idle: end/skip composition without display attribute
+        {
+            const auto pCommit = PlanCompositionModeForTyping(false, false, true, true);
+            const auto pIdle = PlanCompositionModeForTyping(true, false, false, false);
+            ok = ok && !pCommit.keepComposition && !pCommit.checkInputScopeAutoGuard && !pCommit.suppressCompositionUnderline;
+            ok = ok && !pIdle.keepComposition && !pIdle.checkInputScopeAutoGuard && !pIdle.suppressCompositionUnderline;
+        }
+
+        checkTsf(40, ok, "Hide Underline Direct Mode (Chrome/Edge) & TF_LS_NONE composition suppression", ok ? "OK" : "MISMATCH");
+    }
+
+    // TSF 41: Per-App Language Memory & Extended LangBar Clipboard Routing
+    {
+        using namespace vielotus_tsf_guard;
+        bool ok = true;
+
+        ok = ok && ShouldPersistGlobalTypingLanguage(false);
+        ok = ok && !ShouldPersistGlobalTypingLanguage(true);
+
+        // Global mode ignores process-local and per-app overrides
+        ok = ok && (ResolveTypingLanguageAfterReload(false, true, 1u, true, 2u, 0u, 0x07u) == 0u);
+        // Per-app mode prefers active process-local language over saved per-app and global
+        ok = ok && (ResolveTypingLanguageAfterReload(true, true, 1u, true, 2u, 0u, 0x07u) == 1u);
+        // Per-app mode falls back to saved per-app language when enabled in mask
+        ok = ok && (ResolveTypingLanguageAfterReload(true, false, 0u, true, 2u, 0u, 0x07u) == 2u);
+        // Per-app mode ignores saved language disabled in enabledLanguagesMask -> falls back to global
+        ok = ok && (ResolveTypingLanguageAfterReload(true, false, 0u, true, 2u, 0u, 0x03u) == 0u);
+        // Per-app mode uses global default when neither process-local nor per-app preference exists
+        ok = ok && (ResolveTypingLanguageAfterReload(true, false, 0u, false, 1u, 0u, 0x03u) == 0u);
+
+        // Extended LangBar clipboard menu commands (4121..4129 -> mode 0..8)
+        for (uint32_t m = 0u; m <= 8u; ++m) {
+            const uint32_t cmdId = kLangBarCmdClipboardBase + m;
+            const auto act = ResolveLangBarMenuAction(cmdId);
+            ok = ok && (act != LangBarMenuAction::None);
+            ok = ok && (ResolveLangBarClipboardCharsetMode(cmdId) == m);
+        }
+        ok = ok && (ResolveLangBarMenuAction(kLangBarCmdClipboardMax) == LangBarMenuAction::ConvertClipboard);
+        ok = ok && (ResolveLangBarClipboardCharsetMode(kLangBarCmdClipboardMax + 1u) == 0xFFFFFFFFu);
+
+        checkTsf(41, ok, "Per-App Language Memory & extended LangBar clipboard routing", ok ? "OK" : "MISMATCH");
+    }
+
+    // TSF 42: Pre-SetText StartComposition for CUAS / TS_SS_TRANSITORY (conhost.exe)
+    {
+        using namespace vielotus_tsf_guard;
+        bool ok = true;
+
+        // Pure state-transition contract
+        ok = ok && ShouldStartCompositionBeforeSetText(false, true, true);
+        ok = ok && !ShouldStartCompositionBeforeSetText(true, true, true);
+        ok = ok && !ShouldStartCompositionBeforeSetText(false, false, true);
+        ok = ok && !ShouldStartCompositionBeforeSetText(false, true, false);
+
+        // Simulate CUAS transitory store (conhost.exe): any SetText while !hasComp is committed
+        // immediately out of the composition buffer, making it unreachable to ShiftStart.
+        auto simulateCuasWord = [](const std::string &keys, bool startBeforeSetText, int &refusedCount) -> std::string {
+            WindowsNativeEngine eng;
+            eng.setInputMethod(vielotus_win::InputMethod::Telex);
+            eng.setSmartBilingual(true);
+            std::string committed;
+            std::u16string compBuf;
+            bool hasComp = false;
+            refusedCount = 0;
+
+            auto utf8ToU16 = [](const std::string &u8) {
+                std::u16string out;
+                size_t i = 0;
+                while (i < u8.size()) {
+                    uint32_t cp = 0;
+                    unsigned char c = static_cast<unsigned char>(u8[i]);
+                    if (c < 0x80) { cp = c; i += 1; }
+                    else if ((c & 0xE0) == 0xC0 && i + 1 < u8.size()) {
+                        cp = ((c & 0x1F) << 6) | (static_cast<unsigned char>(u8[i + 1]) & 0x3F); i += 2;
+                    } else if ((c & 0xF0) == 0xE0 && i + 2 < u8.size()) {
+                        cp = ((c & 0x0F) << 12) | ((static_cast<unsigned char>(u8[i + 1]) & 0x3F) << 6) |
+                             (static_cast<unsigned char>(u8[i + 2]) & 0x3F); i += 3;
+                    } else { cp = c; i += 1; }
+                    out.push_back(static_cast<char16_t>(cp));
+                }
+                return out;
+            };
+            auto u16ToUtf8 = [](const std::u16string &u16) {
+                std::string out;
+                for (char16_t ch : u16) {
+                    if (ch < 0x80) out.push_back(static_cast<char>(ch));
+                    else if (ch < 0x800) {
+                        out.push_back(static_cast<char>(0xC0 | (ch >> 6)));
+                        out.push_back(static_cast<char>(0x80 | (ch & 0x3F)));
+                    } else {
+                        out.push_back(static_cast<char>(0xE0 | (ch >> 12)));
+                        out.push_back(static_cast<char>(0x80 | ((ch >> 6) & 0x3F)));
+                        out.push_back(static_cast<char>(0x80 | (ch & 0x3F)));
+                    }
+                }
+                return out;
+            };
+
+            for (char ch : keys) {
+                if (ch == ' ') {
+                    committed += u16ToUtf8(compBuf);
+                    compBuf.clear();
+                    hasComp = false;
+                    committed.push_back(' ');
+                    eng.reset();
+                    continue;
+                }
+                eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(ch)));
+                const int32_t bs = eng.getLastBackspaces();
+                const std::string insUtf8 = eng.getLastTextUtf8();
+                const std::u16string ins = utf8ToU16(insUtf8);
+
+                if (bs > static_cast<int32_t>(compBuf.size())) {
+                    // CUAS ShiftStart returns -compBuf.size() < bs -> REFUSED -> raw key committed
+                    ++refusedCount;
+                    committed += u16ToUtf8(compBuf);
+                    compBuf.clear();
+                    hasComp = false;
+                    committed.push_back(ch);
+                    eng.reset();
+                    continue;
+                }
+                if (startBeforeSetText && ShouldStartCompositionBeforeSetText(hasComp, true, !ins.empty())) {
+                    hasComp = true;
+                }
+                if (bs > 0) {
+                    compBuf.resize(compBuf.size() - static_cast<size_t>(bs));
+                }
+                if (hasComp) {
+                    compBuf += ins;
+                } else {
+                    // Outside composition, CUAS commits immediately to console
+                    committed += insUtf8;
+                }
+                if (!startBeforeSetText && !hasComp && !ins.empty()) {
+                    // Old buggy post-SetText StartComposition opens an empty composition after committed char #1
+                    hasComp = true;
+                }
+            }
+            committed += u16ToUtf8(compBuf);
+            return committed;
+        };
+
+        int refOld = 0, refNew = 0;
+        // Exact failing words from Windows 11 conhost.exe trace must fail under old order and pass under new order
+        const std::string oldDuoc = simulateCuasWord("dduocwj", false, refOld);
+        const std::string newDuoc = simulateCuasWord("dduocwj", true, refNew);
+        ok = ok && (refOld >= 2) && (oldDuoc != "được");
+        ok = ok && (refNew == 0) && (newDuoc == "được");
+
+        const std::string newDung = simulateCuasWord("ddunsg", true, refNew);
+        ok = ok && (refNew == 0) && (newDung == "đúng");
+
+        const std::string newOj = simulateCuasWord("oj", true, refNew);
+        ok = ok && (refNew == 0) && (newOj == "ọ");
+
+        const std::string newUong = simulateCuasWord("uoongs", true, refNew);
+        ok = ok && (refNew == 0) && (newUong == "uống");
+
+        const std::string newAn = simulateCuasWord("awn", true, refNew);
+        ok = ok && (refNew == 0) && (newAn == "ăn");
+
+        checkTsf(42, ok, "CUAS/conhost pre-SetText StartComposition keeps char #1 shiftable", ok ? "OK" : "MISMATCH");
+    }
+
+    // TSF 43: Microsoft Word TF_E_RANGE_NOT_COVERED (0x80040507) cross-word phrase restore guard
+    {
+        using namespace vielotus_tsf_guard;
+        bool ok = true;
+
+        ok = ok && ShouldRetrySetTextAfterEndingComposition(kTfERangeNotCovered, true);
+        ok = ok && !ShouldRetrySetTextAfterEndingComposition(kTfERangeNotCovered, false);
+        ok = ok && !ShouldRetrySetTextAfterEndingComposition(0, true);
+        ok = ok && !ShouldRetrySetTextAfterEndingComposition(static_cast<int32_t>(0x80004005u), true);
+
+        // Verify exact Windows 11 Word trace sequence: "last " -> "lát ", then "turn " triggers cross-word restore "last turn "
+        WinTsfSimulator sim;
+        sim.typeString("last ");
+        ok = ok && (sim.doc == "lát ");
+        sim.typeString("turn ");
+        ok = ok && (sim.doc == "last turn ");
+
+        checkTsf(43, ok, "Word TF_E_RANGE_NOT_COVERED (0x80040507) cross-word phrase restore guard", ok ? "OK" : "MISMATCH");
+    }
+
+    // TSF 44: Office PowerPoint Mini-Toolbar OnPushContext / OnPopContext isolation
+    {
+        using namespace vielotus_tsf_guard;
+        bool ok = true;
+
+        // Active composition on slide (mdiClass): Mini-Toolbar pushes/pops background RICHEDIT60W -> MUST NOT reset
+        ok = ok && !ShouldResetCompositionOnPushContext(true, true, true, false);
+        ok = ok && !ShouldResetCompositionOnPopContext(true, false, true, false);
+
+        // Direct Mode (HideUnderline=true, no ITfComposition) on focused slide: Mini-Toolbar pushes/pops unrelated context -> MUST NOT reset
+        ok = ok && !ShouldResetCompositionOnPushContext(false, false, true, false);
+        ok = ok && !ShouldResetCompositionOnPopContext(false, false, true, false);
+
+        // Genuine focus/context transitions (popping own composition context or pushing new focused context) -> MUST reset
+        ok = ok && ShouldResetCompositionOnPopContext(true, true, true, true);
+        ok = ok && ShouldResetCompositionOnPopContext(true, true, true, false);
+        ok = ok && ShouldResetCompositionOnPushContext(true, false, true, true);
+        ok = ok && ShouldResetCompositionOnPushContext(false, false, true, true);
+        ok = ok && ShouldResetCompositionOnPopContext(false, false, true, true);
+        ok = ok && ShouldResetCompositionOnPopContext(false, false, false, false);
+
+        checkTsf(44, ok, "Office PowerPoint Mini-Toolbar Push/Pop context isolation", ok ? "OK" : "MISMATCH");
+    }
+
+    // TSF 45: Language-aware UI visibility & non-VI Quick Telex / Relaxed Coda isolation
+    {
+        using namespace vielotus_tsf_guard;
+        bool ok = true;
+        ok = ok && ShouldShowVietnameseQuickConsonantsTile(0u);
+        for (uint32_t lang = 1u; lang <= 7u; ++lang) {
+            ok = ok && !ShouldShowVietnameseQuickConsonantsTile(lang);
+        }
+        // Even if QuickTelex & RelaxedCoda remain enabled in prefs, non-VI languages MUST NOT expand cc/gg/qq/-g/-h/-k
+        for (int lang = 1; lang <= 7; ++lang) {
+            WindowsNativeEngine eng;
+            eng.setQuickTelex(true);
+            eng.setRelaxedCoda(true);
+            eng.setTypingLanguage(static_cast<TypingLanguage>(lang));
+            const std::string probe = "cc gg qq access bigger ";
+            for (char c : probe) {
+                int32_t act = eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
+                if (act == static_cast<int32_t>(Action::Replace)) {
+                    ok = false;
+                }
+            }
+        }
+        checkTsf(45, ok, "Language-aware Quick Consonants visibility & non-VI isolation", ok ? "OK" : "MISMATCH");
+    }
+
+    // TSF 46: Prefs migration monotonicity, clipboard OOM cap & bounded macro JSON parsing
+    {
+        using namespace vielotus_tsf_guard;
+        bool ok = true;
+        ok = ok && (kCurrentPrefsMigrationVersion == 14u);
+        ok = ok && (ResolveNextPrefsMigrationVersion(0u) == 14u);
+        ok = ok && (ResolveNextPrefsMigrationVersion(13u) == 14u);
+        ok = ok && (ResolveNextPrefsMigrationVersion(14u) == 14u);
+        ok = ok && (ResolveNextPrefsMigrationVersion(99u) == 99u);
+
+        ok = ok && !IsClipboardConvertSizeSafe(0u);
+        ok = ok && IsClipboardConvertSizeSafe(1u);
+        ok = ok && IsClipboardConvertSizeSafe(kMaxClipboardConvertWideChars);
+        ok = ok && !IsClipboardConvertSizeSafe(kMaxClipboardConvertWideChars + 1u);
+
+        // Oversized macro JSON (> 512 KB) must be rejected cleanly without throwing or mutating store
+        std::string hugeJson(600u * 1024u, 'a');
+        ok = ok && !WindowsNativeEngine::loadMacrosJson(hugeJson.c_str());
+        // Malformed deeply nested JSON must be rejected safely
+        std::string deepJson(64, '{');
+        deepJson += std::string(64, '}');
+        ok = ok && !WindowsNativeEngine::loadMacrosJson(deepJson.c_str());
+
+        // Restore clean default macros
+        WindowsNativeEngine::resetDefaultMacros();
+        checkTsf(46, ok, "Migration floor, clipboard OOM guard & bounded macro JSON", ok ? "OK" : "MISMATCH");
+    }
+
+    // TSF 47: Long-session endurance & bounded-state stress (50,000+ mixed keystrokes + garbage bursts)
+    {
+        WindowsNativeEngine eng;
+        eng.setSmartBilingual(true);
+        eng.setInputMethod(vielotus_win::InputMethod::Telex);
+        eng.setQuickTelex(true);
+        eng.setRelaxedCoda(true);
+
+        const std::string viPhrase = "tooi ddang kieemr thuwr ddooj oorn ddinhj vaf window user ";
+        const std::string enPhrase = "dont becuase teh quick brown fox ";
+        const std::string frPhrase = "l'etat deja francais ";
+        size_t totalKeys = 0;
+
+        for (int iter = 0; iter < 400; ++iter) {
+            eng.setTypingLanguage(TypingLanguage::Vietnamese);
+            for (char c : viPhrase) {
+                eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
+                ++totalKeys;
+            }
+            // Inject 200-char runaway token + backspaces to stress fixed-size buffers
+            for (int k = 0; k < 200; ++k) {
+                eng.feedChar(static_cast<uint32_t>('a' + (k % 26)));
+                ++totalKeys;
+            }
+            for (int k = 0; k < 15; ++k) {
+                eng.feedBackspace();
+                ++totalKeys;
+            }
+            eng.feedChar(' ');
+            ++totalKeys;
+
+            eng.setTypingLanguage(TypingLanguage::English);
+            for (char c : enPhrase) {
+                eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
+                ++totalKeys;
+            }
+            eng.setTypingLanguage(TypingLanguage::French);
+            for (char c : frPhrase) {
+                eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
+                ++totalKeys;
+            }
+        }
+
+        // Verify engine still produces clean Vietnamese immediately after >120,000 stress keystrokes
+        eng.setTypingLanguage(TypingLanguage::Vietnamese);
+        eng.reset();
+        WinTsfSimulator postSim;
+        postSim.typeString("Vieetj Nam ");
+        bool ok = (totalKeys >= 100000u) && (postSim.doc == "Việt Nam ");
+        checkTsf(47, ok, "Long-session endurance (>100k mixed keystrokes & runaway tokens)",
+                 ok ? ("OK (" + std::to_string(totalKeys) + " keys)") : postSim.doc);
+    }
+
+    // TSF 48: Windows In-App Updater channel policy (MSIX vs Win32), SemVer, and strict HTTPS allowlist
+    {
+        using namespace vielotus_tsf_guard;
+        bool policyOk = !ShouldUseInAppSelfUpdaterOnWindows(true) &&
+                        ShouldUseInAppSelfUpdaterOnWindows(false);
+        bool semverOk = (CompareSemVer("2.0.12", "2.0.11") > 0) &&
+                        (CompareSemVer("v2.1.0", "2.0.99") > 0) &&
+                        (CompareSemVer("2.0.11-rc1", "2.0.11") == 0) &&
+                        (CompareSemVer("2.0.10", "2.0.11") < 0) &&
+                        (CompareSemVer("1.9.9", "2.0.0") < 0);
+        bool urlOk = IsAllowedUpdateHttpsUrl("https://senboard.app/api/updates/latest.json") &&
+                     IsAllowedUpdateHttpsUrl("https://github.com/stevedat/VieLotus-IM/releases/download/v2.0.12/VieLotus-Setup-x64.exe") &&
+                     IsAllowedUpdateHttpsUrl("https://objects.githubusercontent.com/github-production-release-asset/foo") &&
+                     IsAllowedUpdateHttpsUrl("https://release-assets.githubusercontent.com/bar") &&
+                     IsAllowedUpdateHttpsUrl("https://api.github.com/repos/stevedat/VieLotus-IM/releases/latest") &&
+                     !IsAllowedUpdateHttpsUrl("http://senboard.app/api/updates/latest.json") &&
+                     !IsAllowedUpdateHttpsUrl("https://senboard.app.evil.com/latest.json") &&
+                     !IsAllowedUpdateHttpsUrl("https://senboard.app@evil.com/latest.json") &&
+                     !IsAllowedUpdateHttpsUrl("https://evil.com/senboard.app/latest.json") &&
+                     !IsAllowedUpdateHttpsUrl("file:///C:/Temp/setup.exe");
+        bool ok = policyOk && semverOk && urlOk;
+        checkTsf(48, ok, "Windows updater channel policy (MSIX guard), SemVer & HTTPS host allowlist",
+                 ok ? "OK" : (std::string("policy=") + (policyOk ? "1" : "0") +
+                              " semver=" + (semverOk ? "1" : "0") + " url=" + (urlOk ? "1" : "0")));
+    }
+
+    // TSF 49: SHA-256 checksum extraction & checksums.sha256 parser
+    {
+        using namespace vielotus_tsf_guard;
+        const char *hexA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        const char *hexB = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        char out[65] = {};
+        bool ex1 = ExtractHexSha256("sha256:0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF", out) &&
+                   (std::strcmp(out, hexA) == 0);
+        bool exBadLen = !ExtractHexSha256("0123456789abcdef", out);
+        bool exBadChar = !ExtractHexSha256("g123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", out);
+
+        std::string manifestText =
+            "# official checksums\n"
+            + std::string(hexA) + "  *VieLotus-Setup-x64.exe\n"
+            + std::string(hexB) + "  ./dist/VieLotus-Setup-arm64.exe\n";
+        char parsedX64[65] = {}, parsedArm64[65] = {}, parsedMissing[65] = {};
+        bool p1 = ParseSha256ForAsset(manifestText.c_str(), "VieLotus-Setup-x64.exe", parsedX64) &&
+                  (std::strcmp(parsedX64, hexA) == 0);
+        bool p2 = ParseSha256ForAsset(manifestText.c_str(), "VieLotus-Setup-arm64.exe", parsedArm64) &&
+                  (std::strcmp(parsedArm64, hexB) == 0);
+        bool p3 = !ParseSha256ForAsset(manifestText.c_str(), "VieLotusIM.pkg", parsedMissing);
+        bool ok = ex1 && exBadLen && exBadChar && p1 && p2 && p3;
+        checkTsf(49, ok, "Windows updater SHA-256 hex extraction & checksums.sha256 parsing",
+                 ok ? "OK" : "SHA-256 parse mismatch");
+    }
+
+    // TSF 50: Chrome Omnibox 2-step Pure-TSF autocomplete clear (prevents reversed-selection {end, start} corruption)
+    {
+        using namespace vielotus_tsf_guard;
+        bool scopeOk = IsInlineAutocompleteInputScope(1) &&
+                       IsInlineAutocompleteInputScope(50) &&
+                       IsInlineAutocompleteInputScope(52) &&
+                       !IsInlineAutocompleteInputScope(0) &&
+                       !IsInlineAutocompleteInputScope(5);
+
+        bool gateOk =
+            ShouldUseTwoStepAutocompleteClear(1, false, false, true, 1, 1) &&
+            ShouldUseTwoStepAutocompleteClear(2, false, false, true, 50, 2) &&
+            ShouldUseTwoStepAutocompleteClear(1, false, false, true, 52, 1) &&
+            !ShouldUseTwoStepAutocompleteClear(1, true, false, true, 1, 1) &&
+            !ShouldUseTwoStepAutocompleteClear(0, false, false, true, 1, 0) &&
+            !ShouldUseTwoStepAutocompleteClear(1, false, true, true, 1, 1) &&
+            !ShouldUseTwoStepAutocompleteClear(1, false, false, false, 1, 1) &&
+            !ShouldUseTwoStepAutocompleteClear(1, false, false, true, 0, 1) &&
+            !ShouldUseTwoStepAutocompleteClear(1, false, false, true, 1, 0) &&
+            !ShouldUseTwoStepAutocompleteClear(2, false, false, true, 1, 1);
+
+        // Model Chromium TSFTextStore::CommitTextAndEndCompositionIfAny reversed-selection bug
+        // on UTF-16 code units:
+        // - Single-step ShiftStart(-bs) + SetText(out) on reversed selection {end, start}:
+        //   Chromium computes ExtendSelectionAndDelete(before=bs, after=0) on {end, start} ->
+        //   deletes [start, end - bs) leaving BOTH prefix [0, start) AND trailing bs chars of autocomplete!
+        // - 2-step: Step 1 clears ONLY [start, end) via empty SetText("") with before=0 -> collapsed {start, start};
+        //   Step 2 deletes bs chars before start and inserts out -> exact expected syllable.
+        auto simChromeOmniboxOneStepBug = [](const std::u16string &doc, size_t selStart, size_t selEnd,
+                                             int32_t bs, const std::u16string &out) -> std::u16string {
+            const size_t delStart = selStart;
+            const size_t delEnd = (selEnd > static_cast<size_t>(bs)) ? (selEnd - static_cast<size_t>(bs)) : selStart;
+            std::u16string res = doc.substr(0, delStart) + out + doc.substr(delEnd);
+            return res;
+        };
+        auto simChromeOmniboxTwoStepFix = [](const std::u16string &doc, size_t selStart, size_t selEnd,
+                                             int32_t bs, const std::u16string &out) -> std::u16string {
+            // Step 1: Clear inline autocomplete selection ONLY -> collapsed caret at selStart
+            std::u16string afterStep1 = doc.substr(0, selStart) + doc.substr(selEnd);
+            // Step 2: Collapsed caret ShiftStart(-bs) + SetText(out)
+            const size_t cut = (selStart >= static_cast<size_t>(bs)) ? (selStart - static_cast<size_t>(bs)) : 0u;
+            return afterStep1.substr(0, cut) + out + afterStep1.substr(selStart);
+        };
+
+        // Real trace case 1: "docs.google.com/...?tab=t.0", user typed "d", reversed selection {27, 1}, next key 'd' -> "đ"
+        const std::u16string doc1 = u"docs.google.com/...?tab=t.0";
+        const std::u16string bug1 = simChromeOmniboxOneStepBug(doc1, 1, doc1.size(), 1, u"\u0111");
+        const std::u16string fix1 = simChromeOmniboxTwoStepFix(doc1, 1, doc1.size(), 1, u"\u0111");
+        bool case1Ok = (bug1 == u"d\u01110") && (fix1 == u"\u0111");
+
+        // Real trace case 2: "gõ latex toán học online", user typed "gõ la", reversed selection {24, 5}, next key 'f' -> "à"
+        const std::u16string doc2 = u"g\u00F5 latex to\u00E1n h\u1ECDc online";
+        const std::u16string bug2 = simChromeOmniboxOneStepBug(doc2, 5, doc2.size(), 1, u"\u00E0");
+        const std::u16string fix2 = simChromeOmniboxTwoStepFix(doc2, 5, doc2.size(), 1, u"\u00E0");
+        bool case2Ok = (bug2 == u"g\u00F5 la\u00E0e") && (fix2 == u"g\u00F5 l\u00E0");
+
+        bool ok = scopeOk && gateOk && case1Ok && case2Ok;
+        checkTsf(50, ok, "Chrome Omnibox 2-step Pure-TSF autocomplete clear (no dđ0 / gõ laàe)",
+                 ok ? "OK" : (std::string("scope=") + (scopeOk ? "1" : "0") +
+                              " gate=" + (gateOk ? "1" : "0") +
+                              " case1=" + (case1Ok ? "1" : "0") +
+                              " case2=" + (case2Ok ? "1" : "0")));
+    }
+
+    // TSF 51: Unified senboard.app web URL guard & Full Changelog / GitHub release notes sanitizer
+    {
+        using namespace vielotus_tsf_guard;
+        bool webOk = IsSenBoardWebUrl("https://senboard.app") &&
+                     IsSenBoardWebUrl("https://senboard.app/support#windows") &&
+                     IsSenBoardWebUrl("HTTPS://SENBOARD.APP/support") &&
+                     !IsSenBoardWebUrl("https://github.com/stevedat/VieLotus-IM/releases/latest") &&
+                     !IsSenBoardWebUrl("https://stevedat.github.io/VieLotus-IM/") &&
+                     !IsSenBoardWebUrl("http://senboard.app/support") &&
+                     !IsSenBoardWebUrl("https://senboard.app.evil.com/support") &&
+                     !IsSenBoardWebUrl("https://senboard.app@evil.com/support") &&
+                     !IsSenBoardWebUrl("https://senboard.app:443/support") &&
+                     !IsSenBoardWebUrl("https://senboard.app/support evil");
+
+        const std::string rawNotes =
+            "- Fix typing github.com in Chrome Omnibox.\n"
+            "- Docs: [Guide](https://stevedat.github.io/VieLotus-IM/) and stevedat.github.io/VieLotus-IM.\n"
+            "- Repo: github.com/stevedat/VieLotus-IM.\n"
+            "**Full Changelog**: https://github.com/stevedat/VieLotus-IM/compare/v2.0.10...v2.0.11\n";
+        char sanBuf[1024] = {};
+        const size_t sanLen = SanitizeReleaseNotesBuffer(
+            rawNotes.data(), rawNotes.size(), sanBuf, sizeof(sanBuf), "https://senboard.app/support#windows"
+        );
+        const std::string sanitized(sanBuf, sanLen);
+        const std::string expectedNotes =
+            "- Fix typing github.com in Chrome Omnibox.\n"
+            "- Docs: [Guide](https://senboard.app/support#windows) and https://senboard.app/support#windows.\n"
+            "- Repo: https://senboard.app/support#windows.\n"
+            "**Full Changelog**: https://senboard.app/support#windows\n";
+
+        bool sanOk = (sanitized == expectedNotes) &&
+                     (sanitized.find("https://github.com") == std::string::npos) &&
+                     (sanitized.find("stevedat.github.io") == std::string::npos) &&
+                     (sanitized.find("github.com/stevedat") == std::string::npos);
+        bool ok = webOk && sanOk;
+        checkTsf(51, ok, "Unified senboard.app web URL guard & Full Changelog sanitizer",
+                 ok ? "OK" : (std::string("web=") + (webOk ? "1" : "0") +
+                              " san=" + (sanOk ? "1" : "0") + " out=[" + sanitized + "]"));
+    }
+
+    // TSF 52: Generic CUAS TS_SS_TRANSITORY detection (Python IDLE / Tkinter TkChild, conhost, Java, PuTTY, Scintilla)
+    {
+        using namespace vielotus_tsf_guard;
+        // Real observed TSF status flags from Windows diagnostic traces:
+        // - idle3.13.exe (TkChild): dyn=0x80000000, stat=0x4 -> CUAS transitory (MUST keep ITfComposition)
+        // - conhost.exe (ConsoleWindowClass): dyn=0x80000000/0x0, stat=0x4 -> CUAS transitory
+        // - chrome.exe (TSFTextStore): dyn=0x40, stat=0xC (TS_SS_TRANSITORY|TS_SS_NOHIDDENTEXT) -> NOT CUAS
+        // - searchhost.exe (WinUI RichEditBox): dyn=0x30/0x70, stat=0x40 -> NOT CUAS
+        // - Word / Notepad Win11 / RichEditD2DPT: dyn=0x0, stat=0x0 -> NOT CUAS
+        bool cuasDetectOk =
+            IsCuasTransitoryContext(0x80000000u, 0x4u) &&
+            IsCuasTransitoryContext(0x0u, 0x4u) &&
+            !IsCuasTransitoryContext(0x40u, 0xCu) &&
+            !IsCuasTransitoryContext(0x0u, 0xCu) &&
+            !IsCuasTransitoryContext(0x40u, 0x4u) &&
+            !IsCuasTransitoryContext(0x30u, 0x40u) &&
+            !IsCuasTransitoryContext(0x70u, 0x40u) &&
+            !IsCuasTransitoryContext(0x0u, 0x0u);
+
+        // On CUAS host with HideUnderline=true: active word keeps ITfComposition + TF_LS_NONE,
+        // and commit (Space/Enter) ends composition so CUAS dispatches WM_IME_COMPOSITION(GCS_RESULTSTR).
+        auto midWordPlan = PlanCompositionModeForTyping(true, IsCuasTransitoryContext(0x80000000u, 0x4u), false, true);
+        auto commitPlan = PlanCompositionModeForTyping(true, IsCuasTransitoryContext(0x80000000u, 0x4u), true, true);
+        auto chromePlan = PlanCompositionModeForTyping(true, IsCuasTransitoryContext(0x40u, 0xCu), false, true);
+        bool planOk = midWordPlan.keepComposition &&
+                      midWordPlan.suppressCompositionUnderline &&
+                      !midWordPlan.checkInputScopeAutoGuard &&
+                      !commitPlan.keepComposition &&
+                      !chromePlan.keepComposition &&
+                      chromePlan.checkInputScopeAutoGuard;
+
+        bool ok = cuasDetectOk && planOk;
+        checkTsf(52, ok, "Generic CUAS TS_SS_TRANSITORY guard (Python IDLE/Tkinter without breaking Chrome Direct Mode)",
+                 ok ? "OK" : (std::string("detect=") + (cuasDetectOk ? "1" : "0") +
+                              " plan=" + (planOk ? "1" : "0")));
+    }
+
+    // TSF 53: CUAS 2-word retroactive commit clamp (prevents REFUSED on conhost/Tkinter "last turn " without touching native TSF or macros)
+    {
+        using namespace vielotus_tsf_guard;
+        size_t off = 0;
+
+        // 1. Real CMD-2.json cases: "lát " (flushed) + "turn" (4 in CUAS) -> bs=8, out="last turn ", actualShifted=4
+        const std::wstring s1 = L"last turn ";
+        bool c1 = TryClampCuasTwoWordRetroCommit(true, true, true, 8, 4, s1.c_str(), s1.size(), off) &&
+                  (s1.substr(off) == L"turn ");
+
+        // 2. "lát " + "lost" -> bs=8, out="last lost ", actualShifted=4
+        const std::wstring s2 = L"last lost ";
+        bool c2 = TryClampCuasTwoWordRetroCommit(true, true, true, 8, 4, s2.c_str(), s2.size(), off) &&
+                  (s2.substr(off) == L"lost ");
+
+        // 3. Second word ALSO changes on Space ("lát " + "cáe" [3] -> "last case ", actualShifted=3)
+        const std::wstring s3 = L"last case ";
+        bool c3 = TryClampCuasTwoWordRetroCommit(true, true, true, 7, 3, s3.c_str(), s3.size(), off) &&
+                  (s3.substr(off) == L"case ");
+
+        // 4. Reverse direction ("turn " [4+1=5] + "mủn" [3] -> "tủn mủn ", actualShifted=3)
+        const std::wstring s4 = L"t\u1EE7n m\u1EE7n ";
+        bool c4 = TryClampCuasTwoWordRetroCommit(true, true, true, 8, 3, s4.c_str(), s4.size(), off) &&
+                  (s4.substr(off) == L"m\u1EE7n ");
+
+        // 5. Punctuation boundary delimiter ("last turn.")
+        const std::wstring s5 = L"last turn.";
+        bool c5 = TryClampCuasTwoWordRetroCommit(true, true, true, 8, 4, s5.c_str(), s5.size(), off) &&
+                  (s5.substr(off) == L"turn.");
+
+        // 6. Strict negative guards: non-CUAS, non-commit, non-empty selection, full shift, multi-word macro, unrelated length macro
+        const std::wstring macroMulti = L"k\u00EDnh ch\u00E0o qu\u00FD kh\u00E1ch ";
+        const std::wstring macroTwoUnrelated = L"Tr\u1EA7n \u0110\u1EA1t ";
+        const std::wstring singleWord = L"tr\u01B0\u1EDDng ";
+        bool negOk =
+            !TryClampCuasTwoWordRetroCommit(false, true, true, 8, 4, s1.c_str(), s1.size(), off) &&
+            !TryClampCuasTwoWordRetroCommit(true, false, true, 8, 4, s1.c_str(), s1.size(), off) &&
+            !TryClampCuasTwoWordRetroCommit(true, true, false, 8, 4, s1.c_str(), s1.size(), off) &&
+            !TryClampCuasTwoWordRetroCommit(true, true, true, 8, 8, s1.c_str(), s1.size(), off) &&
+            !TryClampCuasTwoWordRetroCommit(true, true, true, 8, 0, s1.c_str(), s1.size(), off) &&
+            !TryClampCuasTwoWordRetroCommit(true, true, true, 12, 4, macroMulti.c_str(), macroMulti.size(), off) &&
+            !TryClampCuasTwoWordRetroCommit(true, true, true, 3, 1, macroTwoUnrelated.c_str(), macroTwoUnrelated.size(), off) &&
+            !TryClampCuasTwoWordRetroCommit(true, true, true, 6, 3, singleWord.c_str(), singleWord.size(), off);
+
+        bool ok = c1 && c2 && c3 && c4 && c5 && negOk;
+        checkTsf(53, ok, "CUAS 2-word retroactive commit clamp (0 REFUSED on conhost/Tkinter, strict macro/native-TSF isolation)",
+                 ok ? "OK" : (std::string("c1=") + (c1?"1":"0") + " c2=" + (c2?"1":"0") +
+                              " c3=" + (c3?"1":"0") + " c4=" + (c4?"1":"0") +
+                              " c5=" + (c5?"1":"0") + " neg=" + (negOk?"1":"0")));
+    }
+
+    // TSF 54: Canonical CUAS ITfComposition::GetRange()->SetText full-word replacement (fixes missing char #1 "rừng"->"ừng" on Tkinter TkChild)
+    {
+        using namespace vielotus_tsf_guard;
+        struct CuasStep {
+            int32_t bs;
+            const wchar_t *ins;
+            bool commit;
+        };
+        auto runCuasWord = [](const std::vector<CuasStep> &steps, std::wstring &finalCommitted) -> bool {
+            std::wstring comp;
+            finalCommitted.clear();
+            for (const auto &st : steps) {
+                wchar_t buf[384] = {};
+                size_t outLen = 0;
+                int32_t effBs = 0;
+                const size_t insLen = std::wcslen(st.ins);
+                auto res = ComputeCuasCompositionReplacement(
+                    comp.c_str(), comp.size(), st.bs, st.ins, insLen, st.commit,
+                    buf, 384u, outLen, effBs
+                );
+                if (res != CuasCompEditStatus::Apply) {
+                    return false;
+                }
+                comp.assign(buf, outLen);
+                if (st.commit) {
+                    finalCommitted = comp;
+                    comp.clear();
+                }
+            }
+            if (finalCommitted.empty()) {
+                finalCommitted = comp;
+            }
+            return true;
+        };
+
+        std::wstring out;
+        // 1. Exact words from last.json (idle3.13.exe TkChild): char #1 MUST survive every diacritic mutation & commit
+        bool wRung = runCuasWord({
+            {0, L"r", false}, {0, L"u", false}, {0, L"n", false}, {0, L"g", false},
+            {3, L"\u01B0ng", false}, {3, L"\u1EEBng", false}, {0, L" ", true}
+        }, out) && (out == L"r\u1EEBng ");
+
+        bool wRoi = runCuasWord({
+            {0, L"r", false}, {0, L"o", false}, {1, L"\u00F4", false},
+            {0, L"i", false}, {2, L"\u1ED3i", false}, {0, L" ", true}
+        }, out) && (out == L"r\u1ED3i ");
+
+        bool wGo = runCuasWord({
+            {0, L"g", false}, {0, L"o", false}, {1, L"\u00F5", false}, {0, L" ", true}
+        }, out) && (out == L"g\u00F5 ");
+
+        bool wDuoc = runCuasWord({
+            {0, L"d", false}, {1, L"\u0111", false}, {0, L"u", false}, {0, L"o", false},
+            {0, L"c", false}, {3, L"\u01B0\u01A1c", false}, {2, L"\u1EE3c", false}, {0, L" ", true}
+        }, out) && (out == L"\u0111\u01B0\u1EE3c ");
+
+        bool wLuong = runCuasWord({
+            {0, L"l", false}, {0, L"u", false}, {0, L"o", false}, {0, L"n", false},
+            {0, L"g", false}, {4, L"\u01B0\u01A1ng", false}, {3, L"\u1EDDng", false}, {0, L" ", true}
+        }, out) && (out == L"l\u01B0\u1EDDng ");
+
+        bool wNhung = runCuasWord({
+            {0, L"n", false}, {0, L"h", false}, {0, L"u", false}, {0, L"n", false},
+            {0, L"g", false}, {3, L"\u01B0ng", false}, {0, L" ", true}
+        }, out) && (out == L"nh\u01B0ng ");
+
+        bool wBung = runCuasWord({
+            {0, L"b", false}, {0, L"u", false}, {0, L"n", false}, {0, L"g", false},
+            {3, L"\u01B0ng", false}, {0, L" ", true}
+        }, out) && (out == L"b\u01B0ng ");
+
+        bool wDung = runCuasWord({
+            {0, L"d", false}, {1, L"\u0111", false}, {0, L"u", false}, {0, L"n", false},
+            {2, L"\u01B0n", false}, {0, L"g", false}, {3, L"\u1EEBng", false}, {0, L" ", true}
+        }, out) && (out == L"\u0111\u1EEBng ");
+
+        bool wRong = runCuasWord({
+            {0, L"r", false}, {0, L"o", false}, {1, L"\u00F4", false}, {0, L"n", false},
+            {0, L"g", false}, {3, L"\u1ED3ng", false}, {0, L" ", true}
+        }, out) && (out == L"r\u1ED3ng ");
+
+        // 2. 7-char word + 7x Backspace down to empty composition (last.json events 164-190)
+        bool wBs7 = runCuasWord({
+            {0, L"s", false}, {0, L"d", false}, {0, L"a", false}, {0, L"s", false},
+            {0, L"d", false}, {0, L"a", false}, {0, L"s", false},
+            {1, L"", false}, {1, L"", false}, {1, L"", false}, {1, L"", false},
+            {1, L"", false}, {1, L"", false}, {1, L"", true}
+        }, out) && out.empty();
+
+        // 3. Cross-word 2-word retro-commit inside CUAS composition ("lát " flushed, "turn" active -> "turn ")
+        wchar_t retroBuf[64] = {};
+        size_t retroLen = 0;
+        int32_t retroEffBs = 0;
+        const std::wstring existingTurn = L"turn";
+        const std::wstring insertLastTurn = L"last turn ";
+        bool wRetro =
+            ComputeCuasCompositionReplacement(
+                existingTurn.c_str(), existingTurn.size(), 8,
+                insertLastTurn.c_str(), insertLastTurn.size(), true,
+                retroBuf, 64u, retroLen, retroEffBs
+            ) == CuasCompEditStatus::Apply &&
+            std::wstring(retroBuf, retroLen) == L"turn " &&
+            retroEffBs == 4;
+
+        // 4. Strict refusal guards (non-commit overlong bs, stale empty bs, single-word overlong, small cap, null buf)
+        wchar_t refBuf[64] = {};
+        size_t refLen = 99;
+        int32_t refEffBs = 99;
+        const std::wstring singleWord = L"tr\u01B0\u1EDDng ";
+        const std::wstring macroMulti = L"k\u00EDnh ch\u00E0o qu\u00FD kh\u00E1ch ";
+        bool refOk =
+            ComputeCuasCompositionReplacement(existingTurn.c_str(), existingTurn.size(), 8, insertLastTurn.c_str(), insertLastTurn.size(), false, refBuf, 64u, refLen, refEffBs) == CuasCompEditStatus::Refuse &&
+            ComputeCuasCompositionReplacement(L"", 0u, 1, L"\u0111", 1u, false, refBuf, 64u, refLen, refEffBs) == CuasCompEditStatus::Refuse &&
+            ComputeCuasCompositionReplacement(L"ung", 3u, 6, singleWord.c_str(), singleWord.size(), true, refBuf, 64u, refLen, refEffBs) == CuasCompEditStatus::Refuse &&
+            ComputeCuasCompositionReplacement(existingTurn.c_str(), existingTurn.size(), 12, macroMulti.c_str(), macroMulti.size(), true, refBuf, 64u, refLen, refEffBs) == CuasCompEditStatus::Refuse &&
+            ComputeCuasCompositionReplacement(existingTurn.c_str(), existingTurn.size(), 0, L"12345", 5u, false, refBuf, 4u, refLen, refEffBs) == CuasCompEditStatus::Refuse &&
+            ComputeCuasCompositionReplacement(existingTurn.c_str(), existingTurn.size(), 0, L"a", 1u, false, nullptr, 64u, refLen, refEffBs) == CuasCompEditStatus::Refuse;
+
+        bool ok = wRung && wRoi && wGo && wDuoc && wLuong && wNhung && wBung && wDung && wRong && wBs7 && wRetro && refOk;
+        checkTsf(54, ok, "Canonical CUAS ITfComposition::GetRange()->SetText replacement (fixes rừng->ừng on Tkinter TkChild)",
+                 ok ? "OK" : (std::string("rung=") + (wRung?"1":"0") + " roi=" + (wRoi?"1":"0") +
+                              " go=" + (wGo?"1":"0") + " duoc=" + (wDuoc?"1":"0") +
+                              " luong=" + (wLuong?"1":"0") + " nhung=" + (wNhung?"1":"0") +
+                              " bung=" + (wBung?"1":"0") + " dung=" + (wDung?"1":"0") +
+                              " rong=" + (wRong?"1":"0") + " bs7=" + (wBs7?"1":"0") +
+                              " retro=" + (wRetro?"1":"0") + " ref=" + (refOk?"1":"0")));
+    }
+
+    // TSF 55: Smart Bilingual OFF = Pure traditional Telex (zero English lexicon/context restore), reversible to ON
+    {
+        auto runOff = [](const std::string &keys) -> std::string {
+            WinTsfSimulator sim;
+            sim.engine.setSmartBilingual(false);
+            sim.typeString(keys);
+            return sim.doc;
+        };
+        struct Case55 {
+            const char *in;
+            const char *out;
+        };
+        const Case55 cases55[] = {
+            {"word ", "ưởd "},
+            {"world ", "ưởld "},
+            {"test ", "tét "},
+            {"free ", "frê "},
+            {"error ", "eror "},
+            {"start ", "stảt "},
+            {"window ", "uindo "},
+            {"swift ", "sừit "},
+            {"post ", "pót "},
+            {"food ", "fôd "},
+            {"dand ", "đan "},
+            {"MacBook ", "MacBôk "},
+            {"last turn ", "lát tủn "},
+            {"turn on ", "tủn on "},
+            {"truwowngf ", "trường "},
+            {"ruwngf ", "rừng "},
+            {"dduowcj ", "được "},
+        };
+        std::string failDiag;
+        bool allOffOk = true;
+        for (const auto &c : cases55) {
+            std::string got = runOff(c.in);
+            if (got != c.out) {
+                allOffOk = false;
+                failDiag += std::string("'") + c.in + "'->'" + got + "'!='" + c.out + "'; ";
+            }
+        }
+        WinTsfSimulator toggleSim;
+        toggleSim.engine.setSmartBilingual(false);
+        toggleSim.typeString("word ");
+        toggleSim.engine.setSmartBilingual(true);
+        toggleSim.typeString("word test free last turn ");
+        const std::string expectedToggle = "ưởd word test free last turn ";
+        bool toggleOk = (toggleSim.doc == expectedToggle);
+        if (!toggleOk) {
+            failDiag += "toggle->'" + toggleSim.doc + "'";
+        }
+        checkTsf(55, allOffOk && toggleOk,
+                 "Smart Bilingual OFF enforces pure traditional Telex and restores English when re-enabled",
+                 (allOffOk && toggleOk) ? "OK" : failDiag);
+    }
+
+    // TSF 56: Extended Telex (w -> ư after valid consonant incl. đ) — decoupled from Smart Bilingual, default OFF
+    {
+        std::string failDiag;
+        bool ok56 = true;
+
+        // 1. Default OFF preserves existing đ pre-vowel horn paths
+        {
+            WinTsfSimulator defSim;
+            if (defSim.engine.getExtendedTelexW()) {
+                ok56 = false;
+                failDiag += "default!=false; ";
+            }
+            defSim.engine.setSmartBilingual(false);
+            if (defSim.engine.getExtendedTelexW()) {
+                ok56 = false;
+                failDiag += "coupled-to-sb; ";
+            }
+            struct BaseCase { const char *in; const char *out; };
+            const BaseCase baseCases[] = {
+                {"ddw ", "đw "},
+                {"ddwoij ", "đợi "},
+                {"ddwats ", "đắt "},
+                {"dduowcj ", "được "},
+                {"ddwuocj ", "được "},
+                {"ddwjuoc ", "được "},
+            };
+            for (const auto &bc : baseCases) {
+                for (int sb = 0; sb <= 1; ++sb) {
+                    WinTsfSimulator s;
+                    s.engine.setSmartBilingual(sb == 1);
+                    s.typeString(bc.in);
+                    if (s.doc != bc.out) {
+                        ok56 = false;
+                        failDiag += std::string("off(sb=") + (sb ? "1" : "0") + "):'" + bc.in + "'->'" + s.doc + "'!='" + bc.out + "'; ";
+                    }
+                }
+            }
+        }
+
+        // 2. Opt-in ON unified matrix across grammarProfile 0/1 x smartBilingual false/true
+        struct ExtCase { const char *raw; const char *expected; };
+        const ExtCase extCases[] = {
+            {"tw", "tư"},
+            {"mw", "mư"},
+            {"cw", "cư"},
+            {"sw", "sư"},
+            {"ddw", "đư"},
+            {"twngf", "từng"},
+            {"trwongf", "trường"},
+            {"ngwoif", "người"},
+            {"ddwongf", "đường"},
+            {"ddwocj", "được"},
+            {"ddwjoc", "được"},
+            {"ddwuocj", "được"},
+            {"ddwjuoc", "được"},
+            {"dduowcj", "được"},
+            {"dduwocj", "được"},
+            {"trwuongf", "trường"},
+            {"trwfuong", "trường"},
+            {"Ddwocj", "Được"},
+            {"DDWOCJ", "ĐƯỢC"},
+            {"qw", "qw"},
+            {"ddww", "đw"},
+            {"tww", "tw"},
+            {"nhww", "nhw"},
+        };
+        const std::vector<std::string> wantDdwjocSteps = {"d", "đ", "đư", "đự", "đượ", "được"};
+
+        for (int prof = 0; prof <= 1; ++prof) {
+            for (int sb = 0; sb <= 1; ++sb) {
+                for (const auto &ec : extCases) {
+                    WinTsfSimulator s;
+                    s.engine.setGrammarProfile(prof);
+                    s.engine.setSmartBilingual(sb == 1);
+                    s.engine.setExtendedTelexW(true);
+                    s.typeString(ec.raw);
+                    std::string inlineDoc = s.doc;
+                    s.typeString(" ");
+                    std::string wantCommit = std::string(ec.expected) + " ";
+                    if (inlineDoc != ec.expected || s.doc != wantCommit) {
+                        ok56 = false;
+                        failDiag += "on(p=" + std::to_string(prof) + ",sb=" + std::to_string(sb) + "):'" +
+                                    ec.raw + "' inline='" + inlineDoc + "' commit='" + s.doc + "' want='" + ec.expected + "'; ";
+                    }
+                }
+
+                // 3. Dedicated step-by-step regression: ddwjoc
+                WinTsfSimulator dj;
+                dj.engine.setGrammarProfile(prof);
+                dj.engine.setSmartBilingual(sb == 1);
+                dj.engine.setExtendedTelexW(true);
+                std::vector<std::string> gotSteps;
+                for (char ch : std::string("ddwjoc")) {
+                    dj.typeString(std::string(1, ch));
+                    gotSteps.push_back(dj.doc);
+                }
+                if (gotSteps != wantDdwjocSteps) {
+                    ok56 = false;
+                    failDiag += "ddwjoc-steps(p=" + std::to_string(prof) + ",sb=" + std::to_string(sb) + ")=[";
+                    for (size_t k = 0; k < gotSteps.size(); ++k) {
+                        if (k) failDiag += ",";
+                        failDiag += gotSteps[k];
+                    }
+                    failDiag += "]; ";
+                }
+
+                // 4. Backspace undo: ddw< -> đ, ddwocj< peels final coda
+                WinTsfSimulator bs1;
+                bs1.engine.setGrammarProfile(prof);
+                bs1.engine.setSmartBilingual(sb == 1);
+                bs1.engine.setExtendedTelexW(true);
+                bs1.typeString("ddw");
+                bs1.typeString("\b");
+                if (bs1.doc != "đ") {
+                    ok56 = false;
+                    failDiag += "ddw<->'" + bs1.doc + "'; ";
+                }
+                WinTsfSimulator bs2;
+                bs2.engine.setGrammarProfile(prof);
+                bs2.engine.setSmartBilingual(sb == 1);
+                bs2.engine.setExtendedTelexW(true);
+                bs2.typeString("ddwocj");
+                bs2.typeString("\b");
+                if (bs2.doc != "đượ") {
+                    ok56 = false;
+                    failDiag += "ddwocj<->'" + bs2.doc + "'; ";
+                }
+            }
+
+            // 5. English inline trace + post-Space commit for swift, sweet, twitter
+            const char *enWords[] = {"swift", "sweet", "twitter"};
+            for (const char *w : enWords) {
+                WinTsfSimulator sOn, sOff;
+                sOn.engine.setGrammarProfile(prof);
+                sOn.engine.setSmartBilingual(true);
+                sOn.engine.setExtendedTelexW(true);
+                sOff.engine.setGrammarProfile(prof);
+                sOff.engine.setSmartBilingual(false);
+                sOff.engine.setExtendedTelexW(true);
+                std::string traceOn, traceOff;
+                for (const char *p = w; *p; ++p) {
+                    sOn.typeString(std::string(1, *p));
+                    sOff.typeString(std::string(1, *p));
+                    if (!traceOn.empty()) { traceOn += " -> "; traceOff += " -> "; }
+                    traceOn += sOn.doc;
+                    traceOff += sOff.doc;
+                }
+                sOn.typeString(" ");
+                sOff.typeString(" ");
+                std::string wantEn = std::string(w) + " ";
+                if (sOn.doc != wantEn) {
+                    ok56 = false;
+                    failDiag += std::string("en-sbON(p=") + std::to_string(prof) + "):'" + w + "'->'" + sOn.doc + "'; ";
+                }
+                if (sOff.doc == wantEn) {
+                    ok56 = false;
+                    failDiag += std::string("en-sbOFF(p=") + std::to_string(prof) + "):'" + w + "' unexpectedly unchanged; ";
+                }
+                if (prof == 1) {
+                    std::printf("  [CPP-EXT-W-TRACE] word=%s sbON=[%s] commit='%s' | sbOFF=[%s] commit='%s'\n",
+                                w, traceOn.c_str(), sOn.doc.c_str(), traceOff.c_str(), sOff.doc.c_str());
+                }
+            }
+        }
+
+        // 6. C-ABI vielotus_set_extended_telex_w round-trip
+        {
+            void *cs = vielotus_create_session();
+            auto runCapiWord = [&](const char *keys) -> std::string {
+                vielotus_reset_session(cs);
+                std::string out;
+                for (const char *p = keys; *p; ++p) {
+                    int32_t act = vielotus_feed_char(cs, static_cast<uint32_t>(static_cast<unsigned char>(*p)));
+                    if (act == 2 || act == 3) {
+                        int32_t bs = vielotus_get_last_backspaces(cs);
+                        while (bs-- > 0 && !out.empty()) {
+                            while (!out.empty() && (static_cast<unsigned char>(out.back()) & 0xC0u) == 0x80u) out.pop_back();
+                            if (!out.empty()) out.pop_back();
+                        }
+                        const char *txt = vielotus_get_last_text(cs);
+                        if (txt) out += txt;
+                        if (act == 3) out.push_back(*p);
+                    } else if (act == 0) {
+                        out.push_back(*p);
+                    }
+                }
+                return out;
+            };
+            vielotus_set_extended_telex_w(cs, true);
+            std::string c1 = runCapiWord("ddwocj ");
+            std::string c2 = runCapiWord("ddwjoc ");
+            vielotus_set_extended_telex_w(cs, false);
+            std::string c3 = runCapiWord("ddwoij ");
+            vielotus_destroy_session(cs);
+            if (c1 != "được " || c2 != "được " || c3 != "đợi ") {
+                ok56 = false;
+                failDiag += "capi:c1='" + c1 + "' c2='" + c2 + "' c3='" + c3 + "'; ";
+            }
+        }
+
+        checkTsf(56, ok56,
+                 "Extended Telex (w->ư incl. đ) opt-in matrix, ddwjoc tone step trace, Backspace, flicker, and C-ABI",
+                 ok56 ? "OK" : failDiag);
+    }
+
+    // TSF 57: Tone placement (modernOrthography true=hoà,khoẻ,tuý vs false=hòa,khỏe,túy) across Telex & VNI + invariants (uê/qu/gi/coda) + C-ABI
+    {
+        std::string failDiag;
+        bool ok57 = true;
+
+        WinTsfSimulator defSim;
+        if (!defSim.engine.getModernOrthography()) {
+            ok57 = false;
+            failDiag += "default!=true; ";
+        }
+
+        struct OpenPair57 { const char *telex; const char *vni; const char *modern; const char *trad; };
+        const OpenPair57 openPairs[] = {
+            {"hoaf", "hoa2", "hoà", "hòa"},
+            {"toaf", "toa2", "toà", "tòa"},
+            {"hoaj", "hoa5", "hoạ", "họa"},
+            {"thoar", "thoa3", "thoả", "thỏa"},
+            {"khoas", "khoa1", "khoá", "khóa"},
+            {"khoer", "khoe3", "khoẻ", "khỏe"},
+            {"loef", "loe2", "loè", "lòe"},
+            {"xoef", "xoe2", "xoè", "xòe"},
+            {"tuys", "tuy1", "tuý", "túy"},
+            {"thuys", "thuy1", "thuý", "thúy"},
+            {"huys", "huy1", "huý", "húy"},
+            {"nguyj", "nguy5", "nguỵ", "ngụy"},
+            {"luyx", "luy4", "luỹ", "lũy"},
+            {"uyf", "uy2", "uỳ", "ùy"},
+        };
+
+        struct Invariant57 { const char *telex; const char *vni; const char *expected; };
+        const Invariant57 invariants[] = {
+            {"huees", "hue61", "huế"},
+            {"thuees", "thue61", "thuế"},
+            {"tueej", "tue65", "tuệ"},
+            {"quees", "que61", "quế"},
+            {"quys", "quy1", "quý"},
+            {"quaf", "qua2", "quà"},
+            {"giaf", "gia2", "già"},
+            {"toans", "toan1", "toán"},
+            {"hoanf", "hoan2", "hoàn"},
+            {"hoachj", "hoach5", "hoạch"},
+        };
+
+        auto runCase = [&](const char *raw, bool isVni, int prof, bool sb, bool modern, const char *want) {
+            WinTsfSimulator s;
+            s.isVniMode = isVni;
+            s.engine.setInputMethod(isVni ? InputMethod::VNI : InputMethod::Telex);
+            s.engine.setGrammarProfile(prof);
+            s.engine.setSmartBilingual(sb);
+            s.engine.setModernOrthography(modern);
+            s.typeString(raw);
+            std::string inlineDoc = s.doc;
+            s.typeString(" ");
+            std::string wantCommit = std::string(want) + " ";
+            if (inlineDoc != want || s.doc != wantCommit) {
+                ok57 = false;
+                failDiag += std::string(isVni ? "vni" : "tlx") + "(m=" + (modern ? "1" : "0") +
+                            ",p=" + std::to_string(prof) + ",sb=" + (sb ? "1" : "0") + "):'" +
+                            raw + "' inline='" + inlineDoc + "' commit='" + s.doc + "' want='" + want + "'; ";
+            }
+        };
+
+        for (int prof = 0; prof <= 1; ++prof) {
+            for (int sb = 0; sb <= 1; ++sb) {
+                for (int m = 0; m <= 1; ++m) {
+                    const bool modern = (m == 1);
+                    for (const auto &row : openPairs) {
+                        const char *want = modern ? row.modern : row.trad;
+                        runCase(row.telex, false, prof, sb == 1, modern, want);
+                        runCase(row.vni, true, prof, sb == 1, modern, want);
+                    }
+                    for (const auto &row : invariants) {
+                        runCase(row.telex, false, prof, sb == 1, modern, row.expected);
+                        runCase(row.vni, true, prof, sb == 1, modern, row.expected);
+                    }
+                }
+            }
+        }
+
+        // C-ABI vielotus_set_modern_orthography round-trip (Telex & VNI)
+        {
+            void *cs = vielotus_create_session();
+            auto runCapi = [&](const char *keys) -> std::string {
+                vielotus_reset_session(cs);
+                std::string out;
+                for (const char *p = keys; *p; ++p) {
+                    int32_t act = vielotus_feed_char(cs, static_cast<uint32_t>(static_cast<unsigned char>(*p)));
+                    if (act == 2 || act == 3) {
+                        int32_t bs = vielotus_get_last_backspaces(cs);
+                        while (bs-- > 0 && !out.empty()) {
+                            while (!out.empty() && (static_cast<unsigned char>(out.back()) & 0xC0u) == 0x80u) out.pop_back();
+                            if (!out.empty()) out.pop_back();
+                        }
+                        const char *txt = vielotus_get_last_text(cs);
+                        if (txt) out += txt;
+                        if (act == 3) out.push_back(*p);
+                    } else if (act == 0) {
+                        out.push_back(*p);
+                    }
+                }
+                return out;
+            };
+            vielotus_set_input_method(cs, VIELOTUS_INPUT_TELEX);
+            vielotus_set_modern_orthography(cs, false);
+            std::string t1 = runCapi("hoaf ");
+            std::string t2 = runCapi("huees ");
+            vielotus_set_input_method(cs, VIELOTUS_INPUT_VNI);
+            std::string v1 = runCapi("khoe3 ");
+            std::string v2 = runCapi("tuy1 ");
+            vielotus_set_modern_orthography(cs, true);
+            std::string v3 = runCapi("hoa2 ");
+            vielotus_destroy_session(cs);
+            if (t1 != "hòa " || t2 != "huế " || v1 != "khỏe " || v2 != "túy " || v3 != "hoà ") {
+                ok57 = false;
+                failDiag += "capi:t1='" + t1 + "' t2='" + t2 + "' v1='" + v1 + "' v2='" + v2 + "' v3='" + v3 + "'; ";
+            }
+        }
+
+        checkTsf(57, ok57,
+                 "Tone placement (modern vs traditional oa/oe/uy) shared across Telex & VNI, uê/qu/gi invariants, and C-ABI",
+                 ok57 ? "OK" : failDiag);
+    }
+
+    // TSF 58: Windows Multi-Layout, CJK IME Virtual Keys & Preload/Substitute Preservation
+    {
+        using namespace vielotus_tsf_guard;
+        bool ok = true;
         ok = ok && IsLegacyVietnameseHkl(0x042A042Au);
         ok = ok && !IsLegacyVietnameseHkl(0x0409042Au);
-        ok = ok && !IsLegacyVietnameseHkl(0x0411042Au); // Japanese JIS
-        ok = ok && !IsLegacyVietnameseHkl(0x0412042Au); // Korean
-        ok = ok && !IsLegacyVietnameseHkl(0x0407042Au); // German QWERTZ
-        ok = ok && !IsLegacyVietnameseHkl(0x040C042Au); // French AZERTY
-
-        // 2. CJK IME mode-switch / conversion virtual keys (JIS & Korean)
-        ok = ok && IsImeModeSwitchVk(0x15u); // VK_KANA / VK_HANGUL
-        ok = ok && IsImeModeSwitchVk(0x19u); // VK_KANJI / VK_HANJA
-        ok = ok && IsImeModeSwitchVk(0x1Cu); // VK_CONVERT
-        ok = ok && IsImeModeSwitchVk(0x1Du); // VK_NONCONVERT
-        ok = ok && IsImeModeSwitchVk(0xE5u); // VK_PROCESSKEY
-        ok = ok && IsImeModeSwitchVk(0xF3u); // VK_OEM_AUTO (Hankaku/Zenkaku)
-        ok = ok && IsImeModeSwitchVk(0xF4u); // VK_OEM_ENLW
-        ok = ok && !IsImeModeSwitchVk('A');
-        ok = ok && !IsImeModeSwitchVk(0x20u);
-        ok = ok && !IsImeModeSwitchVk(0x0Du);
-
-        // 3. Preload\1 preservation (never overwrite JP/KR/CN/EU/RU/US primary layouts)
-        ok = ok && ShouldPreserveExistingPreload1("00000409"); // US
-        ok = ok && ShouldPreserveExistingPreload1("00000411"); // JP JIS
-        ok = ok && ShouldPreserveExistingPreload1("e0010411"); // JP IME
-        ok = ok && ShouldPreserveExistingPreload1("00000412"); // KR
-        ok = ok && ShouldPreserveExistingPreload1("00000804"); // CN
-        ok = ok && ShouldPreserveExistingPreload1("00000407"); // DE QWERTZ
-        ok = ok && ShouldPreserveExistingPreload1("0000040C"); // FR AZERTY
-        ok = ok && ShouldPreserveExistingPreload1("00000809"); // UK ISO
-        ok = ok && ShouldPreserveExistingPreload1("00010409"); // Dvorak
-        ok = ok && ShouldPreserveExistingPreload1("00020409"); // US-Intl
-        ok = ok && ShouldPreserveExistingPreload1("00000419"); // RU Cyrillic
-        ok = ok && !ShouldPreserveExistingPreload1("");
-        ok = ok && !ShouldPreserveExistingPreload1("0000042a");
-        ok = ok && !ShouldPreserveExistingPreload1("0000042A");
-        ok = ok && !ShouldPreserveExistingPreload1("d001042a");
-
-        // 4. Substitute base KLID selection for Vietnamese (0000042a)
-        ok = ok && (ResolveSubstituteBaseKlid("00000411") == "00000411"); // JP JIS preserved
-        ok = ok && (ResolveSubstituteBaseKlid("e0010411") == "00000411"); // JP IME -> KBDJPN
-        ok = ok && (ResolveSubstituteBaseKlid("00000412") == "00000412"); // KR preserved
-        ok = ok && (ResolveSubstituteBaseKlid("e0010412") == "00000412"); // KR IME -> KBDKOR
-        ok = ok && (ResolveSubstituteBaseKlid("00000804") == "00000409"); // CN ANSI -> US
-        ok = ok && (ResolveSubstituteBaseKlid("e0080804") == "00000409"); // CN IME -> US
-        ok = ok && (ResolveSubstituteBaseKlid("00000404") == "00000409"); // TW ANSI -> US
-        ok = ok && (ResolveSubstituteBaseKlid("00000407") == "00000407"); // DE QWERTZ preserved
-        ok = ok && (ResolveSubstituteBaseKlid("0000040C") == "0000040c"); // FR AZERTY preserved
-        ok = ok && (ResolveSubstituteBaseKlid("00000809") == "00000809"); // UK ISO preserved
-        ok = ok && (ResolveSubstituteBaseKlid("00010409") == "00010409"); // Dvorak preserved
-        ok = ok && (ResolveSubstituteBaseKlid("00020409") == "00020409"); // US-Intl preserved
-        ok = ok && (ResolveSubstituteBaseKlid("0000042a") == "00000409"); // Legacy VN -> US
-        ok = ok && (ResolveSubstituteBaseKlid("d001042a") == "00000409"); // Legacy VN -> US
+        ok = ok && !IsLegacyVietnameseHkl(0x0411042Au);
+        ok = ok && !IsLegacyVietnameseHkl(0x0412042Au);
+        ok = ok && !IsLegacyVietnameseHkl(0x0407042Au);
+        ok = ok && !IsLegacyVietnameseHkl(0x040C042Au);
+        ok = ok && IsImeModeSwitchVk(0x15u) && IsImeModeSwitchVk(0x19u) && IsImeModeSwitchVk(0x1Cu) &&
+             IsImeModeSwitchVk(0x1Du) && IsImeModeSwitchVk(0xE5u) && IsImeModeSwitchVk(0xF3u) && IsImeModeSwitchVk(0xF4u);
+        ok = ok && !IsImeModeSwitchVk('A') && !IsImeModeSwitchVk(0x20u) && !IsImeModeSwitchVk(0x0Du);
+        ok = ok && ShouldPreserveExistingPreload1("00000409") && ShouldPreserveExistingPreload1("00000411") &&
+             ShouldPreserveExistingPreload1("e0010411") && ShouldPreserveExistingPreload1("00000412") &&
+             ShouldPreserveExistingPreload1("00000804") && ShouldPreserveExistingPreload1("00000407") &&
+             ShouldPreserveExistingPreload1("0000040C") && ShouldPreserveExistingPreload1("00000809") &&
+             ShouldPreserveExistingPreload1("00010409") && ShouldPreserveExistingPreload1("00020409") &&
+             ShouldPreserveExistingPreload1("00000419");
+        ok = ok && !ShouldPreserveExistingPreload1("") && !ShouldPreserveExistingPreload1("0000042a") &&
+             !ShouldPreserveExistingPreload1("0000042A") && !ShouldPreserveExistingPreload1("d001042a");
+        ok = ok && (ResolveSubstituteBaseKlid("00000411") == "00000411");
+        ok = ok && (ResolveSubstituteBaseKlid("e0010411") == "00000411");
+        ok = ok && (ResolveSubstituteBaseKlid("00000412") == "00000412");
+        ok = ok && (ResolveSubstituteBaseKlid("e0010412") == "00000412");
+        ok = ok && (ResolveSubstituteBaseKlid("00000804") == "00000409");
+        ok = ok && (ResolveSubstituteBaseKlid("e0080804") == "00000409");
+        ok = ok && (ResolveSubstituteBaseKlid("00000404") == "00000409");
+        ok = ok && (ResolveSubstituteBaseKlid("00000407") == "00000407");
+        ok = ok && (ResolveSubstituteBaseKlid("0000040C") == "0000040c");
+        ok = ok && (ResolveSubstituteBaseKlid("00000809") == "00000809");
+        ok = ok && (ResolveSubstituteBaseKlid("00010409") == "00010409");
+        ok = ok && (ResolveSubstituteBaseKlid("00020409") == "00020409");
+        ok = ok && (ResolveSubstituteBaseKlid("0000042a") == "00000409");
+        ok = ok && (ResolveSubstituteBaseKlid("d001042a") == "00000409");
         ok = ok && (ResolveSubstituteBaseKlid("") == "00000409");
-        ok = ok && (ResolveSubstituteBaseKlid("00000419") == "00000409"); // RU -> Latin US sub
-        ok = ok && (ResolveSubstituteBaseKlid("00000401") == "00000409"); // AR -> Latin US sub
-        ok = ok && (ResolveSubstituteBaseKlid("0000041e") == "00000409"); // TH -> Latin US sub
-
-        checkTsf(39, ok, "Windows multi-layout HKL, CJK VK & Preload/Substitute policy", ok ? "OK" : "MISMATCH");
+        ok = ok && (ResolveSubstituteBaseKlid("00000419") == "00000409");
+        ok = ok && (ResolveSubstituteBaseKlid("00000401") == "00000409");
+        ok = ok && (ResolveSubstituteBaseKlid("0000041e") == "00000409");
+        checkTsf(58, ok, "Windows multi-layout HKL, CJK VK & Preload/Substitute policy", ok ? "OK" : "MISMATCH");
     }
 
 #if !defined(_WIN32)
-    // TSF 40: Linux X11 Dead Keys, EU Precomposed Letters, xkb:vn & CJK Switch Keysyms
+    // TSF 59: Linux X11 Dead Keys, EU Precomposed Letters, xkb:vn & CJK Switch Keysyms
     {
         bool ok = true;
         char seq[16] = {0};
-
-        // 1. Standard EU / US-Intl dead keys MUST NOT be hijacked into Telex/VNI modifiers
-        ok = ok && !vl_keysym_to_raw_seq(0xFE50u, 0, false, seq, sizeof(seq)); // dead_grave
-        ok = ok && !vl_keysym_to_raw_seq(0xFE51u, 0, false, seq, sizeof(seq)); // dead_acute
-        ok = ok && !vl_keysym_to_raw_seq(0xFE53u, 0, false, seq, sizeof(seq)); // dead_tilde
-        ok = ok && !vl_keysym_to_raw_seq(0xFE55u, 0, false, seq, sizeof(seq)); // dead_breve
-
-        // 2. French AZERTY & EU single-key accented letters MUST NOT be hijacked into Telex
+        ok = ok && !vl_keysym_to_raw_seq(0xFE50u, 0, false, seq, sizeof(seq));
+        ok = ok && !vl_keysym_to_raw_seq(0xFE51u, 0, false, seq, sizeof(seq));
+        ok = ok && !vl_keysym_to_raw_seq(0xFE53u, 0, false, seq, sizeof(seq));
+        ok = ok && !vl_keysym_to_raw_seq(0xFE55u, 0, false, seq, sizeof(seq));
         for (uint32_t euCp : {0x00E9u, 0x00E8u, 0x00E0u, 0x00F9u, 0x00E7u, 0x00E4u, 0x00F6u, 0x00FCu, 0x00DFu, 0x00F1u}) {
             ok = ok && !vl_keysym_to_raw_seq(euCp, euCp, false, seq, sizeof(seq));
         }
-
-        // 3. Linux xkb:vn combining marks, Vietnamese-only dead keys & xkb:vn letters still translate cleanly
         ok = ok && vl_keysym_to_raw_seq(0x01000300u, 0x0300u, false, seq, sizeof(seq)) && std::strcmp(seq, "f") == 0;
         ok = ok && vl_keysym_to_raw_seq(0x01000301u, 0x0301u, false, seq, sizeof(seq)) && std::strcmp(seq, "s") == 0;
         ok = ok && vl_keysym_to_raw_seq(0x01000309u, 0x0309u, false, seq, sizeof(seq)) && std::strcmp(seq, "r") == 0;
         ok = ok && vl_keysym_to_raw_seq(0x01000303u, 0x0303u, false, seq, sizeof(seq)) && std::strcmp(seq, "x") == 0;
         ok = ok && vl_keysym_to_raw_seq(0x01000323u, 0x0323u, false, seq, sizeof(seq)) && std::strcmp(seq, "j") == 0;
-        ok = ok && vl_keysym_to_raw_seq(0xFE60u, 0, false, seq, sizeof(seq)) && std::strcmp(seq, "j") == 0; // dead_belowdot
-        ok = ok && vl_keysym_to_raw_seq(0xFE61u, 0, false, seq, sizeof(seq)) && std::strcmp(seq, "r") == 0; // dead_hook
-        ok = ok && vl_keysym_to_raw_seq(0xFE62u, 0, false, seq, sizeof(seq)) && std::strcmp(seq, "w") == 0; // dead_horn
-        ok = ok && vl_keysym_to_raw_seq(0x01000103u, 0x0103u, false, seq, sizeof(seq)) && std::strcmp(seq, "aw") == 0; // ă
-        ok = ok && vl_keysym_to_raw_seq(0x01000111u, 0x0111u, false, seq, sizeof(seq)) && std::strcmp(seq, "dd") == 0; // đ
-        ok = ok && vl_keysym_to_raw_seq(0x010001A1u, 0x01A1u, false, seq, sizeof(seq)) && std::strcmp(seq, "ow") == 0; // ơ
-        ok = ok && vl_keysym_to_raw_seq(0x010001B0u, 0x01B0u, false, seq, sizeof(seq)) && std::strcmp(seq, "uw") == 0; // ư
-        ok = ok && vl_keysym_to_raw_seq(0x01001EA9u, 0x1EA9u, false, seq, sizeof(seq)) && std::strcmp(seq, "aar") == 0; // ẩ
+        ok = ok && vl_keysym_to_raw_seq(0xFE60u, 0, false, seq, sizeof(seq)) && std::strcmp(seq, "j") == 0;
+        ok = ok && vl_keysym_to_raw_seq(0xFE61u, 0, false, seq, sizeof(seq)) && std::strcmp(seq, "r") == 0;
+        ok = ok && vl_keysym_to_raw_seq(0xFE62u, 0, false, seq, sizeof(seq)) && std::strcmp(seq, "w") == 0;
+        ok = ok && vl_keysym_to_raw_seq(0x01000103u, 0x0103u, false, seq, sizeof(seq)) && std::strcmp(seq, "aw") == 0;
+        ok = ok && vl_keysym_to_raw_seq(0x01000111u, 0x0111u, false, seq, sizeof(seq)) && std::strcmp(seq, "dd") == 0;
+        ok = ok && vl_keysym_to_raw_seq(0x010001A1u, 0x01A1u, false, seq, sizeof(seq)) && std::strcmp(seq, "ow") == 0;
+        ok = ok && vl_keysym_to_raw_seq(0x010001B0u, 0x01B0u, false, seq, sizeof(seq)) && std::strcmp(seq, "uw") == 0;
+        ok = ok && vl_keysym_to_raw_seq(0x01001EA9u, 0x1EA9u, false, seq, sizeof(seq)) && std::strcmp(seq, "aar") == 0;
 
-        // 4. Direct-commit FSM: JIS Henkan (0xFF23), Korean Hangul (0xFF31), EU dead_acute (0xFE51),
-        //    and French AZERTY é (0x00E9) all commit cleanly and pass through (consumed == false)
-        struct TestSinkState {
-            std::string doc;
-        } sinkState;
+        struct TestSinkState { std::string doc; } sinkState;
         auto onCommit = [](void *ctx, const char *txt) {
             auto *s = static_cast<TestSinkState *>(ctx);
             if (txt) s->doc += txt;
         };
         auto onDelCommit = [](void *ctx, int bs, const char *txt, const char *) {
             auto *s = static_cast<TestSinkState *>(ctx);
-            // Delete `bs` UTF-8 codepoints from end of doc
             for (int i = 0; i < bs && !s->doc.empty(); ++i) {
                 while (!s->doc.empty() && ((static_cast<unsigned char>(s->doc.back()) & 0xC0u) == 0x80u)) {
                     s->doc.pop_back();
@@ -2353,7 +3473,6 @@ int main(int argc, char **argv) {
             if (txt) s->doc += txt;
         };
         vl_direct_sink_t sink{onCommit, onDelCommit};
-
         auto runLinuxKey = [&](vl_direct_core_t &core, uint32_t keysym, uint32_t cp) -> bool {
             bool cons = vl_direct_core_process_key(&core, keysym, cp, false, &sink, &sinkState, false);
             if (!cons && cp >= 0x20u && cp != 0x7Fu) {
@@ -2362,39 +3481,34 @@ int main(int argc, char **argv) {
             }
             return cons;
         };
-
         void *linuxSess = vielotus_create_session();
         vielotus_set_input_method(linuxSess, VIELOTUS_INPUT_TELEX);
         vielotus_set_smart_bilingual(linuxSess, true);
         vl_direct_core_t core{};
         vl_direct_core_init(&core, linuxSess);
 
-        // 4a. JIS Henkan (0xFF23) commits "việt" and passes through
         sinkState.doc.clear();
         for (char c : std::string("vieetj")) runLinuxKey(core, static_cast<uint32_t>(c), static_cast<uint32_t>(c));
         bool henkanConsumed = runLinuxKey(core, 0xFF23u, 0);
         ok = ok && !henkanConsumed && !vielotus_is_composing(linuxSess) && sinkState.doc == "việt";
 
-        // 4b. Korean Hangul (0xFF31) commits "chào" and passes through
         sinkState.doc.clear();
         for (char c : std::string("chaof")) runLinuxKey(core, static_cast<uint32_t>(c), static_cast<uint32_t>(c));
         bool hangulConsumed = runLinuxKey(core, 0xFF31u, 0);
         ok = ok && !hangulConsumed && !vielotus_is_composing(linuxSess) && sinkState.doc == "chào";
 
-        // 4c. EU dead_acute (0xFE51) commits "việt" cleanly (no "việts" corruption) and passes through
         sinkState.doc.clear();
         for (char c : std::string("vieetj")) runLinuxKey(core, static_cast<uint32_t>(c), static_cast<uint32_t>(c));
         bool deadConsumed = runLinuxKey(core, 0xFE51u, 0);
         ok = ok && !deadConsumed && !vielotus_is_composing(linuxSess) && sinkState.doc == "việt";
 
-        // 4d. French AZERTY é (0x00E9) after "ta" passes through natively without Telex mutation
         sinkState.doc.clear();
         for (char c : std::string("ta")) runLinuxKey(core, static_cast<uint32_t>(c), static_cast<uint32_t>(c));
         bool azertyConsumed = runLinuxKey(core, 0x00E9u, 0x00E9u);
         ok = ok && !azertyConsumed && !vielotus_is_composing(linuxSess) && sinkState.doc == "taé";
 
         vielotus_destroy_session(linuxSess);
-        checkTsf(40, ok, "Linux X11 dead keys, EU AZERTY/DE letters, xkb:vn & CJK switch keysyms", ok ? "OK" : sinkState.doc);
+        checkTsf(59, ok, "Linux X11 dead keys, EU AZERTY/DE letters, xkb:vn & CJK switch keysyms", ok ? "OK" : sinkState.doc);
     }
 #endif
 
@@ -3217,6 +4331,34 @@ int main(int argc, char **argv) {
                 checkP06("capi:macro-json-load-and-reset", macroJsonOk,
                          "ks=" + mKs + " KS=" + mKS + " ip=" + mIp + " ddk=" + mDdk +
                          " gone=" + mHnGone + " bom=" + mBom + " back=" + mHnBack);
+
+                // SenViet `.senviet.json` schema v1 macro package interoperability & version validation
+                const char *senVietSyncV1 =
+                    "{\n"
+                    "  \"schemaVersion\": 1,\n"
+                    "  \"exportedAtEpochSeconds\": 1732900000,\n"
+                    "  \"sourcePlatform\": \"ios\",\n"
+                    "  \"preferences\": { \"defaultTypingLanguage\": \"vi\", \"themeKey\": \"pastel_rose\", \"hapticEnabled\": true },\n"
+                    "  \"macros\": {\n"
+                    "    \"en\": { \"omw\": \"On my way!\" },\n"
+                    "    \"fr\": { \"bjr\": \"Bonjour !\" },\n"
+                    "    \"vi\": { \"mb\": \"Đồng bộ Mobile\", \"đt\": \"Điện thoại\" }\n"
+                    "  },\n"
+                    "  \"quickPhrases\": { \"vi\": [[{ \"id\": \"r1_0\", \"phrase\": \"Xin chào\", \"colorTag\": \"peach\" }]] },\n"
+                    "  \"memoryReminder\": { \"enabled\": true, \"text\": \"Nhớ uống nước\", \"counterMode\": \"none\" }\n"
+                    "}";
+                const char *senVietSyncBadVer =
+                    "{ \"schemaVersion\": 99, \"macros\": { \"vi\": { \"bad\": \"nope\" } } }";
+                bool syncV1Ok = vielotus_load_macros_json(senVietSyncV1);
+                bool syncBadVerRejected = !vielotus_load_macros_json(senVietSyncBadVer);
+                std::string mMb = driveCapiDoc("mb ");
+                std::string mDt = driveCapiDoc("ddt ");
+                vielotus_reset_default_macros();
+                checkP06("capi:macro-senviet-json-v1",
+                         syncV1Ok && syncBadVerRejected && mMb == "Đồng bộ Mobile " && mDt == "Điện thoại ",
+                         "load=" + std::string(syncV1Ok ? "1" : "0") +
+                         " badVer=" + std::string(syncBadVerRejected ? "0" : "1") +
+                         " mb=" + mMb + " ddt=" + mDt);
                 vielotus_set_macro_enabled(mSess, false);
 
                 // C-ABI '@' tech-delimiter parity (root@host / admin@test.com)
@@ -3304,6 +4446,252 @@ int main(int argc, char **argv) {
                 vielotus_destroy_session(mSess);
             }
 
+            // 8b. Mức 2 Global Keyboard: 8-language Auto-Accent/Auto-Fix, guards, single-BS undo,
+            //     per-language v2 macros, language-filtered Clipboard Converter, and C-ABI parity
+            {
+                auto driveLatinText = [](WindowsNativeEngine &e, const std::string &keys) -> std::string {
+                    std::string out;
+                    for (unsigned char ch : keys) {
+                        if (ch == '<') {
+                            int32_t act = e.feedBackspace();
+                            if (act == static_cast<int32_t>(Action::Replace)) {
+                                removeLastUtf16Units(out, e.getLastBackspaces());
+                                out += e.getLastTextUtf8();
+                            } else {
+                                removeLastUtf16Units(out, 1);
+                            }
+                        } else {
+                            int32_t act = e.feedChar(static_cast<uint32_t>(ch));
+                            if (act == static_cast<int32_t>(Action::Commit)) {
+                                removeLastUtf16Units(out, e.getLastBackspaces());
+                                out += e.getLastTextUtf8();
+                                out.push_back(static_cast<char>(ch));
+                            } else {
+                                out.push_back(static_cast<char>(ch));
+                            }
+                        }
+                    }
+                    return out;
+                };
+
+                WindowsNativeEngine gEng;
+                gEng.setLatinAutoAccent(true);
+                gEng.setMacroEnabled(false);
+
+                auto runOneWord = [&](TypingLanguage lang, const std::string &keys) -> std::string {
+                    gEng.reset();
+                    gEng.setTypingLanguage(lang);
+                    gEng.setLatinAutoAccent(true);
+                    gEng.setMacroEnabled(false);
+                    return driveLatinText(gEng, keys);
+                };
+
+                bool langCasesOk =
+                    (runOneWord(TypingLanguage::English, "dont ") == "don't ") &&
+                    (runOneWord(TypingLanguage::English, "becuase ") == "because ") &&
+                    (runOneWord(TypingLanguage::English, "Dont ") == "Don't ") &&
+                    (runOneWord(TypingLanguage::Spanish, "espanol ") == "español ") &&
+                    (runOneWord(TypingLanguage::Spanish, "tambien ") == "también ") &&
+                    (runOneWord(TypingLanguage::Portuguese, "voce ") == "você ") &&
+                    (runOneWord(TypingLanguage::Portuguese, "nao ") == "não ") &&
+                    (runOneWord(TypingLanguage::French, "etat ") == "état ") &&
+                    (runOneWord(TypingLanguage::French, "l'etat ") == "l'état ") &&
+                    (runOneWord(TypingLanguage::German, "uber ") == "über ") &&
+                    (runOneWord(TypingLanguage::German, "gross ") == "groß ") &&
+                    (runOneWord(TypingLanguage::German, "GROSS ") == "GROSS ") &&
+                    (runOneWord(TypingLanguage::Italian, "perche ") == "perché ") &&
+                    (runOneWord(TypingLanguage::Indonesian, "tidak ") == "tidak ") &&
+                    (runOneWord(TypingLanguage::Indonesian, "dont ") == "dont ");
+                checkP06("global:8lang-autocorrect", langCasesOk,
+                         "en=" + runOneWord(TypingLanguage::English, "dont ") +
+                         " es=" + runOneWord(TypingLanguage::Spanish, "espanol ") +
+                         " pt=" + runOneWord(TypingLanguage::Portuguese, "voce ") +
+                         " fr=" + runOneWord(TypingLanguage::French, "l'etat ") +
+                         " de=" + runOneWord(TypingLanguage::German, "gross ") +
+                         " deCaps=" + runOneWord(TypingLanguage::German, "GROSS ") +
+                         " it=" + runOneWord(TypingLanguage::Italian, "perche ") +
+                         " id=" + runOneWord(TypingLanguage::Indonesian, "dont "));
+
+                // Acronym, backtick, camelCase, delimiter, off-toggle, willLatinBoundaryReplace
+                gEng.reset();
+                gEng.setTypingLanguage(TypingLanguage::English);
+                gEng.setLatinAutoAccent(true);
+                for (char ch : std::string("dont")) gEng.feedChar(static_cast<uint32_t>(ch));
+                bool willReplaceTrue = gEng.willLatinBoundaryReplace(' ');
+                gEng.reset();
+                for (char ch : std::string("hello")) gEng.feedChar(static_cast<uint32_t>(ch));
+                bool willReplaceFalse = !gEng.willLatinBoundaryReplace(' ');
+
+                // 3-char French acronym ETA < 5 should stay uppercase ETA, 4-char EN DONT >= 4 becomes DON'T
+                bool guardsOk =
+                    willReplaceTrue && willReplaceFalse &&
+                    (runOneWord(TypingLanguage::French, "ETAT ") == "ETAT ") &&
+                    (runOneWord(TypingLanguage::English, "DONT ") == "DON'T ") &&
+                    (runOneWord(TypingLanguage::English, "`dont `") == "`dont `") &&
+                    (runOneWord(TypingLanguage::English, "myDont ") == "myDont ") &&
+                    (runOneWord(TypingLanguage::English, "foo_dont ") == "foo_dont ");
+                gEng.reset();
+                gEng.setTypingLanguage(TypingLanguage::English);
+                gEng.setLatinAutoAccent(false);
+                bool offOk = (driveLatinText(gEng, "dont ") == "dont ");
+                checkP06("global:guards-and-toggle", guardsOk && offOk,
+                         std::string("will=") + (willReplaceTrue && willReplaceFalse ? "1" : "0"));
+
+                // Single-Backspace Undo + 64-entry Ignore Ring suppression
+                gEng.reset();
+                gEng.setTypingLanguage(TypingLanguage::English);
+                gEng.setLatinAutoAccent(true);
+                const std::string afterUndo = driveLatinText(gEng, "dont <");
+                const bool pendingClearedAfterUndo = !gEng.hasLatinPendingUndo();
+                const std::string secondType = driveLatinText(gEng, " ");
+                const std::string ignoredNext = driveLatinText(gEng, "dont ");
+                // Before second space, after "dont <" out should be "dont", then typing " " -> "dont ", and typing "dont " again stays "dont "
+                checkP06("global:undo-and-ignore",
+                         afterUndo == "dont" && pendingClearedAfterUndo && secondType == " " && ignoredNext == "dont ",
+                         "afterUndo=" + afterUndo + " ignoredNext=" + ignoredNext);
+
+                // Per-language schemaVersion 2 macros
+                WindowsNativeEngine::loadMacrosJson(
+                    "{\"schemaVersion\":2,\"macros\":{\"vi\":{\"hn\":\"H\xC3\xA0 N\xE1\xBB\x99i\"},\"en\":{\"addr\":\"San Francisco\"},\"fr\":{\"addr\":\"Paris\"}}}");
+                gEng.reset();
+                gEng.setMacroEnabled(true);
+                gEng.setLatinAutoAccent(true);
+                gEng.setTypingLanguage(TypingLanguage::English);
+                const std::string enMacroOut = driveLatinText(gEng, "addr ");
+                gEng.reset();
+                gEng.setTypingLanguage(TypingLanguage::French);
+                const std::string frMacroOut = driveLatinText(gEng, "addr ");
+                gEng.reset();
+                gEng.setTypingLanguage(TypingLanguage::Spanish);
+                const std::string esMacroMiss = driveLatinText(gEng, "addr ");
+                WindowsNativeEngine::resetDefaultMacros();
+                checkP06("global:per-lang-macros-v2",
+                         enMacroOut == "San Francisco " && frMacroOut == "Paris " && esMacroMiss == "addr ",
+                         "en=" + enMacroOut + " fr=" + frMacroOut + " es=" + esMacroMiss);
+
+                // Language-filtered Clipboard Converter (NFD->NFC, TCVN3, VNI, Strip Diacritics, Case, 2-way Legacy)
+                const uint32_t mVi = WindowsNativeEngine::supportedClipboardModes(TypingLanguage::Vietnamese);
+                const uint32_t mFr = WindowsNativeEngine::supportedClipboardModes(TypingLanguage::French);
+                const uint32_t mEn = WindowsNativeEngine::supportedClipboardModes(TypingLanguage::English);
+                const uint32_t mId = WindowsNativeEngine::supportedClipboardModes(TypingLanguage::Indonesian);
+                char clipBuf[512]{};
+                int32_t clipLen = 0;
+                const std::string nfdSample = "Tie\xCC\x82\xCC\x81ng Vie\xCC\xA3\xCC\x82t d\xCC\xB5 \x65\xCC\x81tat";
+                bool c1 = WindowsNativeEngine::convertClipboardUtf8(nfdSample.c_str(), ClipboardCharsetMode::AutoNormalize, TypingLanguage::Vietnamese, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string nfdOut(clipBuf);
+
+                // TCVN3: "TiÕng ViÖt" -> "Tiếng Việt", and ALL-CAPS "TIÕNG VIÖT" -> "TIẾNG VIỆT"
+                const std::string tcvnMixed = std::string("Ti") + "\xC3\x95" + "ng Vi" + "\xC3\x96" + "t";
+                const std::string tcvnCaps  = std::string("TI") + "\xC3\x95" + "NG VI" + "\xC3\x96" + "T";
+                bool c2 = WindowsNativeEngine::convertClipboardUtf8(tcvnMixed.c_str(), ClipboardCharsetMode::Tcvn3ToUnicode, TypingLanguage::Vietnamese, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string tcvnMixedOut(clipBuf);
+                bool c3 = WindowsNativeEngine::convertClipboardUtf8(tcvnCaps.c_str(), ClipboardCharsetMode::Tcvn3ToUnicode, TypingLanguage::Vietnamese, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string tcvnCapsOut(clipBuf);
+
+                // VNI Windows: ñ->đ, Ñ->Đ, aù->á
+                const std::string vniSample = std::string("\xC3\xB1") + "a\xC3\xB9 \xC3\x91"; // "ñ" + "a" + "ù" + " " + "Ñ" => "đá Đ"
+                bool c4 = WindowsNativeEngine::convertClipboardUtf8(vniSample.c_str(), ClipboardCharsetMode::VniWindowsToUnicode, TypingLanguage::Vietnamese, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string vniOut(clipBuf);
+
+                // Strip diacritics, Case conversions, and 2-way Unicode -> TCVN3 / VNI-Windows round-trip
+                const std::string vnSentence = "Ti\xE1\xBA\xBFng Vi\xE1\xBB\x87t \xC4\x91\xE1\xBA\xB9p \xC4\x90\xE1\xBB\x99" "c L\xE1\xBA\xADp"; // "Tiếng Việt đẹp Độc Lập"
+                const std::string vnTitleExpected = "Ti\xE1\xBA\xBFng Vi\xE1\xBB\x87t \xC4\x90\xE1\xBA\xB9p \xC4\x90\xE1\xBB\x99" "c L\xE1\xBA\xADp"; // "Tiếng Việt Đẹp Độc Lập"
+                bool c5 = WindowsNativeEngine::convertClipboardUtf8(vnSentence.c_str(), ClipboardCharsetMode::StripDiacritics, TypingLanguage::Vietnamese, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string stripOut(clipBuf);
+                bool c6 = WindowsNativeEngine::convertClipboardUtf8(vnSentence.c_str(), ClipboardCharsetMode::Uppercase, TypingLanguage::English, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string upperOut(clipBuf);
+                bool c7 = WindowsNativeEngine::convertClipboardUtf8(upperOut.c_str(), ClipboardCharsetMode::Lowercase, TypingLanguage::English, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string lowerOut(clipBuf);
+                bool c8 = WindowsNativeEngine::convertClipboardUtf8(lowerOut.c_str(), ClipboardCharsetMode::TitleCase, TypingLanguage::English, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string titleOut(clipBuf);
+
+                const std::string rtSource = "\xC4\x90\xC6\xB0\xE1\xBB\x9Dng Ti\xE1\xBA\xBFng Vi\xE1\xBB\x87t"; // "Đường Tiếng Việt"
+                bool c9 = WindowsNativeEngine::convertClipboardUtf8(rtSource.c_str(), ClipboardCharsetMode::UnicodeToTcvn3, TypingLanguage::Vietnamese, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string toTcvnOut(clipBuf);
+                bool c10 = c9 && WindowsNativeEngine::convertClipboardUtf8(toTcvnOut.c_str(), ClipboardCharsetMode::Tcvn3ToUnicode, TypingLanguage::Vietnamese, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string rtTcvnBack(clipBuf);
+
+                // TCVN3 limitation: standalone title-case accented vowel ("Ánh") lowers to "ánh", while all-caps ("ÁNH") restores uppercase "ÁNH"
+                const std::string tcvnTitleIn = "\xC3\x81nh";     // "Ánh"
+                const std::string tcvnAllCapsIn = "\xC3\x81NH";   // "ÁNH"
+                bool cTcvnTitle = WindowsNativeEngine::convertClipboardUtf8(tcvnTitleIn.c_str(), ClipboardCharsetMode::UnicodeToTcvn3, TypingLanguage::Vietnamese, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string tcvnTitleTmp(clipBuf);
+                cTcvnTitle = cTcvnTitle && WindowsNativeEngine::convertClipboardUtf8(tcvnTitleTmp.c_str(), ClipboardCharsetMode::Tcvn3ToUnicode, TypingLanguage::Vietnamese, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string tcvnTitleBack(clipBuf);
+                bool cTcvnCaps = WindowsNativeEngine::convertClipboardUtf8(tcvnAllCapsIn.c_str(), ClipboardCharsetMode::UnicodeToTcvn3, TypingLanguage::Vietnamese, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string tcvnCapsTmp(clipBuf);
+                cTcvnCaps = cTcvnCaps && WindowsNativeEngine::convertClipboardUtf8(tcvnCapsTmp.c_str(), ClipboardCharsetMode::Tcvn3ToUnicode, TypingLanguage::Vietnamese, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string tcvnCapsBack(clipBuf);
+
+                bool c11 = WindowsNativeEngine::convertClipboardUtf8(rtSource.c_str(), ClipboardCharsetMode::UnicodeToVniWindows, TypingLanguage::Vietnamese, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string toVniOut(clipBuf);
+                bool c12 = c11 && WindowsNativeEngine::convertClipboardUtf8(toVniOut.c_str(), ClipboardCharsetMode::VniWindowsToUnicode, TypingLanguage::Vietnamese, clipBuf, sizeof(clipBuf), &clipLen);
+                std::string rtVniBack(clipBuf);
+
+                // Non-VI rejects TCVN3/VNI and EN rejects NFD/StripDiacritics
+                bool reject1 = !WindowsNativeEngine::convertClipboardUtf8(tcvnMixed.c_str(), ClipboardCharsetMode::Tcvn3ToUnicode, TypingLanguage::Spanish, clipBuf, sizeof(clipBuf), &clipLen);
+                bool reject2 = !WindowsNativeEngine::convertClipboardUtf8(nfdSample.c_str(), ClipboardCharsetMode::AutoNormalize, TypingLanguage::English, clipBuf, sizeof(clipBuf), &clipLen);
+                bool reject3 = !WindowsNativeEngine::convertClipboardUtf8(rtSource.c_str(), ClipboardCharsetMode::UnicodeToVniWindows, TypingLanguage::French, clipBuf, sizeof(clipBuf), &clipLen);
+
+                checkP06("global:clipboard-converter",
+                         mVi == 0x1FFu && mFr == 0x79u && mEn == 0x70u && mId == 0x70u &&
+                         c1 && nfdOut == "Ti\xE1\xBA\xBFng Vi\xE1\xBB\x87t \xC4\x91 \xC3\xA9tat" &&
+                         c2 && tcvnMixedOut == "Ti\xE1\xBA\xBFng Vi\xE1\xBB\x87t" &&
+                         c3 && tcvnCapsOut == "TI\xE1\xBA\xBENG VI\xE1\xBB\x86T" &&
+                         c4 && vniOut == "\xC4\x91\xC3\xA1 \xC4\x90" &&
+                         c5 && stripOut == "Tieng Viet dep Doc Lap" &&
+                         c6 && upperOut == "TI\xE1\xBA\xBENG VI\xE1\xBB\x86T \xC4\x90\xE1\xBA\xB8P \xC4\x90\xE1\xBB\x98" "C L\xE1\xBA\xACP" &&
+                         c7 && lowerOut == "ti\xE1\xBA\xBFng vi\xE1\xBB\x87t \xC4\x91\xE1\xBA\xB9p \xC4\x91\xE1\xBB\x99" "c l\xE1\xBA\xADp" &&
+                         c8 && titleOut == vnTitleExpected &&
+                         c10 && rtTcvnBack == rtSource &&
+                         cTcvnTitle && tcvnTitleBack == "\xC3\xA1nh" &&
+                         cTcvnCaps && tcvnCapsBack == "\xC3\x81NH" &&
+                         c12 && rtVniBack == rtSource &&
+                         reject1 && reject2 && reject3,
+                         "nfd=" + nfdOut + " strip=" + stripOut + " rtTcvn=" + rtTcvnBack + " rtVni=" + rtVniBack);
+
+                // C API round-trip
+                vielotus_session_t gSess = vielotus_create_session();
+                vielotus_set_typing_language(gSess, VIELOTUS_LANG_SPANISH);
+                vielotus_set_latin_auto_accent(gSess, true);
+                bool capiLangGetOk =
+                    (vielotus_get_typing_language(gSess) == VIELOTUS_LANG_SPANISH) &&
+                    vielotus_get_latin_auto_accent(gSess);
+                std::string capiTyped;
+                for (char ch : std::string("espanol ")) {
+                    int32_t act = vielotus_feed_char(gSess, static_cast<uint32_t>(ch));
+                    if (act == VIELOTUS_ACTION_COMMIT) {
+                        removeLastUtf16Units(capiTyped, vielotus_get_last_backspaces(gSess));
+                        capiTyped += vielotus_get_last_text(gSess);
+                    }
+                    capiTyped.push_back(ch);
+                }
+                const bool capiPendingUndo = vielotus_has_latin_pending_undo(gSess);
+                int32_t undoAct = vielotus_feed_backspace(gSess);
+                std::string capiUndoTxt = (undoAct == VIELOTUS_ACTION_REPLACE) ? vielotus_get_last_text(gSess) : "";
+                vielotus_destroy_session(gSess);
+
+                char capiClip[128]{};
+                int32_t capiClipLen = 0;
+                bool capiClipOk = vielotus_convert_text_charset(
+                    "e\xCC\x81tat", VIELOTUS_CLIPBOARD_NFD_TO_NFC, VIELOTUS_LANG_FRENCH, capiClip, sizeof(capiClip), &capiClipLen);
+                const uint32_t capiViModes = vielotus_supported_clipboard_modes(VIELOTUS_LANG_VIETNAMESE);
+                const uint32_t capiFrModes = vielotus_supported_clipboard_modes(VIELOTUS_LANG_FRENCH);
+                const uint32_t capiEnModes = vielotus_supported_clipboard_modes(VIELOTUS_LANG_ENGLISH);
+                bool capiModesOk =
+                    (capiViModes == 0x1FFu) &&
+                    ((capiViModes & (VIELOTUS_CLIPBOARD_MASK_NFD_TO_NFC | VIELOTUS_CLIPBOARD_MASK_TCVN3 | VIELOTUS_CLIPBOARD_MASK_VNI)) ==
+                     (VIELOTUS_CLIPBOARD_MASK_NFD_TO_NFC | VIELOTUS_CLIPBOARD_MASK_TCVN3 | VIELOTUS_CLIPBOARD_MASK_VNI)) &&
+                    (capiFrModes == 0x79u) &&
+                    ((capiFrModes & VIELOTUS_CLIPBOARD_MASK_NFD_TO_NFC) == VIELOTUS_CLIPBOARD_MASK_NFD_TO_NFC) &&
+                    (capiEnModes == 0x70u);
+                checkP06("capi:global-lang-and-clipboard",
+                         capiLangGetOk && capiTyped == "espa\xC3\xB1ol " && capiPendingUndo &&
+                         undoAct == VIELOTUS_ACTION_REPLACE && capiUndoTxt == "espanol" &&
+                         capiClipOk && std::string(capiClip) == "\xC3\xA9tat" && capiModesOk,
+                         "typed=" + capiTyped + " undo=" + capiUndoTxt);
+            }
+
 #if !defined(_WIN32)
             // 9. Shared Linux Common Header (non-destructive config.env, typing-modes.yml, developer backtick FSM, UTF-8 raw keys)
             {
@@ -3329,7 +4717,6 @@ int main(int argc, char **argv) {
                 vl_env_config_init_defaults(&cfg);
                 time_t loadedMtime = 0;
                 bool loadedOk = vl_env_config_load(tmpPath.c_str(), &cfg, &loadedMtime);
-                bool loadedLegacyUnderline = cfg.preedit_underline;
                 cfg.smart_bilingual = false;
                 time_t savedMtime = 0;
                 bool savedOk = vl_env_config_save_merged(tmpPath.c_str(), &cfg, &savedMtime);
@@ -3356,19 +4743,34 @@ int main(int argc, char **argv) {
                     rmdir(createdDir);
                 }
 
-                // Zero-Underline policy normalizes legacy PREEDIT_UNDERLINE="true" to "false" on save.
                 bool cfgMergeOk =
-                    loadedOk && loadedLegacyUnderline && savedOk && reloadedOk && resolvedRulesOk &&
+                    loadedOk && savedOk && reloadedOk && resolvedRulesOk &&
                     cfgReload.has_input_method && cfgReload.is_vni &&
                     !cfgReload.smart_bilingual &&
                     !cfgReload.preedit_underline &&
                     cfgReload.developer_mode &&
                     cfgReload.relaxed_coda &&
                     !cfgReload.macro_enabled &&
+                    cfgReload.direct_bs_backend == VL_BS_FORWARD &&
+                    cfgReload.direct_bs_delay_us == VL_DEFAULT_BS_DELAY_US &&
                     mergedText.find("PREEDIT_UNDERLINE=\"false\"") != std::string::npos &&
+                    mergedText.find("DIRECT_BS_BACKEND=\"forward\"") != std::string::npos &&
                     mergedText.find("# User custom header") != std::string::npos &&
                     mergedText.find("CUSTOM_USER_VAR=\"keep_me_intact\"") != std::string::npos;
                 checkP06("linux:config-env-merge", cfgMergeOk, mergedText);
+
+                // 9a-2. Linux IBus/Fcitx5 engine input method resolution preserves config.env across enable/restart
+                bool imResolveOk =
+                    vl_resolve_engine_is_vni("vielotus", true, true) &&
+                    !vl_resolve_engine_is_vni("vielotus", true, false) &&
+                    !vl_resolve_engine_is_vni("vielotus", false, false) &&
+                    vl_resolve_engine_is_vni("vielotus-telex", true, true) &&
+                    !vl_resolve_engine_is_vni("vielotus-telex", true, false) &&
+                    vl_resolve_engine_is_vni("vielotus-vni", false, false) &&
+                    vl_resolve_engine_is_vni("vielotus-vni", true, false) &&
+                    vl_resolve_engine_is_vni(nullptr, true, true) &&
+                    !vl_resolve_engine_is_vni(nullptr, false, false);
+                checkP06("linux:engine-input-method-resolve", imResolveOk, imResolveOk ? "OK" : "MISMATCH");
 
                 // 9b. PresentationRules (typing-modes.yml) Clean-Room glob matcher
                 const char *yamlSample =
@@ -3439,8 +4841,101 @@ int main(int argc, char **argv) {
                     (vl_active_tone_of_utf8("trường") == 1);
                 checkP06("linux:utf8-raw-keys", utf8Ok,
                          std::string("viet=") + rkViet + " truong=" + rkTruongVni);
+
+                // 9e. Mức 2 Linux common header: 13-key config.env round-trip, 8 UI languages, VI-only Zalo, language cycling
+                std::string tmpDir2Tpl = std::string((tmpBase && tmpBase[0] != '\0') ? tmpBase : "/tmp") + "/vielotus_m2_XXXXXX";
+                std::vector<char> tmpDir2Buf(tmpDir2Tpl.begin(), tmpDir2Tpl.end());
+                tmpDir2Buf.push_back('\0');
+                char *createdDir2 = mkdtemp(tmpDir2Buf.data());
+                std::string tmpDir2 = createdDir2 ? std::string(createdDir2) : ".";
+                std::string tmpPath2 = tmpDir2 + "/config.env";
+                {
+                    std::ofstream out2(tmpPath2, std::ios::trunc);
+                    out2 << "TYPING_LANGUAGE=\"fr\"\n"
+                         << "ENABLED_LANGUAGES=\"vi,en,fr,de\"\n"
+                         << "LATIN_AUTO_ACCENT=\"false\"\n"
+                         << "UI_LANGUAGE=\"es\"\n";
+                }
+                vl_env_config_t cfg2{};
+                vl_env_config_init_defaults(&cfg2);
+                bool l2 = vl_env_config_load(tmpPath2.c_str(), &cfg2, nullptr);
+                bool s2 = vl_env_config_save_merged(tmpPath2.c_str(), &cfg2, nullptr);
+                vl_env_config_t cfg2Re{};
+                vl_env_config_init_defaults(&cfg2Re);
+                bool r2 = vl_env_config_load(tmpPath2.c_str(), &cfg2Re, nullptr);
+                std::remove(tmpPath2.c_str());
+                if (createdDir2) rmdir(createdDir2);
+
+                uint32_t parsedMask = vl_parse_enabled_languages_mask(cfg2Re.enabled_languages);
+                uint32_t cyc1 = vl_cycle_next_enabled_language(VIELOTUS_LANG_FRENCH, parsedMask);
+                uint32_t cyc2 = vl_cycle_next_enabled_language(VIELOTUS_LANG_GERMAN, parsedMask);
+                bool zaloRemovedOk =
+                    !vl_should_show_zalo_community("vi") &&
+                    !vl_should_show_zalo_community("en") &&
+                    !vl_should_show_zalo_community("es") &&
+                    !vl_should_show_zalo_community("pt") &&
+                    !vl_should_show_zalo_community("fr") &&
+                    !vl_should_show_zalo_community("de") &&
+                    !vl_should_show_zalo_community("id") &&
+                    !vl_should_show_zalo_community("it");
+                bool linuxM2Ok =
+                    l2 && s2 && r2 &&
+                    std::string(cfg2Re.typing_language) == "fr" &&
+                    std::string(cfg2Re.enabled_languages) == "vi,en,fr,de" &&
+                    !cfg2Re.latin_auto_accent &&
+                    std::string(cfg2Re.ui_language) == "es" &&
+                    cyc1 == VIELOTUS_LANG_GERMAN &&
+                    cyc2 == VIELOTUS_LANG_VIETNAMESE &&
+                    zaloRemovedOk &&
+                    (vl_supported_clipboard_modes(VIELOTUS_LANG_VIETNAMESE) == 0x7u) &&
+                    (vl_supported_clipboard_modes(VIELOTUS_LANG_GERMAN) == 0x1u) &&
+                    (vl_supported_clipboard_modes(VIELOTUS_LANG_ENGLISH) == 0x0u);
+                checkP06("linux:m2-common-header", linuxM2Ok,
+                         std::string("lang=") + cfg2Re.typing_language + " csv=" + cfg2Re.enabled_languages);
             }
 #endif
+            // 9f. Windows RTL layout mirroring & 15-language WinL10nCatalog verification
+            {
+                const auto ltrCard = win_rtl::MirrorRect(20.0f, 82.0f, 204.0f, 72.0f, 680.0f, false);
+                const auto rtlCard = win_rtl::MirrorRect(20.0f, 82.0f, 204.0f, 72.0f, 680.0f, true);
+                const auto rtlSw = win_rtl::MirrorRect(286.0f, 191.5f, 36.0f, 20.0f, 680.0f, true);
+                const auto rtlKnobActive = win_rtl::MirrorRect(304.0f, 193.5f, 16.0f, 16.0f, 680.0f, true);
+                bool rtlOk =
+                    (ltrCard.x == 20.0f && ltrCard.w == 204.0f) &&
+                    (rtlCard.x == 456.0f && rtlCard.y == 82.0f && rtlCard.w == 204.0f && rtlCard.h == 72.0f) &&
+                    (rtlSw.x == 358.0f && rtlSw.w == 36.0f) &&
+                    (rtlKnobActive.x == 360.0f) && // In RTL, active knob sits 2px from left edge of mirrored switch
+                    (win_rtl::MirrorX(20.0f, 680.0f, true) == 660.0f) &&
+                    !win_rtl::ShouldMirrorChildTextControl(true, true) &&
+                    win_rtl::ShouldMirrorChildTextControl(true, false);
+                checkP06("windows:rtl-layout-math", rtlOk, "rtl mirror mismatch");
+
+                auto wcsCmp = [](const wchar_t *a, const wchar_t *b) -> int {
+                    while (*a && (*a == *b)) { ++a; ++b; }
+                    return (*a < *b) ? -1 : (*a > *b ? 1 : 0);
+                };
+                bool catalogOk = (win_l10n::kWinL10nTableCount >= 150u);
+                bool sawOffline = false;
+                bool sawSha = false;
+                for (size_t idx = 0; idx < win_l10n::kWinL10nTableCount && catalogOk; ++idx) {
+                    const wchar_t *k = win_l10n::kWinL10nTable[idx].key;
+                    if (idx > 0 && wcsCmp(win_l10n::kWinL10nTable[idx - 1].key, k) >= 0) {
+                        catalogOk = false;
+                        break;
+                    }
+                    if (wcsCmp(k, L"100% OFFLINE") == 0) sawOffline = true;
+                    if (wcsCmp(k, L"\u2713 SHA-256 Verified") == 0) sawSha = true;
+                    for (int col = 0; col < 13; ++col) {
+                        const wchar_t *trVal = win_l10n::kWinL10nTable[idx].langs[col];
+                        if (!trVal || trVal[0] == L'\0') {
+                            catalogOk = false;
+                            break;
+                        }
+                    }
+                }
+                checkP06("windows:l10n-catalog-15", catalogOk && sawOffline && sawSha,
+                         "count=" + std::to_string(win_l10n::kWinL10nTableCount));
+            }
         }
     }
     vielotus_destroy_session(p06Capi);

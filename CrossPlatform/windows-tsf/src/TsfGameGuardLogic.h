@@ -2,6 +2,7 @@
 /* Copyright (c) 2026 Trần Phát Đạt (Steve Dat) */
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -21,6 +22,11 @@ enum class HotkeyKind {
     None = 0,
     ToggleVietnamese = 1,
     OpenSettings = 2
+};
+
+enum class ToggleHotkeyMode : uint32_t {
+    CtrlSpace = 0,
+    Disabled = 1
 };
 
 enum class ShiftEditPlan {
@@ -43,23 +49,35 @@ inline HotkeyKind ClassifyHotkey(
     bool hasAlt,
     bool hasWin,
     bool isVietnameseMode,
-    bool contextReadOnly
+    bool contextReadOnly,
+    ToggleHotkeyMode hotkeyMode = ToggleHotkeyMode::CtrlSpace,
+    bool isBypassed = false
 ) {
-    // VI/EN toggle: Ctrl+Space (or Ctrl+Shift+Space).
+    (void)isVietnameseMode;
+    (void)contextReadOnly;
+
+    if (isBypassed || hotkeyMode == ToggleHotkeyMode::Disabled) {
+        return HotkeyKind::None;
+    }
+
+    // VI/EN toggle v1: strict Ctrl+Space ONLY (!hasShift so Ctrl+Shift+Space stays free for VS Code/IDEs).
     // Bare Shift+Space is NEVER intercepted so sprint+jump in games and fast Shift+Space typing pass cleanly.
-    // Remains active even when Vietnamese mode is OFF or context is read-only so users can toggle back ON anytime.
-    if (vk == kVkSpace && hasCtrl && !hasAlt && !hasWin) {
+    if (vk == kVkSpace && hasCtrl && !hasShift && !hasAlt && !hasWin) {
         return HotkeyKind::ToggleVietnamese;
     }
 
     // Ctrl+Shift+S is intentionally NEVER intercepted because it collides with global "Save As"
     // in VS Code, Windows 11 Notepad, Office, and creative apps. Settings opens cleanly via
     // the Taskbar [SV] menu or Start Menu.
-    (void)hasShift;
-    (void)isVietnameseMode;
-    (void)contextReadOnly;
-
     return HotkeyKind::None;
+}
+
+inline bool IsKeyRepeatLParam(uint64_t lParam) {
+    return (lParam & 0x40000000ULL) != 0ULL;
+}
+
+inline bool ShouldExecuteHotkeyOnKeyDown(HotkeyKind hotkey, bool isKeyRepeat) {
+    return hotkey != HotkeyKind::None && !isKeyRepeat;
 }
 
 inline bool ShouldBypassContextForTyping(
@@ -275,16 +293,58 @@ inline bool ResolveVietnameseModeAfterReload(
     return globalVnEnabled;
 }
 
+inline bool ShouldPersistGlobalTypingLanguage(bool perAppLanguageMemory) {
+    return !perAppLanguageMemory;
+}
+
+inline uint32_t ResolveTypingLanguageAfterReload(
+    bool perAppLanguageMemory,
+    bool hasProcessLocalLanguage,
+    uint32_t processLocalLanguage,
+    bool hasPerAppSavedLanguage,
+    uint32_t perAppSavedLanguage,
+    uint32_t globalLanguage,
+    uint32_t enabledLanguagesMask
+) {
+    const uint32_t clippedMask = enabledLanguagesMask & 0xFFu;
+    const uint32_t safeMask = (clippedMask != 0u) ? clippedMask : 0x03u;
+    const uint32_t normGlobal = (globalLanguage <= 7u) ? globalLanguage : 0u;
+    if (!perAppLanguageMemory) {
+        return normGlobal;
+    }
+    if (hasProcessLocalLanguage && processLocalLanguage <= 7u && (safeMask & (1u << processLocalLanguage)) != 0u) {
+        return processLocalLanguage;
+    }
+    if (hasPerAppSavedLanguage && perAppSavedLanguage <= 7u && (safeMask & (1u << perAppSavedLanguage)) != 0u) {
+        return perAppSavedLanguage;
+    }
+    return normGlobal;
+}
+
 inline bool ShouldIncludeContactInFeedbackChannel(bool isPublicGitHubIssue) {
     return !isPublicGitHubIssue;
 }
 
 // Windows Taskbar Input Indicator (GUID_LBI_INPUTMODE) menu command IDs & state sync helpers
-inline constexpr uint32_t kLangBarCmdVietnamese   = 4101u;
-inline constexpr uint32_t kLangBarCmdEnglish      = 4102u;
-inline constexpr uint32_t kLangBarCmdTelex        = 4103u;
-inline constexpr uint32_t kLangBarCmdVni          = 4104u;
-inline constexpr uint32_t kLangBarCmdOpenSettings = 4105u;
+inline constexpr uint32_t kLangBarCmdVietnamese              = 4101u;
+inline constexpr uint32_t kLangBarCmdEnglish                 = 4102u;
+inline constexpr uint32_t kLangBarCmdTelex                   = 4103u;
+inline constexpr uint32_t kLangBarCmdVni                     = 4104u;
+inline constexpr uint32_t kLangBarCmdOpenSettings            = 4105u;
+inline constexpr uint32_t kLangBarCmdLangBase                = 4110u; // 4110..4117: VI, EN, ES, PT, FR, DE, ID, IT
+inline constexpr uint32_t kLangBarCmdLangMax                 = 4117u;
+inline constexpr uint32_t kLangBarCmdLatinAutoAccent         = 4120u;
+inline constexpr uint32_t kLangBarCmdClipboardNfd            = 4121u;
+inline constexpr uint32_t kLangBarCmdClipboardTcvn3          = 4122u;
+inline constexpr uint32_t kLangBarCmdClipboardVni            = 4123u;
+inline constexpr uint32_t kLangBarCmdClipboardStripDiacritics = 4124u;
+inline constexpr uint32_t kLangBarCmdClipboardUppercase      = 4125u;
+inline constexpr uint32_t kLangBarCmdClipboardLowercase      = 4126u;
+inline constexpr uint32_t kLangBarCmdClipboardTitleCase      = 4127u;
+inline constexpr uint32_t kLangBarCmdClipboardUnicodeToTcvn3 = 4128u;
+inline constexpr uint32_t kLangBarCmdClipboardUnicodeToVni   = 4129u;
+inline constexpr uint32_t kLangBarCmdClipboardBase           = 4121u;
+inline constexpr uint32_t kLangBarCmdClipboardMax            = 4129u;
 
 enum class LangBarMenuAction {
     None = 0,
@@ -292,17 +352,41 @@ enum class LangBarMenuAction {
     SetEnglish = 2,
     SetTelex = 3,
     SetVni = 4,
-    OpenSettings = 5
+    OpenSettings = 5,
+    SetTypingLanguage = 6,
+    ToggleLatinAutoAccent = 7,
+    ConvertClipboardNfd = 8,
+    ConvertClipboardTcvn3 = 9,
+    ConvertClipboardVni = 10,
+    ConvertClipboard = 11
 };
 
+inline uint32_t ResolveLangBarClipboardCharsetMode(uint32_t cmdId) {
+    if (cmdId >= kLangBarCmdClipboardBase && cmdId <= kLangBarCmdClipboardMax) {
+        return cmdId - kLangBarCmdClipboardBase;
+    }
+    return 0xFFFFFFFFu;
+}
+
 inline LangBarMenuAction ResolveLangBarMenuAction(uint32_t cmdId) {
+    if (cmdId >= kLangBarCmdLangBase && cmdId <= kLangBarCmdLangMax) {
+        return LangBarMenuAction::SetTypingLanguage;
+    }
     switch (cmdId) {
-    case kLangBarCmdVietnamese:   return LangBarMenuAction::SetVietnamese;
-    case kLangBarCmdEnglish:      return LangBarMenuAction::SetEnglish;
-    case kLangBarCmdTelex:        return LangBarMenuAction::SetTelex;
-    case kLangBarCmdVni:          return LangBarMenuAction::SetVni;
-    case kLangBarCmdOpenSettings: return LangBarMenuAction::OpenSettings;
-    default:                      return LangBarMenuAction::None;
+    case kLangBarCmdVietnamese:      return LangBarMenuAction::SetVietnamese;
+    case kLangBarCmdEnglish:         return LangBarMenuAction::SetEnglish;
+    case kLangBarCmdTelex:           return LangBarMenuAction::SetTelex;
+    case kLangBarCmdVni:             return LangBarMenuAction::SetVni;
+    case kLangBarCmdOpenSettings:    return LangBarMenuAction::OpenSettings;
+    case kLangBarCmdLatinAutoAccent: return LangBarMenuAction::ToggleLatinAutoAccent;
+    case kLangBarCmdClipboardNfd:    return LangBarMenuAction::ConvertClipboardNfd;
+    case kLangBarCmdClipboardTcvn3:  return LangBarMenuAction::ConvertClipboardTcvn3;
+    case kLangBarCmdClipboardVni:    return LangBarMenuAction::ConvertClipboardVni;
+    default:
+        if (cmdId >= kLangBarCmdClipboardBase && cmdId <= kLangBarCmdClipboardMax) {
+            return LangBarMenuAction::ConvertClipboard;
+        }
+        return LangBarMenuAction::None;
     }
 }
 
@@ -589,6 +673,734 @@ inline bool ShouldAutoActivateOnSettingsCreate(
     return syncRecommendedAutoActivate && startWithWindowsEnabled;
 }
 
+enum class BrokerLaunchAction {
+    PostToExistingWindow = 0,
+    WakeViaNamedPipe = 1,
+    ActivateComBroker = 2,
+    LaunchSettingsExe = 3,
+    SkipUnavailable = 4
+};
+
+inline BrokerLaunchAction PlanSettingsLaunchWithBroker(
+    bool hasExistingWindow,
+    bool pipeWakeSucceeded,
+    bool comBrokerSucceeded,
+    bool isAppContainer,
+    bool hasSettingsExe
+) {
+    if (hasExistingWindow) {
+        return BrokerLaunchAction::PostToExistingWindow;
+    }
+    if (pipeWakeSucceeded) {
+        return BrokerLaunchAction::WakeViaNamedPipe;
+    }
+    if (comBrokerSucceeded) {
+        return BrokerLaunchAction::ActivateComBroker;
+    }
+    if (!isAppContainer && hasSettingsExe) {
+        return BrokerLaunchAction::LaunchSettingsExe;
+    }
+    return BrokerLaunchAction::SkipUnavailable;
+}
+
+inline uint32_t ResolveBrokerClipboardCmdId(uint32_t charsetMode) {
+    switch (charsetMode) {
+    case 0u: return 2u;  // kBrokerCmdConvertClipboardNfd
+    case 1u: return 3u;  // kBrokerCmdConvertClipboardTcvn3
+    case 2u: return 4u;  // kBrokerCmdConvertClipboardVni
+    case 3u: return 6u;  // kBrokerCmdConvertClipboardStripDiacritics
+    case 4u: return 7u;  // kBrokerCmdConvertClipboardUppercase
+    case 5u: return 8u;  // kBrokerCmdConvertClipboardLowercase
+    case 6u: return 9u;  // kBrokerCmdConvertClipboardTitleCase
+    case 7u: return 10u; // kBrokerCmdConvertClipboardUnicodeToTcvn3
+    case 8u: return 11u; // kBrokerCmdConvertClipboardUnicodeToVni
+    default: return 0u;
+    }
+}
+
+inline uint32_t ResolveBrokerClipboardCharsetMode(uint32_t brokerCmdId) {
+    switch (brokerCmdId) {
+    case 2u:  return 0u;
+    case 3u:  return 1u;
+    case 4u:  return 2u;
+    case 6u:  return 3u;
+    case 7u:  return 4u;
+    case 8u:  return 5u;
+    case 9u:  return 6u;
+    case 10u: return 7u;
+    case 11u: return 8u;
+    default:  return 0xFFFFFFFFu;
+    }
+}
+
+inline bool ShouldForceCompositionForInputScope(int32_t inputScope) {
+    // Only force ITfComposition for incremental async search scopes (IS_SEARCH_INCREMENTAL = 52).
+    // Standard URL omnibox (IS_URL = 1) and web search boxes (IS_SEARCH = 50) stay in Direct Mode
+    // (0% underline) when Hide Underline is ON, using 2-step Pure-TSF autocomplete clear when
+    // inline autocomplete highlights a reversed selection mid-word.
+    return inputScope == 52; // IS_SEARCH_INCREMENTAL
+}
+
+inline bool IsInlineAutocompleteInputScope(int32_t inputScope) {
+    // Browser address bars (Chrome/Edge/Brave/Opera/Vivaldi/CocCoc/Arc/Firefox -> IS_URL = 1)
+    // and search boxes (IS_SEARCH = 50, IS_SEARCH_INCREMENTAL = 52) may inject a reversed
+    // inline autocomplete selection {end, start} after the caret while typing in Direct Mode.
+    return inputScope == 1 || inputScope == 50 || inputScope == 52;
+}
+
+// Chromium's OmniboxViewViews sets a reversed inline autocomplete selection {end, start} when
+// no ITfComposition is active. Calling ShiftStart(-bs) + SetText(out) in one edit session causes
+// TSFTextStore::CommitTextAndEndCompositionIfAny -> Textfield::ExtendSelectionAndDelete(bs, 0)
+// to shift the wrong boundary on reversed selections, leaving both the leading base character and
+// trailing autocomplete character(s) behind (e.g. "d" + "d" -> "dđ0", "gõ la" + "f" -> "gõ laàe").
+// Clearing ONLY [selStart, selEnd] with an empty SetText("") in Edit Session #1 triggers
+// Chromium's forward SetEditableSelectionRange + ExtendSelectionAndDelete(0, 0) path and sets
+// just_deleted_text_ = true (preventing autocomplete re-injection), so Edit Session #2 executes
+// cleanly on a collapsed caret with zero underline.
+inline bool ShouldUseTwoStepAutocompleteClear(
+    int32_t requestedBackspaces,
+    bool selectionWasEmpty,
+    bool keepComposition,
+    bool allowClearSelectionRetry,
+    int32_t inputScope,
+    int32_t probePreSelectionShift
+) {
+    return requestedBackspaces > 0 &&
+           !selectionWasEmpty &&
+           !keepComposition &&
+           allowClearSelectionRetry &&
+           IsInlineAutocompleteInputScope(inputScope) &&
+           probePreSelectionShift == requestedBackspaces;
+}
+
+// Windows CUAS (Cicero Unaware Application Support — IMM32 bridge for non-TSF-aware Win32 apps
+// such as Python IDLE / Tkinter TkChild, python.exe, conhost, Java Swing/AWT, PuTTY, mintty,
+// Scintilla/Notepad++, legacy Qt/wxPython/Delphi) exposes a transitory text store with
+// TS_SS_TRANSITORY (0x4), WITHOUT TS_SS_NOHIDDENTEXT (0x8), and WITHOUT
+// TS_SD_INPUTPANEMANUALDISPLAYENABLE (0x40) (Chromium's native TSFTextStore sets
+// stat=0xC [TS_SS_TRANSITORY|TS_SS_NOHIDDENTEXT] and dyn=0x40).
+// CUAS transitory stores immediately commit & empty any text written outside an active
+// ITfComposition, causing ShiftStart(-bs) to return 0 (REFUSED) on every diacritic key.
+inline bool IsCuasTransitoryContext(uint32_t dwDynamicFlags, uint32_t dwStaticFlags) {
+    constexpr uint32_t kTsSsTransitory = 0x4u;
+    constexpr uint32_t kTsSsNoHiddenText = 0x8u;
+    constexpr uint32_t kTsSdInputPaneManualDisplay = 0x40u;
+    return (dwStaticFlags & kTsSsTransitory) != 0u &&
+           (dwStaticFlags & kTsSsNoHiddenText) == 0u &&
+           (dwDynamicFlags & kTsSdInputPaneManualDisplay) == 0u;
+}
+
+// When a CUAS transitory host (conhost.exe / Tkinter TkChild) truncates a commit-time
+// 2-word retroactive Smart Bilingual replacement (e.g., bs=8, text="last turn ",
+// actualShifted=4 because "lát " was already flushed outside the active ITfComposition),
+// extract ONLY the second word + trailing boundary delimiter ("turn ") so the active
+// composition word is still restored & committed cleanly without a REFUSED failure.
+// Strictly rejects non-CUAS hosts, non-commit edits, multi-word macros (>1 internal space),
+// or prefix lengths incompatible with the unreachable backspace delta.
+inline bool TryClampCuasTwoWordRetroCommit(
+    bool isCuasTransitory,
+    bool isCommit,
+    bool selectionWasEmpty,
+    int32_t requestedBackspaces,
+    int32_t actualShifted,
+    const wchar_t *insertText,
+    size_t insertLen,
+    size_t &outSecondWordStartOffset
+) {
+    outSecondWordStartOffset = 0u;
+    if (!isCuasTransitory || !isCommit || !selectionWasEmpty) {
+        return false;
+    }
+    if (requestedBackspaces <= 0 || actualShifted <= 0 || actualShifted >= requestedBackspaces) {
+        return false;
+    }
+    if (!insertText || insertLen < 3u) {
+        return false;
+    }
+    const wchar_t lastCh = insertText[insertLen - 1u];
+    const bool hasTrailingDelim =
+        (lastCh >= 32 && lastCh <= 126) &&
+        !((lastCh >= L'a' && lastCh <= L'z') ||
+          (lastCh >= L'A' && lastCh <= L'Z') ||
+          (lastCh >= L'0' && lastCh <= L'9'));
+    const size_t bodyLen = hasTrailingDelim ? (insertLen - 1u) : insertLen;
+    if (bodyLen < 3u) {
+        return false;
+    }
+    size_t sepIdx = bodyLen;
+    size_t spaceCount = 0u;
+    for (size_t i = 0u; i < bodyLen; ++i) {
+        if (insertText[i] == L' ') {
+            ++spaceCount;
+            sepIdx = i;
+        }
+    }
+    if (spaceCount != 1u || sepIdx == 0u || sepIdx + 1u >= bodyLen) {
+        return false;
+    }
+    const int32_t unreachableBs = requestedBackspaces - actualShifted;
+    const int32_t firstPartWithSpace = static_cast<int32_t>(sepIdx + 1u);
+    const int32_t diff = (firstPartWithSpace >= unreachableBs)
+        ? (firstPartWithSpace - unreachableBs)
+        : (unreachableBs - firstPartWithSpace);
+    if (diff > 2) {
+        return false;
+    }
+    outSecondWordStartOffset = sepIdx + 1u;
+    return true;
+}
+
+enum class CuasCompEditStatus {
+    Apply = 0,
+    Refuse = 1
+};
+
+// Pure CUAS (TS_SS_TRANSITORY) composition replacement calculator.
+// Computes the complete replacement buffer to write atomically into ITfComposition::GetRange()
+// (matching Microsoft SampleIME / Google Mozc / Rime WeaselTSF) so character #1 is never written
+// through a pre-StartComposition GetSelection() range and ITfComposition::ShiftStart is never
+// called backward on CUAS (preventing "rừng" -> "ừng" / "rồi" -> "ồi" on Tkinter TkChild).
+//
+// Rules:
+//  - requestedBackspaces <= existingLen: keep prefix [0, existingLen - requestedBackspaces) and
+//    append insertText[0..insertLen).
+//  - requestedBackspaces > existingLen: allow ONLY the strict 2-word retroactive commit clamp via
+//    TryClampCuasTwoWordRetroCommit (when the first word was already committed outside CUAS).
+//    Otherwise return Refuse with zero mutation.
+inline CuasCompEditStatus ComputeCuasCompositionReplacement(
+    const wchar_t *existingText,
+    size_t existingLen,
+    int32_t requestedBackspaces,
+    const wchar_t *insertText,
+    size_t insertLen,
+    bool isCommit,
+    wchar_t *outBuf,
+    size_t outCap,
+    size_t &outLen,
+    int32_t &outEffectiveBackspaces
+) {
+    outLen = 0u;
+    outEffectiveBackspaces = 0;
+    if (!outBuf || outCap == 0u) {
+        return CuasCompEditStatus::Refuse;
+    }
+    if ((existingLen > 0u && !existingText) || (insertLen > 0u && !insertText)) {
+        return CuasCompEditStatus::Refuse;
+    }
+
+    const int32_t reqBs = (requestedBackspaces > 0) ? requestedBackspaces : 0;
+    size_t keepPrefixLen = existingLen;
+    const wchar_t *appendPtr = insertText;
+    size_t appendLen = insertLen;
+    int32_t effBs = reqBs;
+
+    if (static_cast<size_t>(reqBs) <= existingLen) {
+        keepPrefixLen = existingLen - static_cast<size_t>(reqBs);
+    } else {
+        size_t secondWordStart = 0u;
+        const int32_t existingI32 = (existingLen > 0x7FFFFFFFu)
+            ? 0x7FFFFFFF
+            : static_cast<int32_t>(existingLen);
+        if (!TryClampCuasTwoWordRetroCommit(
+                true,
+                isCommit,
+                true,
+                reqBs,
+                existingI32,
+                insertText,
+                insertLen,
+                secondWordStart
+            )) {
+            outEffectiveBackspaces = existingI32;
+            return CuasCompEditStatus::Refuse;
+        }
+        keepPrefixLen = 0u;
+        appendPtr = insertText + secondWordStart;
+        appendLen = insertLen - secondWordStart;
+        effBs = existingI32;
+    }
+
+    if (keepPrefixLen + appendLen > outCap) {
+        outEffectiveBackspaces = effBs;
+        return CuasCompEditStatus::Refuse;
+    }
+
+    for (size_t i = 0u; i < keepPrefixLen; ++i) {
+        outBuf[i] = existingText[i];
+    }
+    for (size_t i = 0u; i < appendLen; ++i) {
+        outBuf[keepPrefixLen + i] = appendPtr[i];
+    }
+    outLen = keepPrefixLen + appendLen;
+    outEffectiveBackspaces = effBs;
+    return CuasCompEditStatus::Apply;
+}
+
+inline bool IsAsyncSearchHostExeLower(const char *exeNameLower) {
+    if (!exeNameLower || exeNameLower[0] == '\0') {
+        return false;
+    }
+    auto eqAscii = [](const char *a, const char *b) -> bool {
+        while (*a != '\0' && *b != '\0') {
+            char ca = *a;
+            if (ca >= 'A' && ca <= 'Z') ca = static_cast<char>(ca + ('a' - 'A'));
+            if (ca != *b) return false;
+            ++a;
+            ++b;
+        }
+        return *a == '\0' && *b == '\0';
+    };
+    // Hosts that require an active ITfComposition even when Hide Underline (Direct Mode) is enabled:
+    //  - Windows Search / Start Menu async XAML stores
+    //  - Classic Windows Console (conhost.exe / openconsole.exe) whose CUAS/IMM32 store clears
+    //    uncommitted text when ITfComposition is omitted (causing ShiftStart to return 0 / REFUSED)
+    //  - Canvas/grid spreadsheet hosts (NidoOffice Univer DocIMEInputController, Microsoft Excel)
+    //    that ignore non-composition ExtendSelectionAndDelete mutations
+    return eqAscii(exeNameLower, "searchhost.exe") ||
+           eqAscii(exeNameLower, "searchapp.exe") ||
+           eqAscii(exeNameLower, "startmenuexperiencehost.exe") ||
+           eqAscii(exeNameLower, "shellexperiencehost.exe") ||
+           eqAscii(exeNameLower, "conhost.exe") ||
+           eqAscii(exeNameLower, "openconsole.exe") ||
+           eqAscii(exeNameLower, "nidooffice.exe") ||
+           eqAscii(exeNameLower, "excel.exe");
+}
+
+struct CompositionModePlan {
+    bool keepComposition{false};
+    bool checkInputScopeAutoGuard{false};
+    bool suppressCompositionUnderline{false};
+};
+
+inline CompositionModePlan PlanCompositionModeForTyping(
+    bool hideUnderline,
+    bool isAsyncSearchHost,
+    bool isCommit,
+    bool hasActiveWord
+) {
+    if (isCommit || !hasActiveWord) {
+        return { false, false, false };
+    }
+    if (!hideUnderline) {
+        return { true, false, false };
+    }
+    if (isAsyncSearchHost) {
+        // Keep ITfComposition active for canvas/grid/search/console hosts, while attaching
+        // a TF_LS_NONE display attribute (via ITfDisplayAttributeProvider) to suppress underline.
+        return { true, false, true };
+    }
+    return { false, true, true };
+}
+
+// CUAS / TS_SS_TRANSITORY hosts (such as conhost.exe / ConsoleWindowClass) immediately commit
+// any text written via ITfRange::SetText outside an active ITfComposition to the app (WM_CHAR),
+// leaving character #1 unreachable to ShiftStart on the very next key (breaking dd->đ, uoc+w->ươc,
+// un+s->ún, o+j->ọ). Starting ITfComposition on the caret/replacement range BEFORE SetText matches
+// Microsoft's canonical TSF SampleIME order and keeps char #1 inside the composition buffer.
+inline bool ShouldStartCompositionBeforeSetText(
+    bool hasActiveComposition,
+    bool effectiveKeepComposition,
+    bool hasInsertText
+) {
+    return !hasActiveComposition && effectiveKeepComposition && hasInsertText;
+}
+
+// Microsoft Word (_WwG) and strict TSF hosts return TF_E_RANGE_NOT_COVERED (0x80040507)
+// if ITfRange::SetText mutates outside the active ITfComposition span (e.g., cross-word
+// retroactive Smart Bilingual phrase restore "lát turn" -> "last turn ").
+inline constexpr int32_t kTfERangeNotCovered = static_cast<int32_t>(0x80040507u);
+
+inline bool ShouldRetrySetTextAfterEndingComposition(
+    int32_t hrSetText,
+    bool hasActiveComposition
+) {
+    return hasActiveComposition && (hrSetText == kTfERangeNotCovered);
+}
+
+// Office apps (PowerPoint / Word) push/pop transient background RICHEDIT60W contexts for the
+// floating Mini-Toolbar while focus remains on the active slide/document context. Ignore
+// Push/Pop events for unrelated contexts so active syllable composition is not wiped mid-word.
+inline bool ShouldResetCompositionOnPushContext(
+    bool hasActiveCompContext,
+    bool focusTopMatchesCompContext,
+    bool hasFocusTopContext,
+    bool pushedMatchesFocusTop
+) {
+    if (hasActiveCompContext && focusTopMatchesCompContext && !pushedMatchesFocusTop) {
+        return false;
+    }
+    return !hasFocusTopContext || pushedMatchesFocusTop;
+}
+
+inline bool ShouldResetCompositionOnPopContext(
+    bool hasActiveCompContext,
+    bool poppedMatchesCompContext,
+    bool hasFocusTopContext,
+    bool poppedMatchesFocusTop
+) {
+    if (hasActiveCompContext) {
+        return poppedMatchesCompContext;
+    }
+    return !hasFocusTopContext || poppedMatchesFocusTop;
+}
+
+// Language-aware UI visibility: Vietnamese-only Quick Consonants ("Tốc gõ phụ âm nhanh":
+// Initial cc/gg/qq & Final -g/-h/-k) must be hidden & non-interactive whenever typing in
+// non-Vietnamese languages (EN/ES/PT/FR/DE/ID/IT).
+inline bool ShouldShowVietnameseQuickConsonantsTile(uint32_t typingLanguage) {
+    return typingLanguage == 0u;
+}
+
+// Preferences migration floor — never downgrade DefaultPrefsMigrationVer on secondary saves
+// (e.g. SavePersistedVniPreference), otherwise user toggles like HideUnderline=OFF get overwritten.
+inline constexpr uint32_t kCurrentPrefsMigrationVersion = 14u;
+
+inline uint32_t ResolveNextPrefsMigrationVersion(uint32_t existingVersion) {
+    return (existingVersion > kCurrentPrefsMigrationVersion)
+        ? existingVersion
+        : kCurrentPrefsMigrationVersion;
+}
+
+// Cap clipboard charset conversion input (2M UTF-16 code units = 4 MB) so giant clipboard
+// blobs from external apps can never trigger OOM spikes in VieLotusSettings.exe.
+inline constexpr size_t kMaxClipboardConvertWideChars = 2u * 1024u * 1024u;
+
+inline bool IsClipboardConvertSizeSafe(size_t wideCharCount) {
+    return wideCharCount > 0u && wideCharCount <= kMaxClipboardConvertWideChars;
+}
+
+// ============================================================================
+// In-App Self-Updater Policy, SemVer, HTTPS Host Allowlist & SHA-256 Helpers
+// ============================================================================
+
+// Microsoft Store (MSIX) builds must use Store-managed updates (Store policy 10.2.x);
+// direct Win32 Setup installs use the On-Demand In-App Self-Updater in VieLotusSettings.exe.
+inline bool ShouldUseInAppSelfUpdaterOnWindows(bool isMsixPackage) {
+    return !isMsixPackage;
+}
+
+inline int CompareSemVer(const char *remote, const char *local) {
+    auto parseNextPart = [](const char *&p) -> int {
+        if (!p || *p == '\0' || *p == '-' || *p == '+') return 0;
+        if (*p == '.') ++p;
+        int val = 0;
+        while (*p >= '0' && *p <= '9') {
+            if (val < 1000000) {
+                val = val * 10 + (*p - '0');
+            }
+            ++p;
+        }
+        return val;
+    };
+    auto trimPrefix = [](const char *s) -> const char * {
+        if (!s) return "";
+        while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') ++s;
+        if (*s == 'v' || *s == 'V') ++s;
+        return s;
+    };
+    const char *rp = trimPrefix(remote);
+    const char *lp = trimPrefix(local);
+    for (int i = 0; i < 4; ++i) {
+        const int rv = parseNextPart(rp);
+        const int lv = parseNextPart(lp);
+        if (rv != lv) {
+            return (rv > lv) ? 1 : -1;
+        }
+    }
+    return 0;
+}
+
+inline bool IsSenBoardWebUrl(const char *url) {
+    if (!url) {
+        return false;
+    }
+    static constexpr const char kScheme[] = "https://";
+    for (size_t i = 0; i < 8u; ++i) {
+        char c = url[i];
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+        if (c != kScheme[i]) return false;
+    }
+    const char *hostStart = url + 8;
+    const char *hostEnd = hostStart;
+    while (*hostEnd != '\0' && *hostEnd != '/' && *hostEnd != '?' && *hostEnd != '#') {
+        if (*hostEnd == '@' || *hostEnd == ':' || static_cast<unsigned char>(*hostEnd) <= 0x20u) {
+            return false;
+        }
+        ++hostEnd;
+    }
+    const size_t hostLen = static_cast<size_t>(hostEnd - hostStart);
+    static constexpr const char kSenBoardHost[] = "senboard.app";
+    if (hostLen != sizeof(kSenBoardHost) - 1u) {
+        return false;
+    }
+    for (size_t i = 0; i < hostLen; ++i) {
+        char c = hostStart[i];
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+        if (c != kSenBoardHost[i]) return false;
+    }
+    // Reject whitespace or control characters anywhere in path/query/fragment.
+    for (const char *p = hostEnd; *p != '\0'; ++p) {
+        if (static_cast<unsigned char>(*p) <= 0x20u) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Rewrites any GitHub / GitHub Pages URL (such as auto-generated
+// "Full Changelog: https://github.com/.../compare/..." or
+// "https://stevedat.github.io/...") inside release notes to the unified
+// SenBoard support URL so update dialogs never link back to GitHub.
+inline size_t SanitizeReleaseNotesBuffer(
+    const char *raw,
+    size_t rawLen,
+    char *outBuf,
+    size_t outCap,
+    const char *replacementUrl = "https://senboard.app/support#windows"
+) {
+    if (!outBuf || outCap == 0u) {
+        return 0u;
+    }
+    if (!raw || rawLen == 0u) {
+        outBuf[0] = '\0';
+        return 0u;
+    }
+    if (!replacementUrl) {
+        replacementUrl = "https://senboard.app/support#windows";
+    }
+
+    auto toLowerAscii = [](char c) -> char {
+        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+    };
+    auto startsWithICase = [&](const char *p, const char *end, const char *lit) -> bool {
+        while (*lit != '\0') {
+            if (p >= end || toLowerAscii(*p) != toLowerAscii(*lit)) {
+                return false;
+            }
+            ++p;
+            ++lit;
+        }
+        return true;
+    };
+    auto isUrlStop = [](char c) -> bool {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        return uc <= 0x20u || c == ')' || c == ']' || c == '>' || c == '<' ||
+               c == '"' || c == '\'' || c == '`';
+    };
+    auto isTrailingPunct = [](char c) -> bool {
+        return c == '.' || c == ',' || c == ';' || c == ':' || c == '!' || c == '?';
+    };
+    auto hostMatchesSuffix = [&](const char *hStart, const char *hEnd, const char *suffix) -> bool {
+        size_t sLen = 0u;
+        while (suffix[sLen] != '\0') ++sLen;
+        const size_t hLen = static_cast<size_t>(hEnd - hStart);
+        if (hLen < sLen) return false;
+        if (hLen > sLen && hStart[hLen - sLen - 1u] != '.') return false;
+        const char *tail = hEnd - sLen;
+        for (size_t i = 0u; i < sLen; ++i) {
+            if (toLowerAscii(tail[i]) != suffix[i]) return false;
+        }
+        return true;
+    };
+    auto isGitHubHost = [&](const char *hStart, const char *hEnd) -> bool {
+        return hostMatchesSuffix(hStart, hEnd, "github.com") ||
+               hostMatchesSuffix(hStart, hEnd, "github.io") ||
+               hostMatchesSuffix(hStart, hEnd, "githubusercontent.com");
+    };
+    auto isWordCharBefore = [](const char *base, const char *pos) -> bool {
+        if (pos <= base) return false;
+        const char c = *(pos - 1);
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+               (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-' || c == '/';
+    };
+
+    size_t w = 0u;
+    const size_t maxWrite = outCap - 1u;
+    auto pushChar = [&](char c) {
+        if (w < maxWrite) {
+            outBuf[w++] = c;
+        }
+    };
+    auto pushStr = [&](const char *s) {
+        while (*s != '\0' && w < maxWrite) {
+            outBuf[w++] = *s++;
+        }
+    };
+
+    const char *const rawEnd = raw + rawLen;
+    const char *p = raw;
+    while (p < rawEnd && w < maxWrite) {
+        size_t schemeLen = 0u;
+        if (startsWithICase(p, rawEnd, "https://")) {
+            schemeLen = 8u;
+        } else if (startsWithICase(p, rawEnd, "http://")) {
+            schemeLen = 7u;
+        }
+        if (schemeLen > 0u) {
+            const char *hostStart = p + schemeLen;
+            const char *hostEnd = hostStart;
+            while (hostEnd < rawEnd && !isUrlStop(*hostEnd) &&
+                   *hostEnd != '/' && *hostEnd != '?' && *hostEnd != '#' && *hostEnd != ':') {
+                ++hostEnd;
+            }
+            if (isGitHubHost(hostStart, hostEnd)) {
+                const char *urlEnd = hostEnd;
+                while (urlEnd < rawEnd && !isUrlStop(*urlEnd)) {
+                    ++urlEnd;
+                }
+                while (urlEnd > hostEnd && isTrailingPunct(*(urlEnd - 1))) {
+                    --urlEnd;
+                }
+                pushStr(replacementUrl);
+                p = urlEnd;
+                continue;
+            }
+        } else if (!isWordCharBefore(raw, p) &&
+                   (startsWithICase(p, rawEnd, "stevedat.github.io") ||
+                    startsWithICase(p, rawEnd, "github.com/stevedat"))) {
+            const char *urlEnd = p;
+            while (urlEnd < rawEnd && !isUrlStop(*urlEnd)) {
+                ++urlEnd;
+            }
+            while (urlEnd > p && isTrailingPunct(*(urlEnd - 1))) {
+                --urlEnd;
+            }
+            pushStr(replacementUrl);
+            p = urlEnd;
+            continue;
+        }
+        pushChar(*p++);
+    }
+    outBuf[w] = '\0';
+    return w;
+}
+
+inline bool IsAllowedUpdateHttpsUrl(const char *url) {
+    if (!url) return false;
+    // Must begin with literal "https://"
+    static constexpr const char kScheme[] = "https://";
+    for (size_t i = 0; i < 8u; ++i) {
+        char c = url[i];
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+        if (c != kScheme[i]) return false;
+    }
+    const char *hostStart = url + 8;
+    const char *p = hostStart;
+    while (*p != '\0' && *p != '/' && *p != '?' && *p != '#' && *p != ':' && *p != '@') {
+        ++p;
+    }
+    if (*p == '@') {
+        // Reject userinfo tricks like https://senboard.app@evil.com/
+        return false;
+    }
+    const size_t hostLen = static_cast<size_t>(p - hostStart);
+    if (hostLen == 0u || hostLen > 128u) return false;
+
+    auto eqHost = [&](const char *allowed) -> bool {
+        size_t i = 0;
+        for (; i < hostLen && allowed[i] != '\0'; ++i) {
+            char c = hostStart[i];
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+            if (c != allowed[i]) return false;
+        }
+        return (i == hostLen && allowed[i] == '\0');
+    };
+
+    return eqHost("senboard.app") ||
+           eqHost("github.com") ||
+           eqHost("api.github.com") ||
+           eqHost("objects.githubusercontent.com") ||
+           eqHost("release-assets.githubusercontent.com");
+}
+
+inline bool ExtractHexSha256(const char *raw, char outHex[65]) {
+    if (!outHex) return false;
+    outHex[0] = '\0';
+    if (!raw) return false;
+    const char *p = raw;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+    // Strip optional "sha256:" prefix (case-insensitive)
+    static constexpr const char kPref[] = "sha256:";
+    bool hasPref = true;
+    for (size_t i = 0; i < 7u; ++i) {
+        char c = p[i];
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+        if (c != kPref[i]) {
+            hasPref = false;
+            break;
+        }
+    }
+    if (hasPref) p += 7;
+
+    for (size_t i = 0; i < 64u; ++i) {
+        char c = p[i];
+        if (c >= 'A' && c <= 'F') c = static_cast<char>(c + ('a' - 'A'));
+        const bool isHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        if (!isHex) {
+            outHex[0] = '\0';
+            return false;
+        }
+        outHex[i] = c;
+    }
+    const char tail = p[64];
+    if (tail != '\0' && tail != ' ' && tail != '\t' && tail != '\r' && tail != '\n') {
+        outHex[0] = '\0';
+        return false;
+    }
+    outHex[64] = '\0';
+    return true;
+}
+
+inline bool ParseSha256ForAsset(const char *checksumsText, const char *assetName, char outHex[65]) {
+    if (!outHex) return false;
+    outHex[0] = '\0';
+    if (!checksumsText || !assetName || assetName[0] == '\0') return false;
+
+    const char *p = checksumsText;
+    while (*p != '\0') {
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+        if (*p == '\0') break;
+        const char *lineStart = p;
+        while (*p != '\0' && *p != '\r' && *p != '\n') ++p;
+        const char *lineEnd = p;
+        if (*lineStart == '#') continue;
+
+        char candHash[65]{};
+        if (static_cast<size_t>(lineEnd - lineStart) < 66u) continue;
+        if (!ExtractHexSha256(lineStart, candHash)) continue;
+
+        const char *namePtr = lineStart + 64;
+        while (namePtr < lineEnd && (*namePtr == ' ' || *namePtr == '\t' || *namePtr == '*')) ++namePtr;
+        if (namePtr + 2 <= lineEnd && namePtr[0] == '.' && (namePtr[1] == '/' || namePtr[1] == '\\')) {
+            namePtr += 2;
+        }
+        const char *baseStart = namePtr;
+        for (const char *q = namePtr; q < lineEnd; ++q) {
+            if (*q == '/' || *q == '\\') baseStart = q + 1;
+        }
+        const char *baseEnd = lineEnd;
+        while (baseEnd > baseStart && (baseEnd[-1] == ' ' || baseEnd[-1] == '\t')) --baseEnd;
+
+        const size_t baseLen = static_cast<size_t>(baseEnd - baseStart);
+        size_t targetLen = 0;
+        while (assetName[targetLen] != '\0') ++targetLen;
+        if (baseLen == targetLen) {
+            bool eq = true;
+            for (size_t i = 0; i < targetLen; ++i) {
+                if (baseStart[i] != assetName[i]) {
+                    eq = false;
+                    break;
+                }
+            }
+            if (eq) {
+                for (size_t i = 0; i <= 64u; ++i) outHex[i] = candHash[i];
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // ============================================================================
 // Multi-Layout & CJK Hardware Keyboard Guards (Windows TSF)
 // ============================================================================
@@ -597,12 +1409,6 @@ inline bool IsLegacyVietnameseHkl(uintptr_t hkl) {
     return (((hkl >> 16) & 0xFFFFu) == 0x042Au);
 }
 
-// CJK hardware IME mode-switch / conversion virtual keys:
-// - Japanese (JIS 106/109): VK_KANA (0x15), VK_KANJI (0x19), VK_CONVERT (0x1C),
-//   VK_NONCONVERT (0x1D), VK_ACCEPT (0x1E), VK_MODECHANGE (0x1F),
-//   VK_OEM_ATTN..VK_OEM_BACKTAB (0xF0..0xF5: Eisuu, Hiragana/Katakana, Hankaku/Zenkaku)
-// - Korean (103/106): VK_HANGUL (0x15), VK_JUNJA (0x17), VK_FINAL (0x18), VK_HANJA (0x19)
-// - Generic IME sentinel: VK_PROCESSKEY (0xE5)
 inline bool IsImeModeSwitchVk(uint32_t vk) {
     return vk == 0x15u || vk == 0x17u || vk == 0x18u || vk == 0x19u ||
            vk == 0x1Cu || vk == 0x1Du || vk == 0x1Eu || vk == 0x1Fu ||
@@ -643,8 +1449,6 @@ inline bool IsLegacyVietnameseKlid(std::string_view rawKlid) {
     return norm == "0000042a" || norm == "d001042a";
 }
 
-// Preserves the user's existing HKCU\Keyboard Layout\Preload\1 whenever it is a valid
-// non-Vietnamese KLID (US, Japanese JIS, Korean, Chinese, German, French, UK, Russian, etc.).
 inline bool ShouldPreserveExistingPreload1(std::string_view existingPreload1) {
     const std::string norm = NormalizeKlid8HexLower(existingPreload1);
     if (norm.empty()) {
@@ -666,47 +1470,19 @@ inline uint16_t ParseHex16(std::string_view fourHex) {
     return value;
 }
 
-// Returns true for Windows primary language IDs whose hardware keyboard layout emits ASCII
-// Latin letters 'a'..'z' (Latin/European layouts, plus Japanese KBDJPN.DLL & Korean KBDKOR.DLL).
 inline bool IsLatinCapableBasePrimaryLangId(uint16_t primaryLangId) {
     switch (primaryLangId) {
-        case 0x05u: // Czech
-        case 0x06u: // Danish
-        case 0x07u: // German (QWERTZ)
-        case 0x09u: // English (US, UK, CA, AU, Dvorak, US-Intl, Colemak)
-        case 0x0Au: // Spanish
-        case 0x0Bu: // Finnish
-        case 0x0Cu: // French (AZERTY, BE, CA, CH)
-        case 0x0Eu: // Hungarian
-        case 0x0Fu: // Icelandic
-        case 0x10u: // Italian
-        case 0x11u: // Japanese (KBDJPN.DLL — JIS 106/109 Latin + JIS symbols)
-        case 0x12u: // Korean (KBDKOR.DLL — Korean 103/106 Latin)
-        case 0x13u: // Dutch / Belgian
-        case 0x14u: // Norwegian
-        case 0x15u: // Polish
-        case 0x16u: // Portuguese (BR, PT)
-        case 0x18u: // Romanian
-        case 0x1Au: // Croatian / Bosnian
-        case 0x1Bu: // Slovak
-        case 0x1Cu: // Albanian
-        case 0x1Du: // Swedish
-        case 0x1Fu: // Turkish
-        case 0x24u: // Slovenian
-        case 0x25u: // Estonian
-        case 0x26u: // Latvian
-        case 0x27u: // Lithuanian
+        case 0x05u: case 0x06u: case 0x07u: case 0x09u: case 0x0Au: case 0x0Bu:
+        case 0x0Cu: case 0x0Eu: case 0x0Fu: case 0x10u: case 0x11u: case 0x12u:
+        case 0x13u: case 0x14u: case 0x15u: case 0x16u: case 0x18u: case 0x1Au:
+        case 0x1Bu: case 0x1Cu: case 0x1Du: case 0x1Fu: case 0x24u: case 0x25u:
+        case 0x26u: case 0x27u:
             return true;
         default:
             return false;
     }
 }
 
-// Resolves the physical base KLID to bind under Keyboard Layout\Substitutes\0000042a
-// so Vietnamese Telex/VNI typing matches the user's physical keyboard (JIS, AZERTY, QWERTZ,
-// UK ISO, Dvorak, US-Intl, Korean) while safely falling back to US QWERTY ("00000409") for
-// legacy KBDVNTC ("0000042a"), Chinese ANSI layouts ("00000804"/"00000404"), and non-Latin
-// hardware layouts (e.g. Russian/Arabic/Thai) whose unshifted keys do not emit ASCII Latin.
 inline std::string ResolveSubstituteBaseKlid(std::string_view existingPreload1) {
     const std::string norm = NormalizeKlid8HexLower(existingPreload1);
     if (norm.empty() || norm == "0000042a" || norm == "d001042a") {
@@ -715,24 +1491,14 @@ inline std::string ResolveSubstituteBaseKlid(std::string_view existingPreload1) 
     const std::string low4 = norm.substr(4, 4);
     const uint16_t langId = ParseHex16(low4);
     const uint16_t primaryLangId = static_cast<uint16_t>(langId & 0x03FFu);
-
-    // IMM32 IME KLIDs (e0xxYYYY): map Japanese/Korean to their underlying physical layout DLL;
-    // Chinese (0x04) and other IMEs use standard US-ANSI physical keys -> 00000409.
     if (norm[0] == 'e') {
-        if (langId == 0x0411u) {
-            return "00000411";
-        }
-        if (langId == 0x0412u) {
-            return "00000412";
-        }
+        if (langId == 0x0411u) return "00000411";
+        if (langId == 0x0412u) return "00000412";
         return "00000409";
     }
-
-    // Legacy/non-Latin hardware layouts (Chinese 0x04 -> US ANSI, Russian, Arabic, Thai, Greek, etc.)
     if (!IsLatinCapableBasePrimaryLangId(primaryLangId)) {
         return "00000409";
     }
-
     return norm;
 }
 

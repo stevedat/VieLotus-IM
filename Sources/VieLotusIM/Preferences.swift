@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
 // Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 import VieLotusCore
+import VieLotusTrace
 import Foundation
 import Combine
 #if os(macOS)
+import AppKit
 import ServiceManagement
 #endif
 
@@ -11,16 +13,197 @@ public enum EngineBackend: String, CaseIterable, Sendable {
     case pureSwift = "pureSwift" // LotusEngine (Pure Swift 6)
 }
 
+enum DesktopTypingLanguage: String, CaseIterable, Identifiable, Sendable {
+    case vietnamese = "vi"
+    case english = "en"
+    case spanish = "es"
+    case portuguese = "pt"
+    case french = "fr"
+    case german = "de"
+    case indonesian = "id"
+    case italian = "it"
+
+    var id: String { rawValue }
+
+    static var supportsLatinAutoAccent: Bool {
+        return true
+    }
+
+    static var availableCases: [DesktopTypingLanguage] {
+        supportsLatinAutoAccent ? allCases : [.vietnamese]
+    }
+
+    var shortBadge: String {
+        switch self {
+        case .vietnamese: return "VI"
+        case .english: return "EN"
+        case .spanish: return "ES"
+        case .portuguese: return "PT"
+        case .french: return "FR"
+        case .german: return "DE"
+        case .indonesian: return "ID"
+        case .italian: return "IT"
+        }
+    }
+
+    var flagEmoji: String {
+        switch self {
+        case .vietnamese: return "🇻🇳"
+        case .english: return "🇬🇧"
+        case .spanish: return "🇪🇸"
+        case .portuguese: return "🇧🇷"
+        case .french: return "🇫🇷"
+        case .german: return "🇩🇪"
+        case .indonesian: return "🇮🇩"
+        case .italian: return "🇮🇹"
+        }
+    }
+
+    var macroLanguage: MacroLanguage {
+        switch self {
+        case .vietnamese: return .vietnamese
+        case .english: return .english
+        case .spanish: return .spanish
+        case .portuguese: return .portuguese
+        case .french: return .french
+        case .german: return .german
+        case .indonesian: return .indonesian
+        case .italian: return .italian
+        }
+    }
+
+    var quickPhraseLanguage: QuickPhraseLanguage {
+        switch self {
+        case .vietnamese: return .vietnamese
+        case .english: return .english
+        case .spanish: return .spanish
+        case .portuguese: return .portuguese
+        case .french: return .french
+        case .german: return .german
+        case .indonesian: return .indonesian
+        case .italian: return .italian
+        }
+    }
+
+    func shortTitle(uiLanguage: ResolvedUILanguage) -> String {
+        switch self {
+        case .vietnamese: return L10n.tr("Tiếng Việt", "Vietnamese", language: uiLanguage)
+        case .english: return "English"
+        case .spanish: return "Español"
+        case .portuguese: return "Português"
+        case .french: return "Français"
+        case .german: return "Deutsch"
+        case .indonesian: return "Bahasa Indonesia"
+        case .italian: return "Italiano"
+        }
+    }
+
+    func shortTitle(isEnglishUI: Bool) -> String {
+        shortTitle(uiLanguage: isEnglishUI ? .english : .vietnamese)
+    }
+
+    func displayName(uiLanguage: ResolvedUILanguage) -> String {
+        switch self {
+        case .vietnamese: return L10n.tr("Tiếng Việt (Telex / VNI)", "Vietnamese (Telex / VNI)", language: uiLanguage)
+        case .english: return "English"
+        case .spanish: return "Español"
+        case .portuguese: return "Português"
+        case .french: return "Français"
+        case .german: return "Deutsch"
+        case .indonesian: return "Bahasa Indonesia"
+        case .italian: return "Italiano"
+        }
+    }
+
+    func displayName(isEnglishUI: Bool) -> String {
+        displayName(uiLanguage: isEnglishUI ? .english : .vietnamese)
+    }
+
+    var supportedClipboardCharsetModes: [ClipboardCharsetMode] {
+        switch self {
+        case .vietnamese:
+            return [.nfdToNFC, .tcvn3ToUnicode, .vniWindowsToUnicode]
+        case .spanish, .portuguese, .french, .german, .italian:
+            return [.nfdToNFC]
+        case .english, .indonesian:
+            return []
+        }
+    }
+
+    var latinLanguage: DesktopLatinLanguage? {
+        switch self {
+        case .vietnamese: return nil
+        case .english: return .english
+        case .spanish: return .spanish
+        case .portuguese: return .portuguese
+        case .french: return .french
+        case .german: return .german
+        case .indonesian: return .indonesian
+        case .italian: return .italian
+        }
+    }
+}
+
+enum LanguageSwitchHotkey: String, CaseIterable, Identifiable, Sendable {
+    case ctrlShiftL = "ctrl_shift_l"
+    case ctrlOptionSpace = "ctrl_option_space"
+    case disabled = "disabled"
+
+    var id: String { rawValue }
+
+    var shortBadge: String {
+        switch self {
+        case .ctrlShiftL: return "⌃⇧L"
+        case .ctrlOptionSpace: return "⌃⌥Space"
+        case .disabled: return ""
+        }
+    }
+
+    func displayTitle(uiLanguage: ResolvedUILanguage) -> String {
+        switch self {
+        case .ctrlShiftL:
+            return "⌃⇧L (Control + Shift + L)"
+        case .ctrlOptionSpace:
+            return L10n.tr("⌃⌥Space (Control + Option + Cách)", "⌃⌥Space (Control + Option + Space)", language: uiLanguage)
+        case .disabled:
+            return L10n.tr("Tắt phím tắt", "Disabled", language: uiLanguage)
+        }
+    }
+
+    func displayTitle(isEnglishUI: Bool) -> String {
+        displayTitle(uiLanguage: isEnglishUI ? .english : .vietnamese)
+    }
+
+    #if os(macOS)
+    func matches(keyCode: UInt16, modifierFlags: NSEvent.ModifierFlags) -> Bool {
+        let relevant = modifierFlags.intersection([.command, .control, .option, .shift])
+        switch self {
+        case .ctrlShiftL:
+            return keyCode == 37 && relevant == [.control, .shift]
+        case .ctrlOptionSpace:
+            return keyCode == 49 && relevant == [.control, .option]
+        case .disabled:
+            return false
+        }
+    }
+    #endif
+}
+
 final class Preferences: ObservableObject {
     static let shared = Preferences()
-    private let defaults = UserDefaults.standard
+    static let localPreferencesChangedNotification = Notification.Name("org.vielotus.inputmethod.localPreferencesChanged")
+    static let processNotificationObject = "pid-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)"
+    private let defaults: UserDefaults
     private var isReloading = false
+    private var isBatchingPreferenceWrites = false
+    private let usesStandardDefaults: Bool
     
     private enum Key {
         static let inputMethod = "VieLotusIM.inputMethod"
         static let modernOrthography = "VieLotusIM.modernOrthography"
         static let relaxedCoda = "VieLotusIM.relaxedCoda"
         static let quickTelex = "VieLotusIM.quickTelex"
+        static let extendedTelexW = "VieLotusIM.extendedTelexW"
         static let vietnameseEnabled = "VieLotusIM.vietnameseEnabled"
         static let smartBilingual = "VieLotusIM.smartBilingual"
         static let terminalDirectMode = "VieLotusIM.terminalDirectMode"
@@ -36,11 +219,52 @@ final class Preferences: ObservableObject {
         static let macroEnabled = "VieLotusIM.macroEnabledV2"
         static let grammarProfile = "VieLotusIM.grammarProfile"
         static let launchAtLogin = "VieLotusIM.launchAtLogin"
+        static let desktopTypingLanguage = "VieLotusIM.desktopTypingLanguage"
+        static let latinAutoAccentEnabled = "VieLotusIM.latinAutoAccentEnabled"
+        static let enabledDesktopLanguages = "VieLotusIM.enabledDesktopLanguages"
+        static let languageSwitchHotkey = "VieLotusIM.languageSwitchHotkey"
+        static let rememberLanguagePerApp = "VieLotusIM.rememberLanguagePerApp"
+        static let appLanguageMap = "VieLotusIM.appLanguageMap"
         static let uiLanguage = UILanguagePreference.userDefaultsKey
     }
     
     private func flushDefaults() {
-        CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
+        if usesStandardDefaults {
+            CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
+        }
+    }
+
+    private func notifyPreferencesChanged() {
+        guard usesStandardDefaults else { return }
+        flushDefaults()
+        NotificationCenter.default.post(name: Self.localPreferencesChangedNotification, object: nil)
+        DistributedNotificationCenter.default().postNotificationName(
+            Self.preferencesChangedNotification,
+            object: Self.processNotificationObject,
+            userInfo: nil,
+            deliverImmediately: true
+        )
+    }
+
+    private func writeAppPreference(_ value: Any?, forKey key: String) {
+        defaults.set(value, forKey: key)
+        guard usesStandardDefaults else { return }
+        CFPreferencesSetAppValue(key as CFString, value as CFPropertyList?, kCFPreferencesCurrentApplication)
+        if !isBatchingPreferenceWrites {
+            notifyPreferencesChanged()
+        }
+    }
+
+    private static func readAppPreference<T>(_ key: String, as type: T.Type, defaults: UserDefaults, usesStandardDefaults: Bool) -> T? {
+        if usesStandardDefaults,
+           let cfVal = CFPreferencesCopyAppValue(key as CFString, kCFPreferencesCurrentApplication) as? T {
+            return cfVal
+        }
+        return defaults.object(forKey: key) as? T
+    }
+
+    private func readAppPreference<T>(_ key: String, as type: T.Type) -> T? {
+        Self.readAppPreference(key, as: type, defaults: defaults, usesStandardDefaults: usesStandardDefaults)
     }
 
     @Published var inputMethod: InputMethodType {
@@ -83,8 +307,8 @@ final class Preferences: ObservableObject {
     
     @Published var modernOrthography: Bool {
         didSet {
-            defaults.set(modernOrthography, forKey: Key.modernOrthography)
-            flushDefaults()
+            guard !isReloading else { return }
+            writeAppPreference(modernOrthography, forKey: Key.modernOrthography)
         }
     }
     
@@ -101,6 +325,13 @@ final class Preferences: ObservableObject {
             flushDefaults()
         }
     }
+
+    @Published var extendedTelexW: Bool {
+        didSet {
+            guard !isReloading else { return }
+            writeAppPreference(extendedTelexW, forKey: Key.extendedTelexW)
+        }
+    }
     
     @Published var vietnameseEnabled: Bool {
         didSet {
@@ -112,19 +343,7 @@ final class Preferences: ObservableObject {
     @Published var smartBilingual: Bool {
         didSet {
             guard !isReloading else { return }
-            defaults.set(smartBilingual, forKey: Key.smartBilingual)
-            CFPreferencesSetAppValue(
-                Key.smartBilingual as CFString,
-                (smartBilingual as CFBoolean),
-                kCFPreferencesCurrentApplication
-            )
-            flushDefaults()
-            DistributedNotificationCenter.default().postNotificationName(
-                Self.preferencesChangedNotification,
-                object: nil,
-                userInfo: nil,
-                deliverImmediately: true
-            )
+            writeAppPreference(smartBilingual, forKey: Key.smartBilingual)
         }
     }
 
@@ -229,6 +448,193 @@ final class Preferences: ObservableObject {
         }
     }
 
+    @Published var desktopTypingLanguage: DesktopTypingLanguage {
+        didSet {
+            guard !isReloading else { return }
+            let resolved: DesktopTypingLanguage = DesktopTypingLanguage.supportsLatinAutoAccent ? desktopTypingLanguage : .vietnamese
+            if resolved != desktopTypingLanguage {
+                desktopTypingLanguage = resolved
+                return
+            }
+            writeAppPreference(resolved.rawValue, forKey: Key.desktopTypingLanguage)
+        }
+    }
+
+    @Published var latinAutoAccentEnabled: Bool {
+        didSet {
+            guard !isReloading else { return }
+            writeAppPreference(latinAutoAccentEnabled, forKey: Key.latinAutoAccentEnabled)
+        }
+    }
+
+    @Published var enabledDesktopLanguages: [DesktopTypingLanguage] {
+        didSet {
+            guard !isReloading else { return }
+            let normalized = Self.normalizeEnabledLanguages(enabledDesktopLanguages)
+            if normalized != enabledDesktopLanguages {
+                enabledDesktopLanguages = normalized
+                return
+            }
+            writeAppPreference(normalized.map(\.rawValue), forKey: Key.enabledDesktopLanguages)
+        }
+    }
+
+    @Published var languageSwitchHotkey: LanguageSwitchHotkey {
+        didSet {
+            guard !isReloading else { return }
+            writeAppPreference(languageSwitchHotkey.rawValue, forKey: Key.languageSwitchHotkey)
+        }
+    }
+
+    @Published var rememberLanguagePerApp: Bool {
+        didSet {
+            guard !isReloading else { return }
+            writeAppPreference(rememberLanguagePerApp, forKey: Key.rememberLanguagePerApp)
+        }
+    }
+
+    @Published var appLanguageMap: [String: DesktopTypingLanguage] {
+        didSet {
+            guard !isReloading else { return }
+            let sanitized = Self.sanitizeAppLanguageMap(appLanguageMap)
+            if sanitized != appLanguageMap {
+                appLanguageMap = sanitized
+                return
+            }
+            writeAppPreference(sanitized.mapValues(\.rawValue), forKey: Key.appLanguageMap)
+        }
+    }
+
+    static func defaultEnabledLanguages() -> [DesktopTypingLanguage] {
+        DesktopTypingLanguage.supportsLatinAutoAccent ? [.vietnamese, .english] : [.vietnamese]
+    }
+
+    /// Added languages shown in Menu Bar, Settings selector, and Shortcuts/Quick Phrases.
+    /// Always includes `desktopTypingLanguage` and contains no duplicates.
+    var activeMenuLanguages: [DesktopTypingLanguage] {
+        var list = Self.normalizeEnabledLanguages(enabledDesktopLanguages)
+        if !list.contains(desktopTypingLanguage), DesktopTypingLanguage.availableCases.contains(desktopTypingLanguage) {
+            list.append(desktopTypingLanguage)
+        }
+        return list
+    }
+
+    static func normalizeEnabledLanguages(_ raw: [DesktopTypingLanguage]) -> [DesktopTypingLanguage] {
+        let allowed = Set(DesktopTypingLanguage.availableCases)
+        var seen = Set<DesktopTypingLanguage>()
+        var result: [DesktopTypingLanguage] = []
+        for lang in raw where allowed.contains(lang) && !seen.contains(lang) {
+            seen.insert(lang)
+            result.append(lang)
+        }
+        return result.isEmpty ? [.vietnamese] : result
+    }
+
+    static func isTrackableAppBundleID(_ bundleID: String?) -> Bool {
+        guard let norm = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !norm.isEmpty else {
+            return false
+        }
+        if norm.hasPrefix("org.vielotus.inputmethod") {
+            return false
+        }
+        let ignoredSystemAgents: Set<String> = [
+            "com.apple.textinputmenuagent",
+            "com.apple.loginwindow",
+            "com.apple.systemuiserver",
+            "com.apple.controlcenter",
+            "com.apple.notificationcenterui"
+        ]
+        return !ignoredSystemAgents.contains(norm)
+    }
+
+    static func sanitizeAppLanguageMap(_ map: [String: DesktopTypingLanguage]) -> [String: DesktopTypingLanguage] {
+        let allowed = Set(DesktopTypingLanguage.availableCases)
+        var cleaned: [String: DesktopTypingLanguage] = [:]
+        for (rawID, lang) in map {
+            let norm = rawID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard isTrackableAppBundleID(norm), allowed.contains(lang) else { continue }
+            cleaned[norm] = lang
+            if cleaned.count >= 256 { break }
+        }
+        return cleaned
+    }
+
+    static func nextLanguage(after current: DesktopTypingLanguage, enabled: [DesktopTypingLanguage]) -> DesktopTypingLanguage {
+        var ring = normalizeEnabledLanguages(enabled)
+        if ring.count < 2, DesktopTypingLanguage.supportsLatinAutoAccent {
+            ring = [.vietnamese, .english]
+        }
+        guard let idx = ring.firstIndex(of: current) else {
+            return ring.first ?? .vietnamese
+        }
+        return ring[(idx + 1) % ring.count]
+    }
+
+    func resolvedLanguage(forBundleID bundleID: String?) -> DesktopTypingLanguage {
+        guard DesktopTypingLanguage.supportsLatinAutoAccent else { return .vietnamese }
+        if rememberLanguagePerApp,
+           Self.isTrackableAppBundleID(bundleID),
+           let norm = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           let mapped = appLanguageMap[norm],
+           DesktopTypingLanguage.availableCases.contains(mapped) {
+            return mapped
+        }
+        return desktopTypingLanguage
+    }
+
+    func selectLanguage(_ language: DesktopTypingLanguage, forBundleID bundleID: String?) {
+        let target: DesktopTypingLanguage = DesktopTypingLanguage.supportsLatinAutoAccent ? language : .vietnamese
+        let wasBatching = isBatchingPreferenceWrites
+        isBatchingPreferenceWrites = true
+        if !enabledDesktopLanguages.contains(target) {
+            enabledDesktopLanguages = enabledDesktopLanguages + [target]
+        }
+        desktopTypingLanguage = target
+        if rememberLanguagePerApp,
+           Self.isTrackableAppBundleID(bundleID),
+           let norm = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            appLanguageMap[norm] = target
+        }
+        isBatchingPreferenceWrites = wasBatching
+        if !wasBatching {
+            notifyPreferencesChanged()
+        }
+    }
+
+    func applyRuntimeLanguageFromAppSwitch(_ language: DesktopTypingLanguage) {
+        let target: DesktopTypingLanguage = DesktopTypingLanguage.supportsLatinAutoAccent ? language : .vietnamese
+        guard desktopTypingLanguage != target else { return }
+        desktopTypingLanguage = target
+    }
+
+    @discardableResult
+    func cycleNextLanguage(forBundleID bundleID: String?) -> DesktopTypingLanguage {
+        let current = resolvedLanguage(forBundleID: bundleID)
+        let next = Self.nextLanguage(after: current, enabled: enabledDesktopLanguages)
+        selectLanguage(next, forBundleID: bundleID)
+        return next
+    }
+
+    func setLanguageEnabled(_ language: DesktopTypingLanguage, enabled: Bool) {
+        if enabled {
+            if !enabledDesktopLanguages.contains(language) {
+                enabledDesktopLanguages = enabledDesktopLanguages + [language]
+            }
+        } else {
+            let remaining = enabledDesktopLanguages.filter { $0 != language }
+            guard !remaining.isEmpty else { return }
+            enabledDesktopLanguages = remaining
+            if desktopTypingLanguage == language, let fallback = remaining.first {
+                desktopTypingLanguage = fallback
+            }
+        }
+    }
+
+    func clearAppLanguageHistory() {
+        appLanguageMap = [:]
+    }
+
     @Published var launchAtLogin: Bool {
         didSet {
             guard !isReloading else { return }
@@ -282,12 +688,20 @@ final class Preferences: ObservableObject {
         }
     }
 
+    var resolvedUILanguage: ResolvedUILanguage {
+        uiLanguage.resolvedLanguage()
+    }
+
     var isEnglishUI: Bool {
         uiLanguage.resolvedIsEnglish()
     }
 
     func tr(_ vi: String, _ en: String) -> String {
-        isEnglishUI ? en : vi
+        SenBoardUIStrings.translate(vi: vi, en: en, language: resolvedUILanguage)
+    }
+
+    func fmt(_ vi: String, _ en: String, _ args: CVarArg...) -> String {
+        SenBoardUIStrings.format(vi: vi, en: en, language: resolvedUILanguage, arguments: args)
     }
 
     @Published var engineBackend: EngineBackend {
@@ -297,23 +711,35 @@ final class Preferences: ObservableObject {
         }
     }
     
-    private init() {
-        CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
+    convenience init(defaults: UserDefaults, observeDistributedNotifications: Bool = false) {
+        self.init(storageDefaults: defaults, observeDistributedNotifications: observeDistributedNotifications)
+    }
+
+    private convenience init() {
+        self.init(storageDefaults: .standard, observeDistributedNotifications: true)
+    }
+
+    private init(storageDefaults: UserDefaults, observeDistributedNotifications: Bool) {
+        self.defaults = storageDefaults
+        self.usesStandardDefaults = (storageDefaults === UserDefaults.standard)
+        if usesStandardDefaults {
+            CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
+        }
         let rawMethod: Int
-        if let cfNum = CFPreferencesCopyAppValue(Key.inputMethod as CFString, kCFPreferencesCurrentApplication) as? NSNumber {
+        if usesStandardDefaults,
+           let cfNum = CFPreferencesCopyAppValue(Key.inputMethod as CFString, kCFPreferencesCurrentApplication) as? NSNumber {
             rawMethod = cfNum.intValue
         } else {
             rawMethod = defaults.integer(forKey: Key.inputMethod)
         }
         self.inputMethod = InputMethodType(rawValue: Int32(rawMethod)) ?? .telex
         
-        self.modernOrthography = true
+        self.modernOrthography = Self.readAppPreference(Key.modernOrthography, as: Bool.self, defaults: storageDefaults, usesStandardDefaults: usesStandardDefaults) ?? true
         self.relaxedCoda = defaults.bool(forKey: Key.relaxedCoda)
         self.quickTelex = defaults.bool(forKey: Key.quickTelex)
+        self.extendedTelexW = Self.readAppPreference(Key.extendedTelexW, as: Bool.self, defaults: storageDefaults, usesStandardDefaults: usesStandardDefaults) ?? false
         self.vietnameseEnabled = defaults.object(forKey: Key.vietnameseEnabled) as? Bool ?? true
-        self.smartBilingual = (CFPreferencesCopyAppValue(Key.smartBilingual as CFString, kCFPreferencesCurrentApplication) as? Bool)
-            ?? (defaults.object(forKey: Key.smartBilingual) as? Bool)
-            ?? true
+        self.smartBilingual = Self.readAppPreference(Key.smartBilingual, as: Bool.self, defaults: storageDefaults, usesStandardDefaults: usesStandardDefaults) ?? true
         self.terminalDirectMode = defaults.object(forKey: Key.terminalDirectMode) as? Bool ?? true
         self.passthroughRemoteApps = defaults.object(forKey: Key.passthroughRemoteApps) as? Bool ?? true
         self.enforceABCBaseLayout = defaults.object(forKey: Key.enforceABCBaseLayout) as? Bool ?? false
@@ -343,6 +769,22 @@ final class Preferences: ObservableObject {
         self.launchAtLogin = (CFPreferencesCopyAppValue(Key.launchAtLogin as CFString, kCFPreferencesCurrentApplication) as? Bool)
             ?? (defaults.object(forKey: Key.launchAtLogin) as? Bool)
             ?? true
+
+        let isStandard = (storageDefaults === UserDefaults.standard)
+        let rawDesktopLang = Self.readAppPreference(Key.desktopTypingLanguage, as: String.self, defaults: storageDefaults, usesStandardDefaults: isStandard)
+        let parsedDesktopLang = rawDesktopLang.flatMap(DesktopTypingLanguage.init(rawValue:)) ?? .vietnamese
+        self.desktopTypingLanguage = DesktopTypingLanguage.supportsLatinAutoAccent ? parsedDesktopLang : .vietnamese
+        self.latinAutoAccentEnabled = Self.readAppPreference(Key.latinAutoAccentEnabled, as: Bool.self, defaults: storageDefaults, usesStandardDefaults: isStandard) ?? true
+        let rawEnabledLangs = Self.readAppPreference(Key.enabledDesktopLanguages, as: [String].self, defaults: storageDefaults, usesStandardDefaults: isStandard)
+        let parsedEnabledLangs = rawEnabledLangs?.compactMap(DesktopTypingLanguage.init(rawValue:)) ?? Self.defaultEnabledLanguages()
+        self.enabledDesktopLanguages = Self.normalizeEnabledLanguages(parsedEnabledLangs)
+        let rawHotkey = Self.readAppPreference(Key.languageSwitchHotkey, as: String.self, defaults: storageDefaults, usesStandardDefaults: isStandard)
+        self.languageSwitchHotkey = rawHotkey.flatMap(LanguageSwitchHotkey.init(rawValue:)) ?? .ctrlShiftL
+        self.rememberLanguagePerApp = Self.readAppPreference(Key.rememberLanguagePerApp, as: Bool.self, defaults: storageDefaults, usesStandardDefaults: isStandard) ?? false
+        let rawAppMap = Self.readAppPreference(Key.appLanguageMap, as: [String: String].self, defaults: storageDefaults, usesStandardDefaults: isStandard) ?? [:]
+        self.appLanguageMap = Self.sanitizeAppLanguageMap(
+            rawAppMap.compactMapValues { DesktopTypingLanguage(rawValue: $0) }
+        )
         
         let rawGrammarProfile: String
         if let cfStr = CFPreferencesCopyAppValue(Key.grammarProfile as CFString, kCFPreferencesCurrentApplication) as? String {
@@ -353,7 +795,6 @@ final class Preferences: ObservableObject {
         let initialProfile: GrammarProfile = (rawGrammarProfile == GrammarProfile.classic.rawValue) ? .classic : .senFlex
         self.grammarProfile = initialProfile
         defaults.set(initialProfile.rawValue, forKey: Key.grammarProfile)
-        defaults.set(true, forKey: Key.modernOrthography)
         // genZMode defaults to false (opt-in via VieLotusIM.genZModeV2).
         
         let rawBackend = defaults.string(forKey: Key.engineBackend) ?? EngineBackend.pureSwift.rawValue
@@ -365,17 +806,22 @@ final class Preferences: ObservableObject {
         self.uiLanguage = resolvedUILanguage
         L10n.setPreference(resolvedUILanguage)
 
-        DistributedNotificationCenter.default().addObserver(
-            self,
-            selector: #selector(handleExternalPreferencesChange),
-            name: Self.preferencesChangedNotification,
-            object: nil
-        )
+        if observeDistributedNotifications {
+            DistributedNotificationCenter.default().addObserver(
+                self,
+                selector: #selector(handleExternalPreferencesChange(_:)),
+                name: Self.preferencesChangedNotification,
+                object: nil
+            )
+        }
     }
 
     public static let preferencesChangedNotification = Notification.Name("org.vielotus.inputmethod.preferencesChanged")
 
-    @objc private func handleExternalPreferencesChange() {
+    @objc private func handleExternalPreferencesChange(_ notification: Notification) {
+        if let sender = notification.object as? String, sender == Self.processNotificationObject {
+            return
+        }
         if Thread.isMainThread {
             reload()
         } else {
@@ -411,13 +857,18 @@ final class Preferences: ObservableObject {
             self.grammarProfile = resolvedProfile
         }
 
-        self.modernOrthography = true
+        let resolvedModernOrthography = readAppPreference(Key.modernOrthography, as: Bool.self) ?? true
+        if self.modernOrthography != resolvedModernOrthography {
+            self.modernOrthography = resolvedModernOrthography
+        }
         self.relaxedCoda = defaults.bool(forKey: Key.relaxedCoda)
         self.quickTelex = defaults.bool(forKey: Key.quickTelex)
+        let resolvedExtendedTelexW = readAppPreference(Key.extendedTelexW, as: Bool.self) ?? false
+        if self.extendedTelexW != resolvedExtendedTelexW {
+            self.extendedTelexW = resolvedExtendedTelexW
+        }
         self.vietnameseEnabled = defaults.object(forKey: Key.vietnameseEnabled) as? Bool ?? true
-        let resolvedSmartBilingual = (CFPreferencesCopyAppValue(Key.smartBilingual as CFString, kCFPreferencesCurrentApplication) as? Bool)
-            ?? (defaults.object(forKey: Key.smartBilingual) as? Bool)
-            ?? true
+        let resolvedSmartBilingual = readAppPreference(Key.smartBilingual, as: Bool.self) ?? true
         if self.smartBilingual != resolvedSmartBilingual {
             self.smartBilingual = resolvedSmartBilingual
         }
@@ -450,6 +901,41 @@ final class Preferences: ObservableObject {
         self.launchAtLogin = (CFPreferencesCopyAppValue(Key.launchAtLogin as CFString, kCFPreferencesCurrentApplication) as? Bool)
             ?? (defaults.object(forKey: Key.launchAtLogin) as? Bool)
             ?? true
+
+        let rawDesktopLang = readAppPreference(Key.desktopTypingLanguage, as: String.self)
+        let resolvedDesktopLang: DesktopTypingLanguage = DesktopTypingLanguage.supportsLatinAutoAccent
+            ? (rawDesktopLang.flatMap(DesktopTypingLanguage.init(rawValue:)) ?? .vietnamese)
+            : .vietnamese
+        if self.desktopTypingLanguage != resolvedDesktopLang {
+            self.desktopTypingLanguage = resolvedDesktopLang
+        }
+        let resolvedLatinAutoAccent = readAppPreference(Key.latinAutoAccentEnabled, as: Bool.self) ?? true
+        if self.latinAutoAccentEnabled != resolvedLatinAutoAccent {
+            self.latinAutoAccentEnabled = resolvedLatinAutoAccent
+        }
+        let rawEnabledLangs = readAppPreference(Key.enabledDesktopLanguages, as: [String].self)
+        let resolvedEnabledLangs = Self.normalizeEnabledLanguages(
+            rawEnabledLangs?.compactMap(DesktopTypingLanguage.init(rawValue:)) ?? Self.defaultEnabledLanguages()
+        )
+        if self.enabledDesktopLanguages != resolvedEnabledLangs {
+            self.enabledDesktopLanguages = resolvedEnabledLangs
+        }
+        let rawHotkey = readAppPreference(Key.languageSwitchHotkey, as: String.self)
+        let resolvedHotkey = rawHotkey.flatMap(LanguageSwitchHotkey.init(rawValue:)) ?? .ctrlShiftL
+        if self.languageSwitchHotkey != resolvedHotkey {
+            self.languageSwitchHotkey = resolvedHotkey
+        }
+        let resolvedRemember = readAppPreference(Key.rememberLanguagePerApp, as: Bool.self) ?? false
+        if self.rememberLanguagePerApp != resolvedRemember {
+            self.rememberLanguagePerApp = resolvedRemember
+        }
+        let rawAppMap = readAppPreference(Key.appLanguageMap, as: [String: String].self) ?? [:]
+        let resolvedAppMap = Self.sanitizeAppLanguageMap(
+            rawAppMap.compactMapValues { DesktopTypingLanguage(rawValue: $0) }
+        )
+        if self.appLanguageMap != resolvedAppMap {
+            self.appLanguageMap = resolvedAppMap
+        }
 
         let rawBackend = defaults.string(forKey: Key.engineBackend) ?? EngineBackend.pureSwift.rawValue
         self.engineBackend = EngineBackend(rawValue: rawBackend) ?? .pureSwift

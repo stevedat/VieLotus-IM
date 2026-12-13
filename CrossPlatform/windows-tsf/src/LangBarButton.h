@@ -10,7 +10,14 @@ class CVieLotusTIP;
 class CLangBarItemButton : public ITfLangBarItemButton,
                            public ITfSource {
 public:
-    explicit CLangBarItemButton(CVieLotusTIP *pOwner, bool initialVietnamese, bool initialVni);
+    explicit CLangBarItemButton(
+        CVieLotusTIP *pOwner,
+        uint32_t initialTypingLanguage,
+        uint32_t initialEnabledMask,
+        bool initialVni,
+        bool initialLatinAutoAccent,
+        bool initialBypassed
+    );
     virtual ~CLangBarItemButton();
 
     // IUnknown
@@ -36,7 +43,15 @@ public:
     STDMETHODIMP UnadviseSink(DWORD dwCookie) override;
 
     void DetachOwner();
-    void UpdateState(bool isVietnamese, bool isVni, bool forceNotify = false);
+    void UpdateState(
+        uint32_t typingLanguage,
+        uint32_t enabledMask,
+        bool isVni,
+        bool latinAutoAccent,
+        bool isBypassed,
+        bool forceNotify = false,
+        bool notifySink = true
+    );
 
 private:
     static constexpr DWORD kSinkCookie = 0x564C4249u; // 'VLBI'
@@ -45,6 +60,10 @@ private:
     CVieLotusTIP *m_pOwner{nullptr};
     ITfLangBarItemSink *m_pSink{nullptr};
     DWORD m_status{0};
+    uint32_t m_typingLanguage{0};
+    uint32_t m_enabledLanguagesMask{0x03u};
     bool m_isVietnamese{true};
     bool m_isVni{false};
+    bool m_latinAutoAccent{true};
+    bool m_isBypassed{false};
 };

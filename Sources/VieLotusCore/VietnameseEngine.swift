@@ -59,6 +59,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
     internal var quickStart: Bool = false
     internal var genZMode: Bool = false
     internal var simpleTelex: Bool = true
+    internal var extendedTelexW: Bool = false
     internal var smartBilingualEnabled: Bool = true
     internal var backspaceStyle: BackspaceStyle = .appleSemantic
     
@@ -1197,6 +1198,32 @@ internal final class VietnameseEngine: @unchecked Sendable {
             return calculateDiff(oldStr: previousOutput, newStr: newOutput, appendedChar: nil)
         }
 
+        // 3b. Extended Telex synthetic 'ư' from consonant + 'w' (no 'u' was typed, e.g. tw -> tư, ddw -> đư):
+        // pressing Backspace immediately after 'w' removes 'ư' back to the consonant onset ('t', 'đ')
+        // instead of inventing an untyped 'u' ('tu', 'đu').
+        if !isEditingCommittedWord &&
+           extendedTelexW &&
+           inputMethod == .telex &&
+           compositionHistory.count >= 2,
+           let lastRaw = rawChars.last, lastRaw.lowercased() == "w",
+           let lastOut = previousOutput.last, lastOut.lowercased() == "ư",
+           rawChars.count >= 2,
+           !Self.isVietnameseVowel(rawChars[rawChars.count - 2]) {
+            let prevSnap = compositionHistory[compositionHistory.count - 2]
+            if prevSnap.renderedOutput == String(previousOutput.dropLast()) {
+                compositionHistory.removeLast()
+                setRawChars(prevSnap.rawChars)
+                keystrokeBuffer.reset()
+                for c in prevSnap.rawChars { keystrokeBuffer.append(c) }
+                setRenderedOutput(prevSnap.renderedOutput)
+                supersededModifiers = prevSnap.supersededModifiers
+                lastToneSemanticEvent = prevSnap.toneSemanticEvent
+                hasConfirmedSemanticEscapeInComposition = prevSnap.hasConfirmedSemanticEscape
+                lastAttemptedKey = rawChars.last
+                return calculateDiff(oldStr: previousOutput, newStr: prevSnap.renderedOutput, appendedChar: nil)
+            }
+        }
+
         // 4. Canonical Semantic Backspace for active composed syllables (or character drop for escaped ASCII):
         let shortened: String
         if !renderedOutputIsASCII {
@@ -1781,7 +1808,8 @@ internal final class VietnameseEngine: @unchecked Sendable {
                         relaxedCoda: relaxedCoda,
                         genZMode: genZMode,
                         simpleTelex: simpleTelex,
-                        smartBilingualEnabled: smartBilingualEnabled
+                        smartBilingualEnabled: smartBilingualEnabled,
+                        extendedTelexW: extendedTelexW
                     )
                     rendered = parsed.rendered
                 }
@@ -1793,7 +1821,8 @@ internal final class VietnameseEngine: @unchecked Sendable {
                     relaxedCoda: relaxedCoda,
                     genZMode: genZMode,
                     simpleTelex: simpleTelex,
-                    smartBilingualEnabled: smartBilingualEnabled
+                    smartBilingualEnabled: smartBilingualEnabled,
+                    extendedTelexW: extendedTelexW
                 )
                 rendered = parsed.rendered
             }
@@ -2301,6 +2330,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
         var toneEscapeLocked = false
         var cancelledToneKey: Character? = nil
         var hornCancelled = false
+        var uHornFromExtendedW = false
         var circumflexCancelled = false
         var circumflexCancelledKey: Character? = nil
         var strokeDCancelled = false
@@ -2378,6 +2408,15 @@ internal final class VietnameseEngine: @unchecked Sendable {
             
             // Check post-coda / non-adjacent circumflex modifier (e.g. nhana -> nhân, nhanas -> nhấn, nhansa -> nhấn, theme -> thêm, trongo -> trông)
             if (lower == "a" || lower == "e" || lower == "o") && !result.isEmpty {
+                // Extended Telex: collapse redundant 'u' between synthetic 'ư' and 'o' (ddwuocj -> được, ddwjuoc -> được, trwuongf -> trường, trwfuong -> trường)
+                if lower == "o" && uHornFromExtendedW && result.count >= 2 &&
+                   Character(result[result.count - 2].lowercased()) == "ư" &&
+                   Character(result[result.count - 1].lowercased()) == "u" {
+                    result[result.count - 1] = ch.isUppercase ? "Ơ" : "ơ"
+                    uHornFromExtendedW = false
+                    i += 1
+                    continue
+                }
                 if circumflexCancelledKey == lower {
                     if let lockedStem = Self.shouldLockPostCodaOverflow(
                         stemChars: result,
@@ -2832,6 +2871,25 @@ internal final class VietnameseEngine: @unchecked Sendable {
                     i += 1
                     continue
                 }
+                // Extended Telex (opt-in): standalone 'w' immediately after a valid Vietnamese consonant onset -> 'ư'
+                // (e.g. tw -> tư, twngf -> từng, trwongf -> trường, ngwoif -> người, ddw -> đư, ddwocj -> được, ddwjoc -> được).
+                // Double 'ww' cancels back to literal 'w' (ddww -> đw, tww -> tw, nhww -> nhw). Excludes 'q'.
+                if extendedTelexW && !toneEscapeActive && postStrokeTail.isEmpty &&
+                   !result.contains(where: { Self.isVietnameseVowel($0) }) &&
+                   Self.isValidExtendedTelexWOnset(String(result).lowercased()) {
+                    if i + 1 < chars.count && Character(chars[i + 1].lowercased()) == "w" {
+                        result.append(ch)
+                        hornCancelled = true
+                        toneEscapeActive = true
+                        toneEscapeLocked = true
+                        i += 2
+                        continue
+                    }
+                    result.append(ch.isUppercase ? "Ư" : "ư")
+                    uHornFromExtendedW = true
+                    i += 1
+                    continue
+                }
                 
                 let hasCircumflexReshapable = result.contains(where: { $0.lowercased() == "ô" || $0.lowercased() == "â" })
                 let hasAlreadyHornedVowel = result.contains(where: { "ăơư".contains($0.lowercased()) })
@@ -3261,7 +3319,10 @@ internal final class VietnameseEngine: @unchecked Sendable {
                 }
             }
             
-            if !(lower == "a" || lower == "e" || lower == "o"),
+            let allowPendingUAfterExtendedW = uHornFromExtendedW && lower == "u" &&
+                result.last.map({ Character($0.lowercased()) == "ư" }) == true &&
+                (i + 1 == chars.count || Character(chars[i + 1].lowercased()) == "o")
+            if !(lower == "a" || lower == "e" || lower == "o") && !allowPendingUAfterExtendedW,
                let lockedStem = Self.shouldLockPostCodaOverflow(
                 stemChars: result,
                 tone: tone,
@@ -4127,6 +4188,15 @@ internal final class VietnameseEngine: @unchecked Sendable {
         "Ý", "Ỳ", "Ỷ", "Ỹ", "Ỵ"
     ]
     
+    internal static let validExtendedTelexWOnsets: Set<String> = [
+        "b", "c", "d", "đ", "g", "h", "k", "l", "m", "n", "p", "r", "s", "t", "v", "x",
+        "ch", "gh", "gi", "kh", "ng", "ngh", "nh", "ph", "th", "tr"
+    ]
+
+    internal static func isValidExtendedTelexWOnset(_ lowerOnset: String) -> Bool {
+        validExtendedTelexWOnsets.contains(lowerOnset)
+    }
+
     internal static func isVietnameseVowel(_ ch: Character) -> Bool {
         vietnameseVowelCharacters.contains(ch)
     }

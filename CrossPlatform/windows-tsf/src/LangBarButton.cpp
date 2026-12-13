@@ -4,6 +4,7 @@
 #include "PrefsStore.h"
 #include "VieLotusTIP.h"
 #include "WinL10n.h"
+#include "WindowsNativeEngine.h"
 #include <strsafe.h>
 #include <cmath>
 #include <cstring>
@@ -18,10 +19,10 @@ int ResolveLangBarIconSize() {
     return size;
 }
 
-// Renders a crisp, DPI-aware, premultiplied 32-bit BGRA rounded-square badge icon ('V' or 'E')
+// Renders a crisp, DPI-aware, premultiplied 32-bit BGRA rounded-square badge icon ('VI', 'EN', 'ES', ...)
 // using pure Win32 GDI (no GDI+ initialization inside arbitrary host processes).
 // Ownership of the returned HICON transfers to the caller (Windows Shell calls DestroyIcon).
-HICON CreateModeBadgeIcon(bool isVietnamese, int size) {
+HICON CreateModeBadgeIcon(uint32_t typingLanguage, bool isBypassed, int size) {
     HDC hScreenDc = GetDC(nullptr);
     if (!hScreenDc) return nullptr;
 
@@ -52,10 +53,10 @@ HICON CreateModeBadgeIcon(bool isVietnamese, int size) {
         return nullptr;
     }
 
-    // 1. Render antialiased white bold glyph ('V' or 'E') onto black scratch DIB
+    // 1. Render antialiased white bold 2-letter code onto black scratch DIB
     std::memset(glyphPixels, 0, static_cast<size_t>(size) * static_cast<size_t>(size) * sizeof(uint32_t));
     HGDIOBJ hOldBmp = SelectObject(hGlyphDc, hbmGlyph);
-    const int fontHeight = -static_cast<int>(static_cast<float>(size) * 0.78f + 0.5f);
+    const int fontHeight = -static_cast<int>(static_cast<float>(size) * 0.50f + 0.5f);
     HFONT hFont = CreateFontW(
         fontHeight,
         0, 0, 0,
@@ -72,8 +73,8 @@ HICON CreateModeBadgeIcon(bool isVietnamese, int size) {
     SetBkMode(hGlyphDc, TRANSPARENT);
     SetTextColor(hGlyphDc, RGB(255, 255, 255));
     RECT rcText{0, 0, size, size};
-    const WCHAR glyphChar[2] = { isVietnamese ? L'V' : L'E', L'\0' };
-    DrawTextW(hGlyphDc, glyphChar, 1, &rcText, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    const WCHAR *code = win_l10n::TypingLanguageCode(typingLanguage);
+    DrawTextW(hGlyphDc, code, -1, &rcText, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     GdiFlush();
 
     if (hOldFont) SelectObject(hGlyphDc, hOldFont);
@@ -82,10 +83,11 @@ HICON CreateModeBadgeIcon(bool isVietnamese, int size) {
     DeleteDC(hGlyphDc);
 
     // 2. Composite rounded-square badge + antialiased white glyph with exact premultiplied BGRA
-    // Sen Viet brand Indigo (#5856D6) for Vietnamese ON; neutral Slate (#5A5A66) for English OFF.
-    const float bgR = isVietnamese ? 88.0f : 90.0f;
-    const float bgG = isVietnamese ? 86.0f : 90.0f;
-    const float bgB = isVietnamese ? 214.0f : 102.0f;
+    // SenBoard brand Teal (#0B4D43) when active; neutral Slate (#5A5A66) when bypassed/paused.
+    const bool isActiveStyle = !isBypassed;
+    const float bgR = isActiveStyle ? 11.0f : 90.0f;
+    const float bgG = isActiveStyle ? 77.0f : 90.0f;
+    const float bgB = isActiveStyle ? 67.0f : 102.0f;
 
     const float half = static_cast<float>(size) * 0.5f;
     const float inset = (size >= 24) ? 1.0f : 0.5f;
@@ -93,7 +95,15 @@ HICON CreateModeBadgeIcon(bool isVietnamese, int size) {
     const float radius = static_cast<float>(size) * 0.24f;
 
     const size_t maskStride = static_cast<size_t>(((size + 15) / 16) * 2);
-    std::vector<uint8_t> maskBits(maskStride * static_cast<size_t>(size), 0u);
+    std::vector<uint8_t> maskBits;
+    try {
+        maskBits.assign(maskStride * static_cast<size_t>(size), 0u);
+    } catch (...) {
+        DeleteObject(hbmGlyph);
+        DeleteObject(hbmColor);
+        ReleaseDC(nullptr, hScreenDc);
+        return nullptr;
+    }
 
     for (int y = 0; y < size; ++y) {
         for (int x = 0; x < size; ++x) {
@@ -167,10 +177,22 @@ void AddTfMenuEntry(ITfMenu *pMenu, UINT uId, DWORD dwFlags, const WCHAR *label)
 
 } // namespace
 
-CLangBarItemButton::CLangBarItemButton(CVieLotusTIP *pOwner, bool initialVietnamese, bool initialVni)
+CLangBarItemButton::CLangBarItemButton(
+    CVieLotusTIP *pOwner,
+    uint32_t initialTypingLanguage,
+    uint32_t initialEnabledMask,
+    bool initialVni,
+    bool initialLatinAutoAccent,
+    bool initialBypassed
+)
     : m_pOwner(pOwner),
-      m_isVietnamese(initialVietnamese),
-      m_isVni(initialVni) {
+      m_typingLanguage(NormalizeTypingLanguage(initialTypingLanguage)),
+      m_enabledLanguagesMask(NormalizeEnabledLanguagesMask(initialEnabledMask)),
+      m_isVietnamese(NormalizeTypingLanguage(initialTypingLanguage) == 0u && !initialBypassed),
+      m_isVni(initialVni),
+      m_latinAutoAccent(initialLatinAutoAccent),
+      m_isBypassed(initialBypassed) {
+    m_enabledLanguagesMask |= (1u << m_typingLanguage);
     DllAddRef();
 }
 
@@ -249,83 +271,192 @@ STDMETHODIMP CLangBarItemButton::Show(BOOL fShow) {
 
 STDMETHODIMP CLangBarItemButton::GetTooltipString(BSTR *pbstrToolTip) {
     if (!pbstrToolTip) return E_INVALIDARG;
-    const bool isEn = win_l10n::ResolveWindowsIsEnglish(LoadUiLanguagePref());
-    const WCHAR *tip = m_isVietnamese
-        ? (m_isVni
-            ? win_l10n::Tr(
-                isEn,
-                L"SenBoard: Ti\u1EBFng Vi\u1EC7t (VNI)\nB\u1EA5m tr\u00E1i: \u0111\u1ED5i VI/EN \u2022 B\u1EA5m ph\u1EA3i: Menu & C\u00E0i \u0111\u1EB7t",
-                L"SenBoard: Vietnamese (VNI)\nLeft-click: toggle VI/EN \u2022 Right-click: Menu & Settings"
-            )
-            : win_l10n::Tr(
-                isEn,
-                L"SenBoard: Ti\u1EBFng Vi\u1EC7t (Telex)\nB\u1EA5m tr\u00E1i: \u0111\u1ED5i VI/EN \u2022 B\u1EA5m ph\u1EA3i: Menu & C\u00E0i \u0111\u1EB7t",
-                L"SenBoard: Vietnamese (Telex)\nLeft-click: toggle VI/EN \u2022 Right-click: Menu & Settings"
-            ))
-        : win_l10n::Tr(
-            isEn,
-            L"SenBoard: Ti\u1EBFng Anh (T\u1EAFt g\u00F5 d\u1EA5u)\nB\u1EA5m tr\u00E1i: b\u1EADt Ti\u1EBFng Vi\u1EC7t \u2022 B\u1EA5m ph\u1EA3i: Menu & C\u00E0i \u0111\u1EB7t",
-            L"SenBoard: English (IME Off)\nLeft-click: enable Vietnamese \u2022 Right-click: Menu & Settings"
-        );
-    *pbstrToolTip = SysAllocString(tip);
+    *pbstrToolTip = nullptr;
+    try {
+    if (m_pOwner) {
+        m_pOwner->SyncPreferencesIfStale(true, false);
+    }
+    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(LoadUiLanguagePref());
+    std::wstring tip = L"SenBoard: ";
+    tip += win_l10n::TypingLanguageNativeName(m_typingLanguage);
+    if (m_typingLanguage == 0u) {
+        tip += m_isVni ? L" (VNI)" : L" (Telex)";
+    } else if (m_typingLanguage == 1u && m_latinAutoAccent) {
+        tip += L" (Auto-Fix)";
+    } else if (m_typingLanguage != 6u && m_latinAutoAccent) {
+        tip += L" (Auto-Accent)";
+    }
+    tip += L"\n";
+    tip += win_l10n::TrKey(
+        uiLang,
+        L"B\u1EA5m tr\u00E1i: \u0111\u1ED5i ng\u00F4n ng\u1EEF \u2022 B\u1EA5m ph\u1EA3i: Menu & C\u00E0i \u0111\u1EB7t",
+        L"Left-click: switch language \u2022 Right-click: Menu & Settings"
+    );
+    *pbstrToolTip = SysAllocString(tip.c_str());
     return (*pbstrToolTip != nullptr) ? S_OK : E_OUTOFMEMORY;
+    } catch (...) {
+        return E_OUTOFMEMORY;
+    }
+}
+
+template <typename AddItemFn, typename AddSepFn>
+static void PopulateLangMenuEntries(
+    uint32_t activeLang,
+    uint32_t enabledMask,
+    bool isVni,
+    bool latinAutoAccent,
+    win_l10n::UiLang uiLang,
+    AddItemFn &&addItem,
+    AddSepFn &&addSep
+) {
+    const uint32_t mask = NormalizeEnabledLanguagesMask(enabledMask) | (1u << NormalizeTypingLanguage(activeLang));
+    for (uint32_t i = 0u; i < 8u; ++i) {
+        if ((mask & (1u << i)) == 0u) continue;
+        addItem(vielotus_tsf_guard::kLangBarCmdLangBase + i, i == activeLang, win_l10n::TypingLanguageNativeName(i));
+    }
+    addSep();
+    if (activeLang == 0u) {
+        addItem(vielotus_tsf_guard::kLangBarCmdTelex, !isVni, L"Telex");
+        addItem(vielotus_tsf_guard::kLangBarCmdVni, isVni, L"VNI");
+        addSep();
+    } else if (activeLang != 6u) {
+        const wchar_t *toggleLabel = (activeLang == 1u)
+            ? win_l10n::StrAutoFixLabel(uiLang)
+            : win_l10n::StrAutoAccentLabel(uiLang);
+        addItem(vielotus_tsf_guard::kLangBarCmdLatinAutoAccent, latinAutoAccent, toggleLabel);
+        addSep();
+    }
+    const uint32_t clipMask = vielotus_win::WindowsNativeEngine::supportedClipboardModes(
+        static_cast<vielotus_win::TypingLanguage>(activeLang)
+    );
+    (void)clipMask;
+    addItem(vielotus_tsf_guard::kLangBarCmdOpenSettings, false, win_l10n::StrOpenSettingsMenu(uiLang));
+}
+
+static void AppendWin32ClipboardSubmenu(HMENU hParentMenu, uint32_t activeLang, win_l10n::UiLang uiLang) {
+    const uint32_t clipMask = vielotus_win::WindowsNativeEngine::supportedClipboardModes(
+        static_cast<vielotus_win::TypingLanguage>(activeLang)
+    );
+    if (clipMask == 0u) return;
+    HMENU hSub = CreatePopupMenu();
+    if (!hSub) return;
+
+    bool hasUniGroup = false;
+    auto appendEntry = [&](uint32_t bit, UINT cmdId, const wchar_t *label) {
+        if ((clipMask & (1u << bit)) != 0u) {
+            AppendMenuW(hSub, MF_STRING, cmdId, label);
+            return true;
+        }
+        return false;
+    };
+    hasUniGroup |= appendEntry(0u, vielotus_tsf_guard::kLangBarCmdClipboardNfd, win_l10n::StrClipboardNfdMenu(uiLang));
+    hasUniGroup |= appendEntry(3u, vielotus_tsf_guard::kLangBarCmdClipboardStripDiacritics, win_l10n::StrClipboardStripDiacriticsMenu(uiLang));
+    hasUniGroup |= appendEntry(4u, vielotus_tsf_guard::kLangBarCmdClipboardUppercase, win_l10n::StrClipboardUppercaseMenu(uiLang));
+    hasUniGroup |= appendEntry(5u, vielotus_tsf_guard::kLangBarCmdClipboardLowercase, win_l10n::StrClipboardLowercaseMenu(uiLang));
+    hasUniGroup |= appendEntry(6u, vielotus_tsf_guard::kLangBarCmdClipboardTitleCase, win_l10n::StrClipboardTitleCaseMenu(uiLang));
+
+    const uint32_t legacyMask = (1u << 1) | (1u << 2) | (1u << 7) | (1u << 8);
+    if ((clipMask & legacyMask) != 0u) {
+        if (hasUniGroup) AppendMenuW(hSub, MF_SEPARATOR, 0, nullptr);
+        appendEntry(1u, vielotus_tsf_guard::kLangBarCmdClipboardTcvn3, win_l10n::StrClipboardTcvn3Menu(uiLang));
+        appendEntry(2u, vielotus_tsf_guard::kLangBarCmdClipboardVni, win_l10n::StrClipboardVniMenu(uiLang));
+        appendEntry(7u, vielotus_tsf_guard::kLangBarCmdClipboardUnicodeToTcvn3, win_l10n::StrClipboardToTcvn3Menu(uiLang));
+        appendEntry(8u, vielotus_tsf_guard::kLangBarCmdClipboardUnicodeToVni, win_l10n::StrClipboardToVniMenu(uiLang));
+    }
+
+    AppendMenuW(hParentMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(hSub), win_l10n::StrClipboardSubmenu(uiLang));
+    AppendMenuW(hParentMenu, MF_SEPARATOR, 0, nullptr);
+}
+
+static void AppendTfClipboardSubmenu(ITfMenu *pMenu, uint32_t activeLang, win_l10n::UiLang uiLang) {
+    if (!pMenu) return;
+    const uint32_t clipMask = vielotus_win::WindowsNativeEngine::supportedClipboardModes(
+        static_cast<vielotus_win::TypingLanguage>(activeLang)
+    );
+    if (clipMask == 0u) return;
+
+    const wchar_t *subTitle = win_l10n::StrClipboardSubmenu(uiLang);
+    ITfMenu *pSubMenu = nullptr;
+    const ULONG subLen = subTitle ? static_cast<ULONG>(wcslen(subTitle)) : 0u;
+    const HRESULT hrSub = pMenu->AddMenuItem(0, TF_LBMENUF_SUBMENU, nullptr, nullptr, subTitle, subLen, &pSubMenu);
+    ITfMenu *targetMenu = (SUCCEEDED(hrSub) && pSubMenu != nullptr) ? pSubMenu : pMenu;
+
+    bool hasUniGroup = false;
+    auto appendTf = [&](uint32_t bit, UINT cmdId, const wchar_t *label) {
+        if ((clipMask & (1u << bit)) != 0u) {
+            AddTfMenuEntry(targetMenu, cmdId, 0u, label);
+            return true;
+        }
+        return false;
+    };
+    hasUniGroup |= appendTf(0u, vielotus_tsf_guard::kLangBarCmdClipboardNfd, win_l10n::StrClipboardNfdMenu(uiLang));
+    hasUniGroup |= appendTf(3u, vielotus_tsf_guard::kLangBarCmdClipboardStripDiacritics, win_l10n::StrClipboardStripDiacriticsMenu(uiLang));
+    hasUniGroup |= appendTf(4u, vielotus_tsf_guard::kLangBarCmdClipboardUppercase, win_l10n::StrClipboardUppercaseMenu(uiLang));
+    hasUniGroup |= appendTf(5u, vielotus_tsf_guard::kLangBarCmdClipboardLowercase, win_l10n::StrClipboardLowercaseMenu(uiLang));
+    hasUniGroup |= appendTf(6u, vielotus_tsf_guard::kLangBarCmdClipboardTitleCase, win_l10n::StrClipboardTitleCaseMenu(uiLang));
+
+    const uint32_t legacyMask = (1u << 1) | (1u << 2) | (1u << 7) | (1u << 8);
+    if ((clipMask & legacyMask) != 0u) {
+        if (hasUniGroup) AddTfMenuEntry(targetMenu, 0u, TF_LBMENUF_SEPARATOR, nullptr);
+        appendTf(1u, vielotus_tsf_guard::kLangBarCmdClipboardTcvn3, win_l10n::StrClipboardTcvn3Menu(uiLang));
+        appendTf(2u, vielotus_tsf_guard::kLangBarCmdClipboardVni, win_l10n::StrClipboardVniMenu(uiLang));
+        appendTf(7u, vielotus_tsf_guard::kLangBarCmdClipboardUnicodeToTcvn3, win_l10n::StrClipboardToTcvn3Menu(uiLang));
+        appendTf(8u, vielotus_tsf_guard::kLangBarCmdClipboardUnicodeToVni, win_l10n::StrClipboardToVniMenu(uiLang));
+    }
+
+    if (pSubMenu) {
+        pSubMenu->Release();
+    }
+    AddTfMenuEntry(pMenu, 0, TF_LBMENUF_SEPARATOR, nullptr);
 }
 
 STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click, POINT pt, const RECT *prcArea) {
     if (!m_pOwner) return S_OK;
+    AddRef();
+    try {
+    m_pOwner->SyncPreferencesIfStale(true, true);
 
     if (click == TF_LBI_CLK_LEFT) {
-        m_pOwner->ToggleVietnameseModeFromUi(nullptr);
+        if (m_pOwner) {
+            m_pOwner->CycleNextLanguageFromUi(nullptr);
+        }
+        Release();
         return S_OK;
     }
 
-    if (click == TF_LBI_CLK_RIGHT) {
+    if (click == TF_LBI_CLK_RIGHT && m_pOwner) {
         HWND hwndOwner = m_pOwner->GetFocusedContextWindow();
         if (!hwndOwner || !IsWindow(hwndOwner)) {
             hwndOwner = GetForegroundWindow();
         }
         if (!hwndOwner || !IsWindow(hwndOwner)) {
+            Release();
             return S_OK;
         }
 
         HMENU hMenu = CreatePopupMenu();
-        if (!hMenu) return S_OK;
+        if (!hMenu) {
+            Release();
+            return S_OK;
+        }
 
-        const bool isEn = win_l10n::ResolveWindowsIsEnglish(LoadUiLanguagePref());
-        const bool isVn = m_pOwner->IsVietnameseMode();
-        const bool isVni = m_pOwner->IsVniMode();
-
-        AppendMenuW(
-            hMenu,
-            MF_STRING | (isVn ? MF_CHECKED : MF_UNCHECKED),
-            vielotus_tsf_guard::kLangBarCmdVietnamese,
-            win_l10n::Tr(isEn, L"Ti\u1EBFng Vi\u1EC7t (B\u1EADt g\u00F5 d\u1EA5u)", L"Vietnamese (Typing On)")
-        );
-        AppendMenuW(
-            hMenu,
-            MF_STRING | (!isVn ? MF_CHECKED : MF_UNCHECKED),
-            vielotus_tsf_guard::kLangBarCmdEnglish,
-            win_l10n::Tr(isEn, L"Ti\u1EBFng Anh (T\u1EAFt g\u00F5 d\u1EA5u)", L"English (Typing Off)")
-        );
-        AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(
-            hMenu,
-            MF_STRING | (!isVni ? MF_CHECKED : MF_UNCHECKED),
-            vielotus_tsf_guard::kLangBarCmdTelex,
-            win_l10n::Tr(isEn, L"Ki\u1EC3u g\u00F5 Telex", L"Telex Input Method")
-        );
-        AppendMenuW(
-            hMenu,
-            MF_STRING | (isVni ? MF_CHECKED : MF_UNCHECKED),
-            vielotus_tsf_guard::kLangBarCmdVni,
-            win_l10n::Tr(isEn, L"Ki\u1EC3u g\u00F5 VNI", L"VNI Input Method")
-        );
-        AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(
-            hMenu,
-            MF_STRING,
-            vielotus_tsf_guard::kLangBarCmdOpenSettings,
-            win_l10n::Tr(isEn, L"M\u1EDF B\u1EA3ng \u0110i\u1EC1u Khi\u1EC3n SenBoard...", L"Open SenBoard Settings...")
+        const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(LoadUiLanguagePref());
+        const uint32_t activeLang = m_pOwner->GetTypingLanguage();
+        PopulateLangMenuEntries(
+            activeLang,
+            m_pOwner->GetEnabledLanguagesMask(),
+            m_pOwner->IsVniMode(),
+            m_pOwner->IsLatinAutoAccent(),
+            uiLang,
+            [hMenu, activeLang, uiLang](UINT cmdId, bool checked, const wchar_t *label) {
+                if (cmdId == vielotus_tsf_guard::kLangBarCmdOpenSettings) {
+                    AppendWin32ClipboardSubmenu(hMenu, activeLang, uiLang);
+                }
+                AppendMenuW(hMenu, MF_STRING | (checked ? MF_CHECKED : MF_UNCHECKED), cmdId, label);
+            },
+            [hMenu]() {
+                AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
+            }
         );
 
         int x = pt.x;
@@ -335,11 +466,11 @@ STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click, POINT pt, const RECT 
             y = prcArea->top;
         }
 
+        const UINT rtlMenuFlag = win_l10n::IsRtlUiLanguage(uiLang) ? TPM_LAYOUTRTL : 0u;
         SetForegroundWindow(hwndOwner);
-        AddRef();
         UINT wID = static_cast<UINT>(TrackPopupMenuEx(
             hMenu,
-            TPM_NONOTIFY | TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
+            TPM_NONOTIFY | TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | rtlMenuFlag,
             x, y, hwndOwner, nullptr
         ));
         PostMessageW(hwndOwner, WM_NULL, 0, 0);
@@ -348,79 +479,89 @@ STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click, POINT pt, const RECT 
         if (wID != 0 && m_pOwner) {
             m_pOwner->HandleLangBarMenuSelect(wID);
         }
-        Release();
     }
+    } catch (...) {
+    }
+    Release();
     return S_OK;
 }
 
 STDMETHODIMP CLangBarItemButton::InitMenu(ITfMenu *pMenu) {
     if (!pMenu) return E_INVALIDARG;
+    try {
+    if (m_pOwner) {
+        m_pOwner->SyncPreferencesIfStale(true, false);
+    }
 
-    const bool isEn = win_l10n::ResolveWindowsIsEnglish(LoadUiLanguagePref());
-    const bool isVn = m_pOwner ? m_pOwner->IsVietnameseMode() : m_isVietnamese;
+    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(LoadUiLanguagePref());
+    const uint32_t activeLang = m_pOwner ? m_pOwner->GetTypingLanguage() : m_typingLanguage;
+    const uint32_t enabledMask = m_pOwner ? m_pOwner->GetEnabledLanguagesMask() : m_enabledLanguagesMask;
     const bool isVni = m_pOwner ? m_pOwner->IsVniMode() : m_isVni;
+    const bool latinAutoAccent = m_pOwner ? m_pOwner->IsLatinAutoAccent() : m_latinAutoAccent;
 
-    AddTfMenuEntry(
-        pMenu,
-        vielotus_tsf_guard::kLangBarCmdVietnamese,
-        isVn ? TF_LBMENUF_RADIOCHECKED : 0u,
-        win_l10n::Tr(isEn, L"Ti\u1EBFng Vi\u1EC7t (B\u1EADt g\u00F5 d\u1EA5u)", L"Vietnamese (Typing On)")
-    );
-    AddTfMenuEntry(
-        pMenu,
-        vielotus_tsf_guard::kLangBarCmdEnglish,
-        !isVn ? TF_LBMENUF_RADIOCHECKED : 0u,
-        win_l10n::Tr(isEn, L"Ti\u1EBFng Anh (T\u1EAFt g\u00F5 d\u1EA5u)", L"English (Typing Off)")
-    );
-    AddTfMenuEntry(pMenu, 0, TF_LBMENUF_SEPARATOR, nullptr);
-    AddTfMenuEntry(
-        pMenu,
-        vielotus_tsf_guard::kLangBarCmdTelex,
-        !isVni ? TF_LBMENUF_RADIOCHECKED : 0u,
-        win_l10n::Tr(isEn, L"Ki\u1EC3u g\u00F5 Telex", L"Telex Input Method")
-    );
-    AddTfMenuEntry(
-        pMenu,
-        vielotus_tsf_guard::kLangBarCmdVni,
-        isVni ? TF_LBMENUF_RADIOCHECKED : 0u,
-        win_l10n::Tr(isEn, L"Ki\u1EC3u g\u00F5 VNI", L"VNI Input Method")
-    );
-    AddTfMenuEntry(pMenu, 0, TF_LBMENUF_SEPARATOR, nullptr);
-    AddTfMenuEntry(
-        pMenu,
-        vielotus_tsf_guard::kLangBarCmdOpenSettings,
-        0u,
-        win_l10n::Tr(isEn, L"M\u1EDF B\u1EA3ng \u0110i\u1EC1u Khi\u1EC3n Sen Vi\u1EC7t...", L"Open Sen Vi\u1EC7t Settings...")
+    PopulateLangMenuEntries(
+        activeLang,
+        enabledMask,
+        isVni,
+        latinAutoAccent,
+        uiLang,
+        [pMenu, activeLang, uiLang](UINT cmdId, bool checked, const wchar_t *label) {
+            if (cmdId == vielotus_tsf_guard::kLangBarCmdOpenSettings) {
+                AppendTfClipboardSubmenu(pMenu, activeLang, uiLang);
+            }
+            AddTfMenuEntry(pMenu, cmdId, checked ? TF_LBMENUF_RADIOCHECKED : 0u, label);
+        },
+        [pMenu]() {
+            AddTfMenuEntry(pMenu, 0, TF_LBMENUF_SEPARATOR, nullptr);
+        }
     );
 
     return S_OK;
+    } catch (...) {
+        return E_FAIL;
+    }
 }
 
 STDMETHODIMP CLangBarItemButton::OnMenuSelect(UINT wID) {
+    try {
     if (m_pOwner) {
         m_pOwner->HandleLangBarMenuSelect(wID);
     }
     return S_OK;
+    } catch (...) {
+        return E_FAIL;
+    }
 }
 
 STDMETHODIMP CLangBarItemButton::GetIcon(HICON *phIcon) {
     if (!phIcon) return E_INVALIDARG;
+    *phIcon = nullptr;
+    try {
+    if (m_pOwner) {
+        m_pOwner->SyncPreferencesIfStale(true, false);
+    }
     const int size = ResolveLangBarIconSize();
-    const bool isVietnameseBadge =
-        (vielotus_tsf_guard::ResolveLangBarIconKind(m_isVietnamese) ==
-         vielotus_tsf_guard::LangBarIconKind::VietnameseIndigoBadge);
-    *phIcon = CreateModeBadgeIcon(isVietnameseBadge, size);
+    *phIcon = CreateModeBadgeIcon(m_typingLanguage, m_isBypassed, size);
     return (*phIcon != nullptr) ? S_OK : E_FAIL;
+    } catch (...) {
+        *phIcon = nullptr;
+        return E_FAIL;
+    }
 }
 
 STDMETHODIMP CLangBarItemButton::GetText(BSTR *pbstrText) {
     if (!pbstrText) return E_INVALIDARG;
-    const bool isEn = win_l10n::ResolveWindowsIsEnglish(LoadUiLanguagePref());
-    const WCHAR *txt = m_isVietnamese
-        ? win_l10n::Tr(isEn, L"Ti\u1EBFng Vi\u1EC7t", L"Vietnamese")
-        : win_l10n::Tr(isEn, L"Ti\u1EBFng Anh", L"English");
+    *pbstrText = nullptr;
+    try {
+    if (m_pOwner) {
+        m_pOwner->SyncPreferencesIfStale(true, false);
+    }
+    const WCHAR *txt = win_l10n::TypingLanguageNativeName(m_typingLanguage);
     *pbstrText = SysAllocString(txt);
     return (*pbstrText != nullptr) ? S_OK : E_OUTOFMEMORY;
+    } catch (...) {
+        return E_OUTOFMEMORY;
+    }
 }
 
 STDMETHODIMP CLangBarItemButton::AdviseSink(REFIID riid, IUnknown *punk, DWORD *pdwCookie) {
@@ -452,17 +593,32 @@ STDMETHODIMP CLangBarItemButton::UnadviseSink(DWORD dwCookie) {
     return S_OK;
 }
 
-void CLangBarItemButton::UpdateState(bool isVietnamese, bool isVni, bool forceNotify) {
-    const bool shouldNotify = vielotus_tsf_guard::ShouldNotifyLangBarUpdate(
-        m_isVietnamese,
-        m_isVni,
-        isVietnamese,
-        isVni,
-        forceNotify
-    );
-    m_isVietnamese = isVietnamese;
+void CLangBarItemButton::UpdateState(
+    uint32_t typingLanguage,
+    uint32_t enabledMask,
+    bool isVni,
+    bool latinAutoAccent,
+    bool isBypassed,
+    bool forceNotify,
+    bool notifySink
+) {
+    const uint32_t normLang = NormalizeTypingLanguage(typingLanguage);
+    const uint32_t normMask = NormalizeEnabledLanguagesMask(enabledMask) | (1u << normLang);
+    const bool normVn = (normLang == 0u && !isBypassed);
+    const bool changed = forceNotify ||
+                         (m_typingLanguage != normLang) ||
+                         (m_enabledLanguagesMask != normMask) ||
+                         (m_isVni != isVni) ||
+                         (m_latinAutoAccent != latinAutoAccent) ||
+                         (m_isBypassed != isBypassed) ||
+                         (m_isVietnamese != normVn);
+    m_typingLanguage = normLang;
+    m_enabledLanguagesMask = normMask;
+    m_isVietnamese = normVn;
     m_isVni = isVni;
-    if (shouldNotify && m_pSink) {
+    m_latinAutoAccent = latinAutoAccent;
+    m_isBypassed = isBypassed;
+    if (notifySink && changed && m_pSink) {
         m_pSink->OnUpdate(TF_LBI_ICON | TF_LBI_TOOLTIP | TF_LBI_TEXT | TF_LBI_STATUS);
     }
 }

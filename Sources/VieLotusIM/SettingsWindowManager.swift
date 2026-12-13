@@ -5,6 +5,7 @@ import SwiftUI
 
 final class SettingsWindowManager: NSObject, NSWindowDelegate {
     static let shared = SettingsWindowManager()
+    static let preferredContentSize = NSSize(width: 740, height: 624)
     static let openFeedbackSheetNotification = Notification.Name("org.vielotus.inputmethod.openFeedbackSheet")
 
     private var window: NSWindow?
@@ -19,10 +20,13 @@ final class SettingsWindowManager: NSObject, NSWindowDelegate {
 
     func showSettingsWindow() {
         DispatchQueue.main.async {
+            if let frontID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier {
+                VieLotusIMController.recordExternalAppBundleID(frontID)
+            }
             NSApp.setActivationPolicy(.regular)
 
             if let existingWindow = self.window {
-                existingWindow.setContentSize(NSSize(width: 640, height: 524))
+                existingWindow.setContentSize(Self.preferredContentSize)
                 self.bringWindowToFront(existingWindow)
                 return
             }
@@ -31,7 +35,7 @@ final class SettingsWindowManager: NSObject, NSWindowDelegate {
             let hostingController = NSHostingController(rootView: settingsView)
 
             let newWindow = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 640, height: 524),
+                contentRect: NSRect(origin: .zero, size: Self.preferredContentSize),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
@@ -42,8 +46,8 @@ final class SettingsWindowManager: NSObject, NSWindowDelegate {
             newWindow.isMovableByWindowBackground = true
             newWindow.collectionBehavior.insert([.moveToActiveSpace, .fullScreenAuxiliary])
             newWindow.contentViewController = hostingController
-            newWindow.setContentSize(NSSize(width: 640, height: 524))
-            newWindow.contentMinSize = NSSize(width: 640, height: 524)
+            newWindow.setContentSize(Self.preferredContentSize)
+            newWindow.contentMinSize = Self.preferredContentSize
             self.centerWindowOnActiveScreen(newWindow)
             newWindow.isReleasedWhenClosed = false
             newWindow.delegate = self

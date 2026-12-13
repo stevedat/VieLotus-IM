@@ -1,5 +1,5 @@
 Name:           vielotus
-Version:        2.1.2
+Version:        2.1.3
 Release:        1%{?dist}
 Summary:        VieLotusIM (Sen Viet) — Next-Gen Vietnamese Input Method for IBus & Fcitx5
 License:        GPL-3.0-only AND FSFAP
@@ -126,6 +126,9 @@ install -Dm644 CrossPlatform/packaging/linux/org.vielotus.VieLotus.metainfo.xml 
 %{_datadir}/icons/hicolor/*/apps/fcitx-vielotus.png
 
 %changelog
+* Sun Dec 13 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.3-1
+- Release 2.1.3: Full desktop feature parity across macOS, Windows & Linux — 15 UI languages (with Arabic RTL on Windows), 8 offline typing languages backed by MIT/DFSG-clean global-latin-autocorrect lexicon, Advanced Vietnamese settings (modern oà/uý vs òa/úy & Extended Telex w->ư), portable .senviet.json macro sync, and SHA-256 verified desktop updater
+
 * Sun Dec 13 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.2-1
 - Release 2.1.2: Multi-layout & CJK hardware keyboard preservation across macOS, Windows TSF & Linux IBus/Fcitx5 (JIS, Korean, Chinese, European Dead Keys/AltGr/AZERTY/QWERTZ/UK), plus Debian/Ubuntu multi-DE activation hardening and zombie-safe process checks
 

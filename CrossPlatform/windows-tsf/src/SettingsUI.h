@@ -12,6 +12,7 @@
 using VieLotusActivateProfilesFn = void (*)(bool forceLangListSync);
 
 void SyncStartWithWindowsRegistry(bool enable);
+bool ConvertWindowsClipboardCharset(HWND hwndOwner, uint32_t charsetMode, uint32_t typingLanguage);
 void BringSettingsWindowToFront(HWND hwnd);
 bool WakeExistingSettingsWindow();
 void ShowVieLotusSettingsDialog(

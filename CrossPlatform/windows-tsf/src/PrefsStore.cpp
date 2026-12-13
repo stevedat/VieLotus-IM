@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 #include "PrefsStore.h"
 #include "TsfGameGuardLogic.h"
+#include <aclapi.h>
+#include <sddl.h>
 #include <atomic>
 #include <cstring>
 
@@ -15,16 +17,98 @@ const WCHAR c_szPrefsGrammarProfileVal[]   = L"SenFlexProfile";
 const WCHAR c_szPrefsMacroEnabledVal[]     = L"MacroEnabled";
 const WCHAR c_szPrefsDeveloperModeVal[]    = L"DeveloperMode";
 const WCHAR c_szPrefsQuickTelexVal[]       = L"QuickTelex";
+const WCHAR c_szPrefsExtendedTelexWVal[]   = L"ExtendedTelexW";
 const WCHAR c_szPrefsRelaxedCodaVal[]      = L"RelaxedCoda";
 const WCHAR c_szPrefsAutoBypassRemoteVal[] = L"AutoBypassRemoteApps";
 const WCHAR c_szPrefsStartWithWindowsVal[] = L"StartWithWindows";
 const WCHAR c_szPrefsUiLanguageVal[]       = L"UiLanguage";
+const WCHAR c_szPrefsTypingLanguageVal[]   = L"TypingLanguage";
+const WCHAR c_szPrefsEnabledLanguagesVal[] = L"EnabledLanguagesMask";
+const WCHAR c_szPrefsLatinAutoAccentVal[]  = L"LatinAutoAccent";
+const WCHAR c_szPrefsHideUnderlineVal[]    = L"HideUnderline";
+const WCHAR c_szPrefsToggleHotkeyModeVal[] = L"ToggleHotkeyMode";
+const WCHAR c_szPrefsPerAppLanguageVal[]   = L"PerAppLanguageMemory";
 const WCHAR c_szPrefsDefaultMigrationVal[] = L"DefaultPrefsMigrationVer";
 const WCHAR c_szPrefsUpdatedBySettingsVal[] = L"PrefsUpdatedBySettings";
 const WCHAR c_szPrefsSettingsRevisionVal[] = L"SettingsRevision";
 const WCHAR c_szPrefsInputMethodRevisionVal[] = L"InputMethodRevision";
 
 std::atomic<uint32_t> g_localPrefsRevision{1};
+std::atomic<uint32_t> g_processLocalTypingLanguage{0xFFFFFFFFu};
+std::atomic<bool> g_prefsAppContainerAclEnsured{false};
+
+bool GrantAppContainerReadOnRegSubKey(LPCWSTR subKeyPath) {
+    if (!subKeyPath || subKeyPath[0] == L'\0') return false;
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            subKeyPath,
+            0,
+            KEY_READ | READ_CONTROL | WRITE_DAC,
+            &hKey
+        ) != ERROR_SUCCESS || !hKey) {
+        return false;
+    }
+
+    PSID sidAllApps = nullptr;
+    PSID sidRestrictedApps = nullptr;
+    BOOL ok1 = ConvertStringSidToSidW(L"S-1-15-2-1", &sidAllApps);
+    BOOL ok2 = ConvertStringSidToSidW(L"S-1-15-2-2", &sidRestrictedApps);
+
+    EXPLICIT_ACCESSW ea[2] = {};
+    ULONG count = 0;
+    auto addSid = [&](PSID sid) {
+        if (!sid) return;
+        EXPLICIT_ACCESSW &entry = ea[count++];
+        entry.grfAccessPermissions = KEY_READ;
+        entry.grfAccessMode = GRANT_ACCESS;
+        entry.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+        entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+        entry.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+        entry.Trustee.ptstrName = reinterpret_cast<LPWSTR>(sid);
+    };
+    if (ok1) addSid(sidAllApps);
+    if (ok2) addSid(sidRestrictedApps);
+
+    bool succeeded = false;
+    if (count > 0) {
+        PACL oldDacl = nullptr;
+        PSECURITY_DESCRIPTOR pSD = nullptr;
+        DWORD status = GetSecurityInfo(
+            hKey,
+            SE_REGISTRY_KEY,
+            DACL_SECURITY_INFORMATION,
+            nullptr,
+            nullptr,
+            &oldDacl,
+            nullptr,
+            &pSD
+        );
+        if (status == ERROR_SUCCESS) {
+            PACL newDacl = nullptr;
+            status = SetEntriesInAclW(count, ea, oldDacl, &newDacl);
+            if (status == ERROR_SUCCESS && newDacl) {
+                status = SetSecurityInfo(
+                    hKey,
+                    SE_REGISTRY_KEY,
+                    DACL_SECURITY_INFORMATION,
+                    nullptr,
+                    nullptr,
+                    newDacl,
+                    nullptr
+                );
+                succeeded = (status == ERROR_SUCCESS);
+                LocalFree(newDacl);
+            }
+            if (pSD) LocalFree(pSD);
+        }
+    }
+
+    if (sidAllApps) LocalFree(sidAllApps);
+    if (sidRestrictedApps) LocalFree(sidRestrictedApps);
+    RegCloseKey(hKey);
+    return succeeded;
+}
 
 bool ReadRegDword(HKEY hKey, LPCWSTR valName, DWORD &outVal) {
     DWORD cbData = sizeof(outVal);
@@ -104,11 +188,30 @@ void EnsureDefaultPrefsInitializedOnce() {
         WriteRegDword(hKey, c_szPrefsDefaultMigrationVal, 13u);
         WriteRegDword(hKey, c_szPrefsStartWithWindowsVal, 1u);
     }
+    if (!ReadRegDword(hKey, c_szPrefsDefaultMigrationVal, migVer) ||
+        migVer < vielotus_tsf_guard::kCurrentPrefsMigrationVersion) {
+        // One-time v2.0.11+ zero-underline default migration:
+        // Default HideUnderline to ON (Direct Mode on normal apps + TF_LS_NONE on mandatory-composition hosts).
+        WriteRegDword(hKey, c_szPrefsDefaultMigrationVal, vielotus_tsf_guard::kCurrentPrefsMigrationVersion);
+        WriteRegDword(hKey, c_szPrefsHideUnderlineVal, 1u);
+    }
 
     RegCloseKey(hKey);
+    EnsurePrefsRegistryAppContainerReadable();
 }
 
 } // namespace
+
+void EnsurePrefsRegistryAppContainerReadable() {
+    if (g_prefsAppContainerAclEnsured.load(std::memory_order_relaxed)) {
+        return;
+    }
+    if (GrantAppContainerReadOnRegSubKey(kVieLotusPrefsSubKey)) {
+        GrantAppContainerReadOnRegSubKey(kVieLotusPrefsAppBypassSubKey);
+        GrantAppContainerReadOnRegSubKey(kVieLotusPrefsAppLanguageSubKey);
+        g_prefsAppContainerAclEnsured.store(true, std::memory_order_relaxed);
+    }
+}
 
 uint32_t GetLocalPrefsRevision() {
     return g_localPrefsRevision.load(std::memory_order_relaxed);
@@ -144,7 +247,7 @@ uint32_t LoadUiLanguagePref() {
     DWORD dwVal = 0;
     const bool ok = ReadRegDword(hKey, c_szPrefsUiLanguageVal, dwVal);
     RegCloseKey(hKey);
-    return (ok && dwVal <= 2u) ? static_cast<uint32_t>(dwVal) : 0u;
+    return (ok && dwVal <= 8u) ? static_cast<uint32_t>(dwVal) : 0u;
 }
 
 bool LoadPersistedVniPreference(bool &outIsVni) {
@@ -180,7 +283,13 @@ void SavePersistedVniPreference(bool isVni) {
         if (ReadRegDword(hKey, c_szPrefsStartWithWindowsVal, startWithWinVal)) {
             startWithWindowsEnabled = (startWithWinVal != 0u);
         }
-        WriteRegDword(hKey, c_szPrefsDefaultMigrationVal, 13u);
+        DWORD existingMigVer = 0u;
+        ReadRegDword(hKey, c_szPrefsDefaultMigrationVal, existingMigVer);
+        WriteRegDword(
+            hKey,
+            c_szPrefsDefaultMigrationVal,
+            vielotus_tsf_guard::ResolveNextPrefsMigrationVersion(static_cast<uint32_t>(existingMigVer))
+        );
         WriteRegDword(hKey, c_szPrefsInputMethodVal, isVni ? 1u : 0u);
         DWORD curImRev = 0;
         ReadRegDword(hKey, c_szPrefsInputMethodRevisionVal, curImRev);
@@ -190,8 +299,8 @@ void SavePersistedVniPreference(bool isVni) {
         RegCloseKey(hKey);
     }
 
-    // Keep Windows User Profile InputMethodOverride (when StartWithWindows is ON) and vi-VN tip order synced
-    LPCWSTR preferredTipString = isVni ? kTipVniLayoutString : kTipTelexLayoutString;
+    // Keep Windows User Profile InputMethodOverride (when StartWithWindows is ON) synced to the single SenBoard profile
+    LPCWSTR preferredTipString = kTipTelexLayoutString;
     if (startWithWindowsEnabled) {
         HKEY hUserProfile = nullptr;
         if (RegOpenKeyExW(
@@ -220,8 +329,8 @@ void SavePersistedVniPreference(bool isVni) {
             KEY_SET_VALUE,
             &hViKey
         ) == ERROR_SUCCESS && hViKey) {
-        WriteRegDword(hViKey, kTipTelexLayoutString, isVni ? 2u : 1u);
-        WriteRegDword(hViKey, kTipVniLayoutString, isVni ? 1u : 2u);
+        RegDeleteValueW(hViKey, kTipVniLayoutString);
+        WriteRegDword(hViKey, kTipTelexLayoutString, 1u);
         RegCloseKey(hViKey);
     }
 
@@ -288,6 +397,9 @@ void LoadVieLotusPrefs(VieLotusWindowsPrefs &outPrefs) {
     if (ReadRegDword(hKey, c_szPrefsQuickTelexVal, dwVal)) {
         outPrefs.quickTelex = (dwVal != 0);
     }
+    if (ReadRegDword(hKey, c_szPrefsExtendedTelexWVal, dwVal)) {
+        outPrefs.extendedTelexW = (dwVal != 0);
+    }
     if (ReadRegDword(hKey, c_szPrefsRelaxedCodaVal, dwVal)) {
         outPrefs.relaxedCoda = (dwVal != 0);
     }
@@ -298,12 +410,47 @@ void LoadVieLotusPrefs(VieLotusWindowsPrefs &outPrefs) {
         outPrefs.startWithWindows = (dwVal != 0);
     }
     if (ReadRegDword(hKey, c_szPrefsUiLanguageVal, dwVal)) {
-        outPrefs.uiLanguage = (dwVal <= 2u) ? static_cast<uint32_t>(dwVal) : 0u;
+        outPrefs.uiLanguage = (dwVal <= 15u) ? static_cast<uint32_t>(dwVal) : 0u;
     }
+    bool hasTypingLang = ReadRegDword(hKey, c_szPrefsTypingLanguageVal, dwVal);
+    if (hasTypingLang) {
+        outPrefs.typingLanguage = NormalizeTypingLanguage(static_cast<uint32_t>(dwVal));
+    } else {
+        outPrefs.typingLanguage = outPrefs.vietnameseEnabled ? 0u : 1u;
+    }
+    if (ReadRegDword(hKey, c_szPrefsEnabledLanguagesVal, dwVal)) {
+        outPrefs.enabledLanguagesMask = NormalizeEnabledLanguagesMask(static_cast<uint32_t>(dwVal));
+    }
+    outPrefs.enabledLanguagesMask |= (1u << outPrefs.typingLanguage);
+    if (ReadRegDword(hKey, c_szPrefsLatinAutoAccentVal, dwVal)) {
+        outPrefs.latinAutoAccent = (dwVal != 0);
+    }
+    if (ReadRegDword(hKey, c_szPrefsHideUnderlineVal, dwVal)) {
+        outPrefs.hideUnderline = (dwVal != 0);
+    }
+    if (ReadRegDword(hKey, c_szPrefsToggleHotkeyModeVal, dwVal)) {
+        outPrefs.toggleHotkeyMode = NormalizeToggleHotkeyMode(static_cast<uint32_t>(dwVal));
+    }
+    if (ReadRegDword(hKey, c_szPrefsPerAppLanguageVal, dwVal)) {
+        outPrefs.perAppLanguageMemory = (dwVal != 0);
+    }
+    outPrefs.vietnameseEnabled = (outPrefs.typingLanguage == 0u);
     RegCloseKey(hKey);
 }
 
 void SaveVieLotusPrefs(const VieLotusWindowsPrefs &prefs, bool fromSettingsApp) {
+    VieLotusWindowsPrefs normalized = prefs;
+    if (fromSettingsApp || prefs.typingLanguage <= 7u) {
+        normalized.typingLanguage = NormalizeTypingLanguage(prefs.typingLanguage);
+    }
+    if (!prefs.vietnameseEnabled && normalized.typingLanguage == 0u && !fromSettingsApp) {
+        normalized.typingLanguage = 1u;
+    }
+    normalized.vietnameseEnabled = (normalized.typingLanguage == 0u);
+    normalized.enabledLanguagesMask = NormalizeEnabledLanguagesMask(prefs.enabledLanguagesMask) | (1u << normalized.typingLanguage);
+    normalized.uiLanguage = (prefs.uiLanguage <= 15u) ? prefs.uiLanguage : 0u;
+    normalized.toggleHotkeyMode = NormalizeToggleHotkeyMode(prefs.toggleHotkeyMode);
+
     bool inputMethodChanged = false;
     HKEY hKey = nullptr;
     if (RegCreateKeyExW(
@@ -319,25 +466,43 @@ void SaveVieLotusPrefs(const VieLotusWindowsPrefs &prefs, bool fromSettingsApp) 
         ) == ERROR_SUCCESS && hKey) {
         DWORD prevInputMethod = 0;
         const bool hadPrevInputMethod = ReadRegDword(hKey, c_szPrefsInputMethodVal, prevInputMethod);
-        inputMethodChanged = !hadPrevInputMethod || ((prevInputMethod == 1u) != prefs.isVni);
+        inputMethodChanged = !hadPrevInputMethod || ((prevInputMethod == 1u) != normalized.isVni);
 
         DWORD prevVnEnabled = 1u;
         const bool hadPrevVnEnabled = ReadRegDword(hKey, c_szPrefsVnEnabledVal, prevVnEnabled);
-        const bool vnModeChanged = !hadPrevVnEnabled || ((prevVnEnabled != 0u) != prefs.vietnameseEnabled);
+        DWORD prevTypingLang = 0u;
+        const bool hadPrevTypingLang = ReadRegDword(hKey, c_szPrefsTypingLanguageVal, prevTypingLang);
+        const bool vnModeChanged = !hadPrevVnEnabled ||
+                                   ((prevVnEnabled != 0u) != normalized.vietnameseEnabled) ||
+                                   !hadPrevTypingLang ||
+                                   (prevTypingLang != normalized.typingLanguage);
 
-        WriteRegDword(hKey, c_szPrefsDefaultMigrationVal, 13u);
-        WriteRegDword(hKey, c_szPrefsInputMethodVal, prefs.isVni ? 1u : 0u);
-        WriteRegDword(hKey, c_szPrefsVnEnabledVal, prefs.vietnameseEnabled ? 1u : 0u);
-        WriteRegDword(hKey, c_szPrefsSmartBilingualVal, prefs.smartBilingual ? 1u : 0u);
-        WriteRegDword(hKey, c_szPrefsModernOrthoVal, prefs.modernOrthography ? 1u : 0u);
-        WriteRegDword(hKey, c_szPrefsGrammarProfileVal, prefs.senFlex ? 1u : 0u);
-        WriteRegDword(hKey, c_szPrefsMacroEnabledVal, prefs.macroEnabled ? 1u : 0u);
-        WriteRegDword(hKey, c_szPrefsDeveloperModeVal, prefs.developerMode ? 1u : 0u);
-        WriteRegDword(hKey, c_szPrefsQuickTelexVal, prefs.quickTelex ? 1u : 0u);
-        WriteRegDword(hKey, c_szPrefsRelaxedCodaVal, prefs.relaxedCoda ? 1u : 0u);
-        WriteRegDword(hKey, c_szPrefsAutoBypassRemoteVal, prefs.autoBypassRemoteApps ? 1u : 0u);
-        WriteRegDword(hKey, c_szPrefsStartWithWindowsVal, prefs.startWithWindows ? 1u : 0u);
-        WriteRegDword(hKey, c_szPrefsUiLanguageVal, (prefs.uiLanguage <= 2u) ? prefs.uiLanguage : 0u);
+        DWORD existingMigVer = 0u;
+        ReadRegDword(hKey, c_szPrefsDefaultMigrationVal, existingMigVer);
+        WriteRegDword(
+            hKey,
+            c_szPrefsDefaultMigrationVal,
+            vielotus_tsf_guard::ResolveNextPrefsMigrationVersion(static_cast<uint32_t>(existingMigVer))
+        );
+        WriteRegDword(hKey, c_szPrefsInputMethodVal, normalized.isVni ? 1u : 0u);
+        WriteRegDword(hKey, c_szPrefsVnEnabledVal, normalized.vietnameseEnabled ? 1u : 0u);
+        WriteRegDword(hKey, c_szPrefsSmartBilingualVal, normalized.smartBilingual ? 1u : 0u);
+        WriteRegDword(hKey, c_szPrefsModernOrthoVal, normalized.modernOrthography ? 1u : 0u);
+        WriteRegDword(hKey, c_szPrefsGrammarProfileVal, normalized.senFlex ? 1u : 0u);
+        WriteRegDword(hKey, c_szPrefsMacroEnabledVal, normalized.macroEnabled ? 1u : 0u);
+        WriteRegDword(hKey, c_szPrefsDeveloperModeVal, normalized.developerMode ? 1u : 0u);
+        WriteRegDword(hKey, c_szPrefsQuickTelexVal, normalized.quickTelex ? 1u : 0u);
+        WriteRegDword(hKey, c_szPrefsExtendedTelexWVal, normalized.extendedTelexW ? 1u : 0u);
+        WriteRegDword(hKey, c_szPrefsRelaxedCodaVal, normalized.relaxedCoda ? 1u : 0u);
+        WriteRegDword(hKey, c_szPrefsAutoBypassRemoteVal, normalized.autoBypassRemoteApps ? 1u : 0u);
+        WriteRegDword(hKey, c_szPrefsStartWithWindowsVal, normalized.startWithWindows ? 1u : 0u);
+        WriteRegDword(hKey, c_szPrefsUiLanguageVal, normalized.uiLanguage);
+        WriteRegDword(hKey, c_szPrefsTypingLanguageVal, normalized.typingLanguage);
+        WriteRegDword(hKey, c_szPrefsEnabledLanguagesVal, normalized.enabledLanguagesMask);
+        WriteRegDword(hKey, c_szPrefsLatinAutoAccentVal, normalized.latinAutoAccent ? 1u : 0u);
+        WriteRegDword(hKey, c_szPrefsHideUnderlineVal, normalized.hideUnderline ? 1u : 0u);
+        WriteRegDword(hKey, c_szPrefsToggleHotkeyModeVal, normalized.toggleHotkeyMode);
+        WriteRegDword(hKey, c_szPrefsPerAppLanguageVal, normalized.perAppLanguageMemory ? 1u : 0u);
         if (vielotus_tsf_guard::ShouldBumpSettingsRevisionOnSave(fromSettingsApp, vnModeChanged)) {
             DWORD curRev = 0;
             ReadRegDword(hKey, c_szPrefsSettingsRevisionVal, curRev);
@@ -345,9 +510,10 @@ void SaveVieLotusPrefs(const VieLotusWindowsPrefs &prefs, bool fromSettingsApp) 
             WriteRegDword(hKey, c_szPrefsSettingsRevisionVal, nextRev);
         }
         RegCloseKey(hKey);
+        EnsurePrefsRegistryAppContainerReadable();
     }
     if (fromSettingsApp || inputMethodChanged) {
-        SavePersistedVniPreference(prefs.isVni);
+        SavePersistedVniPreference(normalized.isVni);
     } else {
         g_localPrefsRevision.fetch_add(1, std::memory_order_relaxed);
     }
@@ -368,7 +534,29 @@ bool LoadPerAppBypassPreference(const wchar_t *exeName, bool &outBypass) {
     return ok;
 }
 
-void SavePerAppBypassPreference(const wchar_t *exeName, bool bypass) {
+void BumpSettingsRevision() {
+    HKEY hKey = nullptr;
+    if (RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            kVieLotusPrefsSubKey,
+            0,
+            nullptr,
+            REG_OPTION_NON_VOLATILE,
+            KEY_READ | KEY_WRITE,
+            nullptr,
+            &hKey,
+            nullptr
+        ) == ERROR_SUCCESS && hKey) {
+        DWORD curRev = 0;
+        ReadRegDword(hKey, c_szPrefsSettingsRevisionVal, curRev);
+        DWORD nextRev = (curRev == 0xFFFFFFFFu) ? 1u : (curRev + 1u);
+        WriteRegDword(hKey, c_szPrefsSettingsRevisionVal, nextRev);
+        RegCloseKey(hKey);
+    }
+    g_localPrefsRevision.fetch_add(1, std::memory_order_relaxed);
+}
+
+void SavePerAppBypassPreference(const wchar_t *exeName, bool bypass, bool bumpSettingsRevision) {
     if (!exeName || exeName[0] == L'\0') return;
     HKEY hKey = nullptr;
     if (RegCreateKeyExW(
@@ -377,15 +565,124 @@ void SavePerAppBypassPreference(const wchar_t *exeName, bool bypass) {
             0,
             nullptr,
             REG_OPTION_NON_VOLATILE,
-            KEY_WRITE,
+            KEY_READ | KEY_WRITE,
             nullptr,
             &hKey,
             nullptr
         ) == ERROR_SUCCESS && hKey) {
-        WriteRegDword(hKey, exeName, bypass ? 1u : 0u);
+        DWORD existingVal = 0;
+        const bool alreadyPresent = ReadRegDword(hKey, exeName, existingVal);
+        bool allowWrite = alreadyPresent;
+        if (!allowWrite) {
+            DWORD valueCount = 0;
+            if (RegQueryInfoKeyW(
+                    hKey, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                    &valueCount, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS) {
+                allowWrite = (valueCount < 128u);
+            }
+        }
+        if (allowWrite) {
+            WriteRegDword(hKey, exeName, bypass ? 1u : 0u);
+        }
         RegCloseKey(hKey);
     }
-    g_localPrefsRevision.fetch_add(1, std::memory_order_relaxed);
+    if (bumpSettingsRevision) {
+        BumpSettingsRevision();
+    } else {
+        g_localPrefsRevision.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+void ClearPerAppBypassPreference(const wchar_t *exeName, bool bumpSettingsRevision) {
+    if (!exeName || exeName[0] == L'\0') return;
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            kVieLotusPrefsAppBypassSubKey,
+            0,
+            KEY_SET_VALUE,
+            &hKey
+        ) == ERROR_SUCCESS && hKey) {
+        RegDeleteValueW(hKey, exeName);
+        RegCloseKey(hKey);
+    }
+    if (bumpSettingsRevision) {
+        BumpSettingsRevision();
+    } else {
+        g_localPrefsRevision.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+bool LoadPerAppLanguagePreference(const wchar_t *exeName, uint32_t &outLang) {
+    if (!exeName || exeName[0] == L'\0') return false;
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kVieLotusPrefsAppLanguageSubKey, 0, KEY_READ, &hKey) != ERROR_SUCCESS || !hKey) {
+        return false;
+    }
+    DWORD dwVal = 0;
+    const bool ok = ReadRegDword(hKey, exeName, dwVal);
+    RegCloseKey(hKey);
+    if (ok && dwVal <= 7u) {
+        outLang = static_cast<uint32_t>(dwVal);
+        return true;
+    }
+    return false;
+}
+
+void SavePerAppLanguagePreference(const wchar_t *exeName, uint32_t lang) {
+    if (!exeName || exeName[0] == L'\0') return;
+    const uint32_t normLang = NormalizeTypingLanguage(lang);
+    HKEY hKey = nullptr;
+    if (RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            kVieLotusPrefsAppLanguageSubKey,
+            0,
+            nullptr,
+            REG_OPTION_NON_VOLATILE,
+            KEY_READ | KEY_WRITE,
+            nullptr,
+            &hKey,
+            nullptr
+        ) == ERROR_SUCCESS && hKey) {
+        DWORD existingVal = 0;
+        const bool alreadyPresent = ReadRegDword(hKey, exeName, existingVal);
+        bool allowWrite = alreadyPresent;
+        if (!allowWrite) {
+            DWORD valueCount = 0;
+            if (RegQueryInfoKeyW(
+                    hKey, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                    &valueCount, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS) {
+                allowWrite = (valueCount < 128u);
+            }
+        }
+        if (allowWrite) {
+            WriteRegDword(hKey, exeName, normLang);
+        }
+        RegCloseKey(hKey);
+        GrantAppContainerReadOnRegSubKey(kVieLotusPrefsAppLanguageSubKey);
+    }
+}
+
+bool LoadProcessLocalTypingLanguage(uint32_t &outLang) {
+    const uint32_t val = g_processLocalTypingLanguage.load(std::memory_order_acquire);
+    if (val <= 7u) {
+        outLang = val;
+        return true;
+    }
+    return false;
+}
+
+void StoreProcessLocalTypingLanguage(uint32_t lang) {
+    const uint32_t normLang = NormalizeTypingLanguage(lang);
+    g_processLocalTypingLanguage.store(normLang, std::memory_order_release);
+    g_localPrefsRevision.fetch_add(1u, std::memory_order_release);
+}
+
+void ClearProcessLocalTypingLanguage() {
+    const uint32_t prev = g_processLocalTypingLanguage.exchange(0xFFFFFFFFu, std::memory_order_acq_rel);
+    if (prev <= 7u) {
+        g_localPrefsRevision.fetch_add(1u, std::memory_order_release);
+    }
 }
 
 std::wstring GetSettingsWakePipeName() {

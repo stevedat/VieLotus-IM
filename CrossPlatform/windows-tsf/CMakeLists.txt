@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(VieLotusTIP VERSION 2.1.2 LANGUAGES CXX)
+project(VieLotusTIP VERSION 2.1.3 LANGUAGES CXX)
 
 # Use static MSVC runtime (/MT) so VieLotusTIP.dll has zero external VC++ Redistributable dependencies
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -45,6 +45,7 @@ if(EXISTS "${CORE_WIN_DIR}/WindowsNativeEngine.cpp")
             "${CORE_WIN_DIR}/lexicon/09_turn_phrasal_followers.txt"
             "${CORE_WIN_DIR}/lexicon/10_sex_english_followers.txt"
             "${CORE_WIN_DIR}/lexicon/11_extended_english_escapes.txt"
+            "${CORE_WIN_DIR}/lexicon/12_global_latin_autocorrect.txt"
         )
         add_custom_command(
             OUTPUT "${WIN_GENERATED_INC}"
@@ -98,10 +99,16 @@ else()
     set(VIELOTUS_TIP_OUTPUT_NAME "VieLotusTIP")
 endif()
 
+# Enable MSVC Control Flow Guard (/guard:cf) for non-Debug builds
 set_target_properties(VieLotusTIP PROPERTIES
     OUTPUT_NAME "${VIELOTUS_TIP_OUTPUT_NAME}"
     PREFIX ""
 )
+
+if(MSVC)
+    target_compile_options(VieLotusTIP PRIVATE $<$<NOT:$<CONFIG:Debug>>:/guard:cf>)
+    target_link_options(VieLotusTIP PRIVATE $<$<NOT:$<CONFIG:Debug>>:/GUARD:CF>)
+endif()
 
 if(MSVC AND VIELOTUS_ARM64X_PASS STREQUAL "ARM64")
     if(NOT VIELOTUS_ARM64X_REPRO_DIR)
@@ -118,10 +125,16 @@ elseif(MSVC AND VIELOTUS_ARM64X_PASS STREQUAL "ARM64EC")
 endif()
 
 if(VIELOTUS_BUILD_SETTINGS AND NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+    set(SETTINGS_CORE_SOURCES "${CORE_WIN_DIR}/WindowsNativeEngine.cpp")
+    if(DEFINED WIN_GENERATED_INC)
+        list(APPEND SETTINGS_CORE_SOURCES "${WIN_GENERATED_INC}")
+    endif()
     add_executable(VieLotusSettings WIN32
         src/SettingsMain.cpp
         src/SettingsUI.cpp
         src/PrefsStore.cpp
+        src/WinUpdater.cpp
+        ${SETTINGS_CORE_SOURCES}
         VieLotusSettings.rc
         VieLotusSettings.manifest
     )
@@ -130,15 +143,24 @@ if(VIELOTUS_BUILD_SETTINGS AND NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
         user32
         gdi32
         gdiplus
+        comdlg32
         dwmapi
         shell32
         advapi32
         ole32
         oleaut32
         uuid
+        winhttp
+        bcrypt
     )
 
     set_target_properties(VieLotusSettings PROPERTIES
         OUTPUT_NAME "VieLotusSettings"
     )
+
+    if(MSVC)
+        target_compile_options(VieLotusSettings PRIVATE $<$<NOT:$<CONFIG:Debug>>:/guard:cf>)
+        target_link_options(VieLotusSettings PRIVATE $<$<NOT:$<CONFIG:Debug>>:/GUARD:CF>)
+    endif()
 endif()
+

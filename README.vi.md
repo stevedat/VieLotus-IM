@@ -2,15 +2,17 @@
 
 <p align="center"><a href="README.md">English</a> · <strong>Tiếng Việt</strong></p>
 
-**SenBoard** (trước đây là Sen Việt, vận hành bởi **lõi VieLotus**) — bộ gõ tiếng Việt thuần bản địa cho macOS, Windows và Linux (**v2.1.2** · [senboard.app](https://senboard.app)).
+**SenBoard** (trước đây là Sen Việt, vận hành bởi **lõi VieLotus**) — bộ gõ tiếng Việt thuần bản địa cho macOS, Windows và Linux (**v2.1.3** · [senboard.app](https://senboard.app)).
 
 Kho này có engine Swift và lớp InputMethodKit cho macOS, cùng engine C++20, lớp tích hợp cho Windows/Linux và SDK WebAssembly `wasm32` độc lập. Ứng dụng iOS và Android được phân phối riêng; mã nguồn ứng dụng không nằm trong kho này.
 
-## Điểm mới trong v2.1.2
+## Điểm mới trong v2.1.3
 
-- **Bảo toàn đa layout bàn phím vật lý & CJK (macOS, Windows & Linux):** Hỗ trợ trọn vẹn bàn phím Nhật JIS, Hàn 103/106, Trung US-ANSI, Châu Âu ISO/AZERTY/QWERTZ/UK/US-Intl Dead Keys & AltGr, Dvorak và Colemak trên cả 3 hệ điều hành (`TICapsLockLanguageSwitchCapable` & phím tắt theo layout trên macOS; dùng HKL thật + bảo toàn `Preload\1`/substitute + phím IME CJK trên Windows TSF; `<layout>default</layout>`, không chiếm dead keys/chữ Châu Âu, hỗ trợ keysym chuyển IME CJK và nhận diện XKB hệ thống trên Linux IBus/Fcitx5).
-- **Chuẩn hoá cài đặt & kích hoạt đa môi trường Debian/Ubuntu:** Nhận diện chính xác GNOME so với XFCE/KDE/Cinnamon/MATE/LXQt/Budgie, đồng bộ biến môi trường GTK/Qt & `im-config` trên X11, hỗ trợ KDE Plasma 5/6 Wayland, chống crash `fcitx5-remote` khi thiếu D-Bus, kiểm tra tiến trình bỏ qua zombie `/proc` và tự fallback biên dịch từ mã nguồn trên hệ thống `glibc < 2.39`.
-- **Nền tảng v2.1 & chuẩn lõi Thuần Việt:** Kế thừa [`docs/PURE_VIETNAMESE_CORE_SPEC.md`](docs/PURE_VIETNAMESE_CORE_SPEC.md) + **111** vector kiểm chuẩn Swift/C++20, công tắc Song ngữ thông minh bền vững trên macOS, hạ cấp Chromium Direct theo phiên focus trên Google Docs, IBus/Fcitx5 Zero-Underline Direct-Commit (`vielotus-settings` v2.1.2), SDK `wasm32` và giấy phép kép [`GPL-3.0-only`](LICENSE) / [`LicenseRef-VieLotus-Commercial`](LICENSE-COMMERCIAL.md).
+- **Đồng bộ 100% tính năng Desktop trên macOS, Windows & Linux:**
+  - **Thiết lập nâng cao Tiếng Việt:** Hỗ trợ đầy đủ kiểu đặt dấu mới (`oà, uý`) / cũ (`òa, úy`) và **Telex mở rộng** (`w → ư` sau phụ âm: `tw → tư`, `trwongf → trường`, `ddwocj/ddwjoc → được`, gõ `ww` để huỷ) trên cả macOS, Windows TSF và Linux.
+  - **8 ngôn ngữ gõ offline (`VI/EN/ES/PT/FR/DE/ID/IT`):** Vận hành bằng từ điển UTF-8 NFC `global-latin-autocorrect` chuẩn MIT/DFSG trên macOS (`DesktopLatinAutoAccentLexicon`, `LanguageSwitchHUD`, nhớ ngôn ngữ theo ứng dụng, phím chuyển nhanh), Windows TSF và Linux `libvielotus0`, kèm gõ tắt theo từng ngôn ngữ và hoàn tác bằng 1 phím Backspace.
+  - **15 ngôn ngữ giao diện + RTL tiếng Ả Rập & đồng bộ ngoại tuyến:** Giao diện Cài đặt thống nhất 15 ngôn ngữ trên cả 3 hệ điều hành (gồm bố cục RTL tiếng Ả Rập trên Windows), đồng bộ gõ tắt/cụm từ `.senviet.json` ngoại tuyến và cập nhật xác thực SHA-256 theo yêu cầu.
+- **Kế thừa nền tảng v2.1.2:** Bảo toàn layout bàn phím vật lý JIS/Hàn/Trung/Châu Âu trên cả 3 hệ điều hành, chuẩn hoá kích hoạt đa DE trên Debian/Ubuntu, [`docs/PURE_VIETNAMESE_CORE_SPEC.md`](docs/PURE_VIETNAMESE_CORE_SPEC.md) (**111** vector kiểm chuẩn Swift/C++20), SDK `wasm32` và giấy phép kép [`GPL-3.0-only`](LICENSE) / [`LicenseRef-VieLotus-Commercial`](LICENSE-COMMERCIAL.md).
 
 ## Nền tảng
 
@@ -27,11 +29,11 @@ Kho này có engine Swift và lớp InputMethodKit cho macOS, cùng engine C++20
 
 | Hệ sinh thái | Trạng thái hiện tại | Kênh phân phối & theo dõi |
 | :--- | :--- | :--- |
-| **Debian** | Đã vào `testing` (`forky`, `2.0.8-1`) & `unstable` (`sid`, `2.0.13-1`); đã sẵn sàng `2.1.2-1` | [Debian Tracker](https://tracker.debian.org/pkg/vielotus) · [ITP #1152533](https://bugs.debian.org/1152533) |
+| **Debian** | Đã vào `testing` (`forky`, `2.0.8-1`) & `unstable` (`sid`, `2.0.13-1`); đã sẵn sàng `2.1.3-1` | [Debian Tracker](https://tracker.debian.org/pkg/vielotus) · [ITP #1152533](https://bugs.debian.org/1152533) |
 | **Ubuntu** | Đã vào kho chính thức `tenacious` (26.10: `2.0.8-1` Release, `2.0.13-1` Proposed) + PPA cho bản LTS | [Ubuntu Archive](https://launchpad.net/ubuntu/+source/vielotus) · [PPA](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus) · [`language-selector` LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) |
 | **Fedora** | Đã gửi duyệt gói chính thức (`NEW`); Copr hoạt động (`F43–F45` & `Rawhide`, `x86_64`/`aarch64`) | [Bugzilla #2595314](https://bugzilla.redhat.com/show_bug.cgi?id=2595314) · [Copr `stevedat/vielotus`](https://copr.fedorainfracloud.org/coprs/stevedat/vielotus/) |
 | **Arch Linux** | `PKGBUILD` biên dịch từ mã nguồn đã kiểm chứng trên CI (`makepkg` + KDE/GNOME Wayland) | [`CrossPlatform/packaging/arch`](CrossPlatform/packaging/arch/) |
-| **macOS (Homebrew)** | Cask ký số Developer ID & Apple Notarized đang hoạt động (`v2.1.1`; đang chuẩn bị `v2.1.2`) | [`stevedat/homebrew-tap`](https://github.com/stevedat/homebrew-tap) (`brew install --cask stevedat/tap/vielotusim`) |
+| **macOS (Homebrew)** | Cask ký số Developer ID & Apple Notarized đang hoạt động (`v2.1.2`; đang chuẩn bị `v2.1.3`) | [`stevedat/homebrew-tap`](https://github.com/stevedat/homebrew-tap) (`brew install --cask stevedat/tap/vielotusim`) |
 
 ## Biên dịch và kiểm chứng
 
@@ -54,7 +56,7 @@ CI đã kiểm tra gõ qua IBus/Fcitx5 trong widget GTK3 và Qt5 trên Ubuntu. M
 
 ## Kết quả benchmark
 
-Đo ngày 13/12/2026 trên source snapshot `v2.1.2` đi kèm README bằng `swift run VieLotusCLI --benchmark --json` (và bộ kiểm thử C++20 `VieLotusWinEngineLab`):
+Đo ngày 13/12/2026 trên source snapshot `v2.1.3` đi kèm README bằng `swift run VieLotusCLI --benchmark --json` (và bộ kiểm thử C++20 `VieLotusWinEngineLab`):
 
 | Chỉ số | Swift CLI | Engine C++20 Desktop |
 | --- | ---: | ---: |

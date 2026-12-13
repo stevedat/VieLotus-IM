@@ -12,6 +12,7 @@ final class VieLotusIMController: IMKInputController {
     private static let labTraceStart = Notification.Name("org.vielotus.inputmethod.vielotuslab.trace.start")
     private static let labTraceStop = Notification.Name("org.vielotus.inputmethod.vielotuslab.trace.stop")
     private let session = InputSessionManager()
+    private let latinSession = LatinDesktopAutoAccentSession(language: .spanish)
     private static let caretDisarmed: Int = -999
     private var editCaretBack: Int = VieLotusIMController.caretDisarmed
 
@@ -30,6 +31,23 @@ final class VieLotusIMController: IMKInputController {
     }
     private var lastClientIdentifier: String?
     private weak var lastActiveClientObject: AnyObject?
+    private static let externalAppLock = NSLock()
+    private static var _lastExternalAppBundleID: String?
+    static var lastExternalAppBundleID: String? {
+        externalAppLock.lock()
+        defer { externalAppLock.unlock() }
+        return _lastExternalAppBundleID
+    }
+    static func recordExternalAppBundleID(_ bundleID: String?) {
+        guard Preferences.isTrackableAppBundleID(bundleID),
+              let normalized = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else {
+            return
+        }
+        externalAppLock.lock()
+        _lastExternalAppBundleID = normalized
+        externalAppLock.unlock()
+    }
+    private var lastSyncedAppBundleID: String?
     private var virtualCursorLocation: Int = NSNotFound
     private var compositionStartLocation: Int = NSNotFound
     private var lastCommittedWordStartLocation: Int = NSNotFound
@@ -317,6 +335,12 @@ final class VieLotusIMController: IMKInputController {
             name: UserDefaults.didChangeNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(preferencesDidUpdate),
+            name: Preferences.localPreferencesChangedNotification,
+            object: nil
+        )
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(beginLabTrace(_:)), name: Self.labTraceStart, object: nil
         )
@@ -324,7 +348,7 @@ final class VieLotusIMController: IMKInputController {
             self, selector: #selector(endLabTrace(_:)), name: Self.labTraceStop, object: nil
         )
         DistributedNotificationCenter.default().addObserver(
-            self, selector: #selector(externalPreferencesDidUpdate), name: Preferences.preferencesChangedNotification, object: nil
+            self, selector: #selector(externalPreferencesDidUpdate(_:)), name: Preferences.preferencesChangedNotification, object: nil
         )
 
         NSLog("VieLotusIMController: Initialized session")
@@ -397,7 +421,11 @@ final class VieLotusIMController: IMKInputController {
         applyPreferences()
     }
 
-    @objc private func externalPreferencesDidUpdate() {
+    @objc private func externalPreferencesDidUpdate(_ notification: Notification) {
+        if let sender = notification.object as? String, sender == Preferences.processNotificationObject {
+            applyPreferences()
+            return
+        }
         Preferences.shared.reload()
         applyPreferences()
     }
@@ -409,9 +437,15 @@ final class VieLotusIMController: IMKInputController {
         session.setModernOrthography(prefs.modernOrthography)
         session.setRelaxedCoda(prefs.relaxedCoda)
         session.setQuickTelex(prefs.quickTelex)
+        session.setExtendedTelexW(prefs.extendedTelexW)
         session.setGenZMode(prefs.genZMode)
-        session.smartBilingualEnabled = prefs.smartBilingual
+        session.setSmartBilingualEnabled(prefs.smartBilingual)
         session.inlineBilingualEnabled = prefs.smartBilingual
+        if let latinLang = prefs.desktopTypingLanguage.latinLanguage {
+            latinSession.setLanguage(latinLang)
+        } else {
+            latinSession.reset()
+        }
     }
 
     override func recognizedEvents(_ sender: Any!) -> Int {
@@ -464,6 +498,32 @@ final class VieLotusIMController: IMKInputController {
             }
             return false
         }
+        if Preferences.shared.languageSwitchHotkey.matches(keyCode: event.keyCode, modifierFlags: event.modifierFlags) {
+            if hasActiveMarkedText {
+                let pending = composingWord.isEmpty ? session.currentOutput() : composingWord
+                if !pending.isEmpty {
+                    client.insertText(pending, replacementRange: NSRange(location: NSNotFound, length: 0))
+                } else {
+                    client.setMarkedText("", selectionRange: NSRange(location: 0, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+                }
+                hasActiveMarkedText = false
+            }
+            session.reset()
+            latinSession.reset()
+            editCaretBack = Self.caretDisarmed
+            compositionStartLocation = NSNotFound
+            virtualCursorLocation = NSNotFound
+            let targetBundleID = Preferences.isTrackableAppBundleID(bundleID) ? bundleID : Self.lastExternalAppBundleID
+            let nextLang = Preferences.shared.cycleNextLanguage(forBundleID: targetBundleID)
+            lastSyncedAppBundleID = targetBundleID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            applyPreferences()
+            LanguageSwitchHUD.shared.show(
+                language: nextLang,
+                uiLanguage: Preferences.shared.resolvedUILanguage,
+                hotkeyHint: Preferences.shared.languageSwitchHotkey.shortBadge
+            )
+            return true
+        }
         traceLab("keyDown", bundleID: bundleID, key: event.charactersIgnoringModifiers ?? "",
                  detail: "keyCode=\(event.keyCode)", selection: client.selectedRange())
         let clientUID = "\(bundleID ?? ""):\(client.clientIdentityToken.debugDescription)"
@@ -479,6 +539,7 @@ final class VieLotusIMController: IMKInputController {
             }
             session.reset()
             session.clearContext()
+            latinSession.reset()
             hasActiveMarkedText = false
             isEditingInTerminalOverlay = false
             precededByTechnicalDelimiter = false
@@ -508,6 +569,7 @@ final class VieLotusIMController: IMKInputController {
         }
         lastClientIdentifier = clientUID
         lastActiveClientObject = sender as AnyObject
+        syncPerAppLanguageIfNeeded(bundleID: bundleID)
 
         let appCategory = ClientAdapter.classify(bundleIdentifier: bundleID)
         let preferences = Preferences.shared
@@ -540,6 +602,16 @@ final class VieLotusIMController: IMKInputController {
             return false
         }
         let selection = effectiveSelection(for: rawSelection)
+        if let latinLang = preferences.desktopTypingLanguage.latinLanguage {
+            latinSession.setLanguage(latinLang)
+            return handleLatinKeystroke(
+                event: event,
+                client: client,
+                selection: selection,
+                presentationMode: presentationMode,
+                preferences: preferences
+            )
+        }
         var useVerifiedExplicitRange =
             preferences.experimentalVerifiedExplicitRange &&
             !explicitRangeDisabledForCurrentFocus &&
@@ -3562,11 +3634,12 @@ final class VieLotusIMController: IMKInputController {
         // one stat, off the keystroke path, so a new per-app rule applies without a
         // rebuild or a relaunch.
         ClientAdapter.reloadPresentationRulesIfChanged()
-        MacroEngine.shared.reloadFromDiskIfChanged()
+        MacroEngine.shared.reloadAllFromDiskIfChanged()
         LabTraceSpool.refreshActiveSessionFromDisk()
         applyPreferences()
         session.reset()
         session.clearContext()
+        latinSession.reset()
         hasActiveMarkedText = false
         precededByTechnicalDelimiter = false
         followsDot = false
@@ -3592,6 +3665,7 @@ final class VieLotusIMController: IMKInputController {
         if let client = resolveTextClient(sender) {
             let bundleID = ClientAdapter.resolveBundleIdentifier(client.bundleIdentifier())
             ClientAdapter.prewarmBundleClassification(bundleIdentifier: bundleID)
+            syncPerAppLanguageIfNeeded(bundleID: bundleID)
             traceLab("activateServer", bundleID: bundleID, detail: "activated")
         }
 
@@ -3624,6 +3698,7 @@ final class VieLotusIMController: IMKInputController {
         }
         session.reset()
         session.clearContext()
+        latinSession.reset()
         hasActiveMarkedText = false
         precededByTechnicalDelimiter = false
         followsDot = false
@@ -3638,6 +3713,7 @@ final class VieLotusIMController: IMKInputController {
         resetSelectionDrift()
         lastClientIdentifier = nil
         lastActiveClientObject = nil
+        lastSyncedAppBundleID = nil
         cachedRawClientObject = nil
         cachedWatchdogClientAdapter = nil
         if !(sender is IMKClientProtocol) {
@@ -3683,61 +3759,151 @@ final class VieLotusIMController: IMKInputController {
             }
         }
         session.clearContext()
+        latinSession.reset()
         return false // Do not consume mouse clicks; allow client to position caret/selection
     }
 
     // MARK: - Native Menu Bar Context Menu
 
+    static func extractMenuCommand(from sender: Any?) -> (item: NSMenuItem?, clientObject: AnyObject?) {
+        if let directItem = sender as? NSMenuItem {
+            return (directItem, nil)
+        }
+        if let dict = sender as? [AnyHashable: Any] {
+            let item = (dict[kIMKCommandMenuItemName] as? NSMenuItem)
+                ?? (dict["IMKCommandMenuItem"] as? NSMenuItem)
+            let rawClient = dict[kIMKCommandClientName] ?? dict["IMKCommandClient"]
+            let clientObj = rawClient as AnyObject?
+            return (item, clientObj)
+        }
+        return (nil, nil)
+    }
+
+    private static func menuSelector(for language: DesktopTypingLanguage) -> Selector {
+        switch language {
+        case .vietnamese: return #selector(selectMenuLanguageVI(_:))
+        case .english: return #selector(selectMenuLanguageEN(_:))
+        case .spanish: return #selector(selectMenuLanguageES(_:))
+        case .portuguese: return #selector(selectMenuLanguagePT(_:))
+        case .french: return #selector(selectMenuLanguageFR(_:))
+        case .german: return #selector(selectMenuLanguageDE(_:))
+        case .indonesian: return #selector(selectMenuLanguageID(_:))
+        case .italian: return #selector(selectMenuLanguageIT(_:))
+        }
+    }
+
+    private static func clipboardMenuSelector(for mode: ClipboardCharsetMode) -> Selector {
+        switch mode {
+        case .nfdToNFC: return #selector(convertClipboardNFDToNFC(_:))
+        case .tcvn3ToUnicode: return #selector(convertClipboardTCVN3(_:))
+        case .vniWindowsToUnicode: return #selector(convertClipboardVNIWindows(_:))
+        }
+    }
+
     override func menu() -> NSMenu! {
         let menu = NSMenu(title: "SenBoard")
 
         let currentMethod = Preferences.shared.inputMethod
+        let uiLang = Preferences.shared.resolvedUILanguage
 
-        let telexItem = NSMenuItem(
-            title: L10n.tr("Kiểu gõ Telex Tự Do", "Telex Typing"),
-            action: #selector(selectTelexInputMethod),
-            keyEquivalent: ""
-        )
-        telexItem.target = self
-        telexItem.state = currentMethod == .telex ? .on : .off
-        menu.addItem(telexItem)
-
-        let vniItem = NSMenuItem(
-            title: L10n.tr("Kiểu gõ VNI (Số 1–9)", "VNI Typing (1–9)"),
-            action: #selector(selectVNIInputMethod),
-            keyEquivalent: ""
-        )
-        vniItem.target = self
-        vniItem.state = currentMethod == .vni ? .on : .off
-        menu.addItem(vniItem)
+        let currentLang = Preferences.shared.desktopTypingLanguage
+        let addedLangs = Preferences.shared.activeMenuLanguages
+        // Show only added languages as top-level 1-click items so the menu stays clean
+        // and TextInputMenuAgent dispatches clicks reliably.
+        for lang in addedLangs {
+            let idx = DesktopTypingLanguage.allCases.firstIndex(of: lang) ?? 0
+            let item = NSMenuItem(
+                title: "\(lang.flagEmoji) \(lang.shortTitle(uiLanguage: uiLang))",
+                action: Self.menuSelector(for: lang),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.tag = 1000 + idx
+            item.representedObject = lang.rawValue
+            item.state = (lang == currentLang) ? .on : .off
+            menu.addItem(item)
+        }
 
         menu.addItem(.separator())
 
-        let clipboardTitle = L10n.tr("Chuẩn hóa Clipboard", "Convert Clipboard Charset")
-        let clipboardItem = NSMenuItem(
-            title: clipboardTitle,
-            action: nil,
-            keyEquivalent: ""
-        )
-        let clipboardSubmenu = NSMenu(title: clipboardTitle)
-        for mode in ClipboardCharsetMode.allCases {
-            let subItem = NSMenuItem(
-                title: mode.localizedMenuTitle,
-                action: #selector(convertClipboardCharset(_:)),
+        if addedLangs.count > 1 {
+            let hotkeyBadge = Preferences.shared.languageSwitchHotkey.shortBadge
+            let cycleTitle = hotkeyBadge.isEmpty
+                ? L10n.tr("Đổi ngôn ngữ tiếp theo", "Next Language")
+                : L10n.fmt("Đổi ngôn ngữ tiếp theo (%@)", "Next Language (%@)", hotkeyBadge)
+            let cycleItem = NSMenuItem(
+                title: cycleTitle,
+                action: #selector(cycleDesktopTypingLanguageFromMenu(_:)),
                 keyEquivalent: ""
             )
-            subItem.target = self
-            subItem.representedObject = mode.rawValue
-            clipboardSubmenu.addItem(subItem)
+            cycleItem.target = self
+            menu.addItem(cycleItem)
         }
-        clipboardItem.submenu = clipboardSubmenu
-        menu.addItem(clipboardItem)
+
+        if currentLang == .vietnamese {
+            let telexItem = NSMenuItem(
+                title: L10n.tr("Kiểu gõ Telex", "Telex"),
+                action: #selector(selectTelexInputMethod(_:)),
+                keyEquivalent: ""
+            )
+            telexItem.target = self
+            telexItem.state = currentMethod == .telex ? .on : .off
+            menu.addItem(telexItem)
+
+            let vniItem = NSMenuItem(
+                title: L10n.tr("Kiểu gõ VNI (1–9)", "VNI (1–9)"),
+                action: #selector(selectVNIInputMethod(_:)),
+                keyEquivalent: ""
+            )
+            vniItem.target = self
+            vniItem.state = currentMethod == .vni ? .on : .off
+            menu.addItem(vniItem)
+        } else {
+            let autoAccentTitle = (currentLang == .english || currentLang == .indonesian)
+                ? L10n.tr("Tự sửa chính tả (Auto-Fix)", "Auto-Fix Spelling")
+                : L10n.tr("Tự thêm dấu (Auto-Accent)", "Auto-Accent")
+            let autoAccentItem = NSMenuItem(
+                title: autoAccentTitle,
+                action: #selector(toggleLatinAutoAccent(_:)),
+                keyEquivalent: ""
+            )
+            autoAccentItem.target = self
+            autoAccentItem.state = Preferences.shared.latinAutoAccentEnabled ? .on : .off
+            menu.addItem(autoAccentItem)
+        }
+
+        let perAppItem = NSMenuItem(
+            title: L10n.tr("Nhớ ngôn ngữ theo từng App", "Remember Language Per App"),
+            action: #selector(toggleRememberLanguagePerApp(_:)),
+            keyEquivalent: ""
+        )
+        perAppItem.target = self
+        perAppItem.state = Preferences.shared.rememberLanguagePerApp ? .on : .off
+        menu.addItem(perAppItem)
+
+        let clipboardModes = currentLang.supportedClipboardCharsetModes
+
+        if !clipboardModes.isEmpty {
+            menu.addItem(.separator())
+            for mode in clipboardModes {
+                let idx = ClipboardCharsetMode.allCases.firstIndex(of: mode) ?? 0
+                let item = NSMenuItem(
+                    title: mode.localizedCompactMenuTitle,
+                    action: Self.clipboardMenuSelector(for: mode),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.tag = 2000 + idx
+                item.representedObject = mode.rawValue
+                menu.addItem(item)
+            }
+        }
 
         menu.addItem(.separator())
 
         let settingsItem = NSMenuItem(
             title: L10n.tr("Cài đặt SenBoard...", "SenBoard Settings..."),
-            action: #selector(openSettings),
+            action: #selector(openSettings(_:)),
             keyEquivalent: ","
         )
         settingsItem.target = self
@@ -3746,13 +3912,13 @@ final class VieLotusIMController: IMKInputController {
         return menu
     }
 
+    @objc func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        true
+    }
+
     // MARK: - Menu Actions
 
-    @objc private func convertClipboardCharset(_ sender: NSMenuItem) {
-        guard let rawMode = sender.representedObject as? String,
-              let mode = ClipboardCharsetMode(rawValue: rawMode) else {
-            return
-        }
+    private func applyClipboardConversion(mode: ClipboardCharsetMode) {
         let pasteboard = NSPasteboard.general
         guard let currentText = pasteboard.string(forType: .string),
               !currentText.isEmpty else {
@@ -3766,17 +3932,273 @@ final class VieLotusIMController: IMKInputController {
         pasteboard.setString(converted, forType: .string)
     }
 
-    @objc private func selectTelexInputMethod() {
+    @objc private func convertClipboardNFDToNFC(_ sender: Any?) {
+        applyClipboardConversion(mode: .nfdToNFC)
+    }
+
+    @objc private func convertClipboardTCVN3(_ sender: Any?) {
+        applyClipboardConversion(mode: .tcvn3ToUnicode)
+    }
+
+    @objc private func convertClipboardVNIWindows(_ sender: Any?) {
+        applyClipboardConversion(mode: .vniWindowsToUnicode)
+    }
+
+    @objc private func convertClipboardCharset(_ sender: Any?) {
+        let (menuItem, _) = Self.extractMenuCommand(from: sender)
+        let mode: ClipboardCharsetMode? = {
+            if let raw = menuItem?.representedObject as? String,
+               let parsed = ClipboardCharsetMode(rawValue: raw) {
+                return parsed
+            }
+            if let tag = menuItem?.tag {
+                let idx = tag - 2000
+                let all = ClipboardCharsetMode.allCases
+                if idx >= 0 && idx < all.count {
+                    return all[idx]
+                }
+            }
+            if let title = menuItem?.title {
+                return ClipboardCharsetMode.allCases.first {
+                    $0.localizedMenuTitle == title || $0.localizedCompactMenuTitle == title
+                }
+            }
+            return nil
+        }()
+        guard let mode else { return }
+        applyClipboardConversion(mode: mode)
+    }
+
+    private var activeQuickPhraseLanguageForMenu: QuickPhraseLanguage {
+        Preferences.shared.desktopTypingLanguage.quickPhraseLanguage
+    }
+
+    private func resolveTargetExternalBundleID(preferredClientObject: AnyObject? = nil) -> String? {
+        let activeClient = resolveTextClient(preferredClientObject)
+            ?? resolveTextClient(self.client())
+            ?? resolveTextClient(lastActiveClientObject)
+        let candidate = ClientAdapter.resolveBundleIdentifier(activeClient?.bundleIdentifier())
+        if Preferences.isTrackableAppBundleID(candidate) {
+            Self.recordExternalAppBundleID(candidate)
+            return candidate?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }
+        return Self.lastExternalAppBundleID
+    }
+
+    private func syncPerAppLanguageIfNeeded(bundleID: String?) {
+        guard Preferences.isTrackableAppBundleID(bundleID),
+              let normalized = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else {
+            return
+        }
+        Self.recordExternalAppBundleID(normalized)
+        guard normalized != lastSyncedAppBundleID else { return }
+        lastSyncedAppBundleID = normalized
+        guard Preferences.shared.rememberLanguagePerApp else { return }
+        let target = Preferences.shared.resolvedLanguage(forBundleID: normalized)
+        if target != Preferences.shared.desktopTypingLanguage {
+            Preferences.shared.applyRuntimeLanguageFromAppSwitch(target)
+            applyPreferences()
+        }
+    }
+
+    private func applyMenuLanguageSelection(_ lang: DesktopTypingLanguage, sender: Any?) {
+        if hasActiveMarkedText || engine.isComposing {
+            cancelComposition()
+        }
+        latinSession.reset()
+        let (_, clientObj) = Self.extractMenuCommand(from: sender)
+        let bundleID = resolveTargetExternalBundleID(preferredClientObject: clientObj)
+        Preferences.shared.selectLanguage(lang, forBundleID: bundleID)
+        lastSyncedAppBundleID = bundleID
+        applyPreferences()
+        LanguageSwitchHUD.shared.show(language: lang, uiLanguage: Preferences.shared.resolvedUILanguage)
+    }
+
+    @objc private func selectMenuLanguageVI(_ sender: Any?) { applyMenuLanguageSelection(.vietnamese, sender: sender) }
+    @objc private func selectMenuLanguageEN(_ sender: Any?) { applyMenuLanguageSelection(.english, sender: sender) }
+    @objc private func selectMenuLanguageES(_ sender: Any?) { applyMenuLanguageSelection(.spanish, sender: sender) }
+    @objc private func selectMenuLanguagePT(_ sender: Any?) { applyMenuLanguageSelection(.portuguese, sender: sender) }
+    @objc private func selectMenuLanguageFR(_ sender: Any?) { applyMenuLanguageSelection(.french, sender: sender) }
+    @objc private func selectMenuLanguageDE(_ sender: Any?) { applyMenuLanguageSelection(.german, sender: sender) }
+    @objc private func selectMenuLanguageID(_ sender: Any?) { applyMenuLanguageSelection(.indonesian, sender: sender) }
+    @objc private func selectMenuLanguageIT(_ sender: Any?) { applyMenuLanguageSelection(.italian, sender: sender) }
+
+    @objc private func selectDesktopTypingLanguage(_ sender: Any?) {
+        let (menuItem, _) = Self.extractMenuCommand(from: sender)
+        let lang: DesktopTypingLanguage? = {
+            if let raw = menuItem?.representedObject as? String,
+               let parsed = DesktopTypingLanguage(rawValue: raw) {
+                return parsed
+            }
+            if let tag = menuItem?.tag {
+                let idx = tag - 1000
+                let available = DesktopTypingLanguage.availableCases
+                if idx >= 0 && idx < available.count {
+                    return available[idx]
+                }
+            }
+            return nil
+        }()
+        guard let lang else { return }
+        applyMenuLanguageSelection(lang, sender: sender)
+    }
+
+    @objc private func cycleDesktopTypingLanguageFromMenu(_ sender: Any?) {
+        if hasActiveMarkedText || engine.isComposing {
+            cancelComposition()
+        }
+        latinSession.reset()
+        let (_, clientObj) = Self.extractMenuCommand(from: sender)
+        let bundleID = resolveTargetExternalBundleID(preferredClientObject: clientObj)
+        let nextLang = Preferences.shared.cycleNextLanguage(forBundleID: bundleID)
+        lastSyncedAppBundleID = bundleID
+        applyPreferences()
+        LanguageSwitchHUD.shared.show(
+            language: nextLang,
+            uiLanguage: Preferences.shared.resolvedUILanguage,
+            hotkeyHint: Preferences.shared.languageSwitchHotkey.shortBadge
+        )
+    }
+
+    @objc private func toggleRememberLanguagePerApp(_ sender: Any?) {
+        Preferences.shared.rememberLanguagePerApp.toggle()
+    }
+
+    @objc private func toggleLatinAutoAccent(_ sender: Any?) {
+        Preferences.shared.latinAutoAccentEnabled.toggle()
+        latinSession.reset()
+        applyPreferences()
+    }
+
+    private func handleLatinKeystroke(
+        event: NSEvent,
+        client: IMKClientProtocol,
+        selection: NSRange,
+        presentationMode: PresentationMode,
+        preferences: Preferences
+    ) -> Bool {
+        let disallowedMods = event.modifierFlags.intersection([.command, .control, .option])
+        if !disallowedMods.isEmpty {
+            latinSession.reset()
+            return false
+        }
+
+        // Backspace (keyCode 51): single-press undo of the most recent auto-accent / macro expansion
+        if event.keyCode == 51 {
+            if selection.length > 0 {
+                latinSession.reset()
+                return false
+            }
+            switch latinSession.handleBackspace() {
+            case .passthrough:
+                return false
+            case .undo(let expectedHostSuffix, let restoreText):
+                if presentationMode == .terminalDirect {
+                    let bs = String(repeating: "\u{7F}", count: expectedHostSuffix.count)
+                    client.insertText(bs + restoreText, replacementRange: NSRange(location: NSNotFound, length: 0))
+                    return true
+                }
+                let expectedLen = (expectedHostSuffix as NSString).length
+                guard selection.location != NSNotFound,
+                      selection.location >= expectedLen else {
+                    return false
+                }
+                let range = NSRange(location: selection.location - expectedLen, length: expectedLen)
+                guard let actual = client.attributedSubstring(from: range)?.string,
+                      !actual.isEmpty,
+                      !actual.contains("\u{FFFC}"),
+                      actual.precomposedStringWithCanonicalMapping == expectedHostSuffix.precomposedStringWithCanonicalMapping else {
+                    return false
+                }
+                client.insertText(restoreText, replacementRange: range)
+                return true
+            }
+        }
+
+        // Escape, Home, End, PageUp, PageDown, ForwardDelete, Arrow keys reset Latin token buffer
+        let nonTypingKeyCodes: Set<UInt16> = [53, 115, 116, 117, 119, 121, 123, 124, 125, 126]
+        if nonTypingKeyCodes.contains(event.keyCode) {
+            latinSession.reset()
+            return false
+        }
+
+        let inputChar: Character
+        if event.keyCode == 36 || event.keyCode == 76 {
+            inputChar = "\n"
+        } else if event.keyCode == 48 {
+            inputChar = "\t"
+        } else {
+            guard let chars = event.characters, chars.count == 1, let first = chars.first else {
+                latinSession.reset()
+                return false
+            }
+            inputChar = first
+        }
+
+        let action = latinSession.feed(
+            character: inputChar,
+            autoAccentEnabled: preferences.latinAutoAccentEnabled,
+            macroEnabled: preferences.macroEnabled
+        )
+
+        switch action {
+        case .passthrough:
+            return false
+        case .replace(let rep):
+            if presentationMode == .terminalDirect {
+                let bs = String(repeating: "\u{7F}", count: rep.rawToken.count)
+                client.insertText(bs + rep.replacement + rep.boundary, replacementRange: NSRange(location: NSNotFound, length: 0))
+                return true
+            }
+            let rawLen = (rep.rawToken as NSString).length
+            guard selection.location != NSNotFound,
+                  selection.location >= rawLen else {
+                return false
+            }
+            let range = NSRange(location: selection.location - rawLen, length: rawLen)
+            guard let actual = client.attributedSubstring(from: range)?.string,
+                  !actual.isEmpty,
+                  !actual.contains("\u{FFFC}"),
+                  actual.precomposedStringWithCanonicalMapping == rep.rawToken.precomposedStringWithCanonicalMapping else {
+                return false
+            }
+            client.insertText(rep.replacement + rep.boundary, replacementRange: range)
+            return true
+        }
+    }
+
+    @objc private func insertQuickPhrase(_ sender: Any?) {
+        let (menuItem, clientObj) = Self.extractMenuCommand(from: sender)
+        let candidatePhrase = (menuItem?.representedObject as? String) ?? menuItem?.title
+        guard let phrase = candidatePhrase, !phrase.isEmpty else {
+            return
+        }
+        let targetClient = resolveTextClient(clientObj)
+            ?? resolveTextClient(self.client())
+            ?? resolveTextClient(lastActiveClientObject)
+        if let client = targetClient {
+            if hasActiveMarkedText || engine.isComposing {
+                cancelComposition()
+            }
+            client.insertText(phrase, replacementRange: NSRange(location: NSNotFound, length: 0))
+            return
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(phrase, forType: .string)
+    }
+
+    @objc private func selectTelexInputMethod(_ sender: Any?) {
         Preferences.shared.inputMethod = .telex
         applyPreferences()
     }
 
-    @objc private func selectVNIInputMethod() {
+    @objc private func selectVNIInputMethod(_ sender: Any?) {
         Preferences.shared.inputMethod = .vni
         applyPreferences()
     }
 
-    @objc private func openSettings() {
+    @objc private func openSettings(_ sender: Any?) {
         SettingsWindowManager.shared.showSettingsWindow()
     }
 

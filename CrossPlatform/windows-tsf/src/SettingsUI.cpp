@@ -10,16 +10,42 @@
 #include <gdiplus.h>
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <commdlg.h>
 #include <sddl.h>
 #include <strsafe.h>
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
 #include <cstring>
+#include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "SettingsUI.h"
 #include "TsfGameGuardLogic.h"
 #include "WinL10n.h"
+#include "WinRtlLayout.h"
+#include "WinUpdater.h"
+#include "WindowsNativeEngine.h"
 #include "vielotus_win_installer.h"
+
+#ifndef WS_EX_LAYOUTRTL
+#define WS_EX_LAYOUTRTL 0x00400000L
+#endif
+#ifndef WS_EX_NOINHERITLAYOUT
+#define WS_EX_NOINHERITLAYOUT 0x00100000L
+#endif
+#ifndef TPM_LAYOUTRTL
+#define TPM_LAYOUTRTL 0x8000L
+#endif
+#ifndef MB_RTLREADING
+#define MB_RTLREADING 0x00100000L
+#endif
+#ifndef MB_RIGHT
+#define MB_RIGHT 0x00080000L
+#endif
 
 #ifndef DWMWA_WINDOW_CORNER_PREFERENCE
 #define DWMWA_WINDOW_CORNER_PREFERENCE 33
@@ -42,6 +68,150 @@ using namespace Gdiplus;
 
 static constexpr LANGID kViLangId = 0x042A;
 static constexpr UINT_PTR kTimerIdSyncPrefs = 101;
+static constexpr UINT kWmVieLotusUpdateCheckDone = WM_APP + 0x60;
+static constexpr UINT kWmVieLotusUpdateProgress = WM_APP + 0x61;
+static constexpr UINT kWmVieLotusUpdateDownloadDone = WM_APP + 0x62;
+static constexpr const wchar_t *kUpdateWndClassName = L"VieLotusUpdateDialogWndClass";
+
+struct AsyncUpdateCheckResult {
+    bool ok{false};
+    bool updateAvailable{false};
+    vielotus_win_updater::WinUpdateManifest manifest{};
+    std::string error{};
+};
+
+struct AsyncUpdateProgressMsg {
+    int percent{0};
+    uint64_t downloadedBytes{0};
+    uint64_t totalBytes{0};
+};
+
+struct AsyncUpdateDownloadResult {
+    bool ok{false};
+    std::wstring installerPath{};
+    std::string error{};
+};
+
+struct UpdateCheckThreadCtx {
+    HWND targetHwnd{nullptr};
+    std::shared_ptr<std::atomic<bool>> cancelFlag{};
+};
+
+struct UpdateDownloadThreadCtx {
+    HWND targetHwnd{nullptr};
+    vielotus_win_updater::WinUpdateManifest manifest{};
+    std::shared_ptr<std::atomic<bool>> cancelFlag{};
+};
+
+static DWORD WINAPI UpdateCheckThreadProc(LPVOID param) {
+    std::unique_ptr<UpdateCheckThreadCtx> ctx(reinterpret_cast<UpdateCheckThreadCtx *>(param));
+    if (!ctx || !ctx->targetHwnd) return 0;
+    auto *res = new AsyncUpdateCheckResult();
+    res->ok = vielotus_win_updater::CheckForWindowsUpdateSync(
+        vielotus_win_updater::kCurrentAppVersionUtf8,
+        res->manifest,
+        res->updateAvailable,
+        res->error
+    );
+    if (ctx->cancelFlag && ctx->cancelFlag->load()) {
+        delete res;
+        return 0;
+    }
+    if (!IsWindow(ctx->targetHwnd) ||
+        !PostMessageW(ctx->targetHwnd, kWmVieLotusUpdateCheckDone, 0, reinterpret_cast<LPARAM>(res))) {
+        delete res;
+    }
+    return 0;
+}
+
+static void StartBackgroundUpdateCheck(HWND targetHwnd, const std::shared_ptr<std::atomic<bool>> &cancelFlag) {
+    if (!targetHwnd || !IsWindow(targetHwnd)) return;
+    auto *ctx = new UpdateCheckThreadCtx();
+    ctx->targetHwnd = targetHwnd;
+    ctx->cancelFlag = cancelFlag;
+    HANDLE hThread = CreateThread(nullptr, 0, &UpdateCheckThreadProc, ctx, 0, nullptr);
+    if (hThread) {
+        CloseHandle(hThread);
+    } else {
+        delete ctx;
+    }
+}
+
+static DWORD WINAPI UpdateDownloadThreadProc(LPVOID param) {
+    std::unique_ptr<UpdateDownloadThreadCtx> ctx(reinterpret_cast<UpdateDownloadThreadCtx *>(param));
+    if (!ctx || !ctx->targetHwnd) return 0;
+    auto *res = new AsyncUpdateDownloadResult();
+    int lastPostedPct = -1;
+    ULONGLONG lastPostTick = 0;
+    res->ok = vielotus_win_updater::DownloadAndVerifyWindowsUpdate(
+        ctx->manifest,
+        ctx->cancelFlag ? ctx->cancelFlag.get() : nullptr,
+        [&](int pct, uint64_t downloaded, uint64_t total) {
+            if (ctx->cancelFlag && ctx->cancelFlag->load()) return;
+            const ULONGLONG now = GetTickCount64();
+            if (pct != lastPostedPct || pct >= 100 || (now - lastPostTick) >= 120ULL) {
+                lastPostedPct = pct;
+                lastPostTick = now;
+                auto *prog = new AsyncUpdateProgressMsg{ pct, downloaded, total };
+                if (!IsWindow(ctx->targetHwnd) ||
+                    !PostMessageW(ctx->targetHwnd, kWmVieLotusUpdateProgress, 0, reinterpret_cast<LPARAM>(prog))) {
+                    delete prog;
+                }
+            }
+        },
+        res->installerPath,
+        res->error
+    );
+    if (ctx->cancelFlag && ctx->cancelFlag->load()) {
+        delete res;
+        return 0;
+    }
+    if (!IsWindow(ctx->targetHwnd) ||
+        !PostMessageW(ctx->targetHwnd, kWmVieLotusUpdateDownloadDone, 0, reinterpret_cast<LPARAM>(res))) {
+        delete res;
+    }
+    return 0;
+}
+
+static void StartBackgroundUpdateDownload(
+    HWND targetHwnd,
+    const vielotus_win_updater::WinUpdateManifest &manifest,
+    const std::shared_ptr<std::atomic<bool>> &cancelFlag
+) {
+    if (!targetHwnd || !IsWindow(targetHwnd)) return;
+    auto *ctx = new UpdateDownloadThreadCtx();
+    ctx->targetHwnd = targetHwnd;
+    ctx->manifest = manifest;
+    ctx->cancelFlag = cancelFlag;
+    HANDLE hThread = CreateThread(nullptr, 0, &UpdateDownloadThreadProc, ctx, 0, nullptr);
+    if (hThread) {
+        CloseHandle(hThread);
+    } else {
+        delete ctx;
+    }
+}
+
+static std::wstring NormalizeNewlinesForWin32Edit(const std::wstring &input) {
+    std::wstring out;
+    out.reserve(input.size() + 32u);
+    for (size_t i = 0; i < input.size(); ++i) {
+        if (input[i] == L'\r') {
+            out.push_back(L'\r');
+            if (i + 1 < input.size() && input[i + 1] == L'\n') {
+                out.push_back(L'\n');
+                ++i;
+            } else {
+                out.push_back(L'\n');
+            }
+        } else if (input[i] == L'\n') {
+            out.push_back(L'\r');
+            out.push_back(L'\n');
+        } else {
+            out.push_back(input[i]);
+        }
+    }
+    return out;
+}
 
 // Must stay bit-for-bit identical to Globals.cpp CLSID_VieLotusTIP / GUID_VieLotusProfile*
 static const GUID kClsidVieLotusTip = {
@@ -257,21 +427,28 @@ enum class HitRegion : int {
     TabAbout,
     BtnCheckUpdate,
     BadgeImeConflict,
+    PillActiveLanguage,
+    BtnManageLanguages,
+    BtnClipboardConvert,
+    BtnTypingAdvanced,
     CardTelex,
     CardVni,
     BarSenFlex,
+    CardGlobalLatinMode,
     TileMacroToggle,
     BtnMacroManage,
     TileDevMode,
     ChipQuickTelex,
     ChipRelaxedCoda,
     TileStartWithWindows,
+    TileSmartBilingual,
+    TileHideUnderline,
+    TileToggleHotkey,
+    TilePerAppLanguage,
     BtnClearTestEdit,
     RowFeedback,
-    RowZalo,
-    RowGitHub,
+    RowWebsite,
     FooterLanguage,
-    FooterGitHub,
     FooterFeedback
 };
 
@@ -311,16 +488,9 @@ public:
     }
 
     STDMETHODIMP OnActivated(REFCLSID clsid, REFGUID guidProfile, BOOL fActivated) override {
+        (void)guidProfile;
         if (fActivated && m_hwndTarget && IsWindow(m_hwndTarget) && IsEqualCLSID(clsid, kClsidVieLotusTip)) {
-            WPARAM hint = 0;
-            if (IsEqualGUID(guidProfile, kGuidVieLotusProfileTelex)) {
-                hint = static_cast<WPARAM>(vielotus_tsf_guard::kSettingsSyncHintTsfTelex);
-            } else if (IsEqualGUID(guidProfile, kGuidVieLotusProfileVni)) {
-                hint = static_cast<WPARAM>(vielotus_tsf_guard::kSettingsSyncHintTsfVni);
-            }
-            if (hint != 0) {
-                PostMessageW(m_hwndTarget, kWmVieLotusSyncPrefs, hint, 0);
-            }
+            PostMessageW(m_hwndTarget, kWmVieLotusSyncPrefs, 0, 0);
         }
         return S_OK;
     }
@@ -352,10 +522,14 @@ struct BentoSettingsState {
     SettingsProfileNotifySink *profileNotifySink{nullptr};
     VieLotusActivateProfilesFn onActivateProfiles{nullptr};
     SettingsWakePipeServer *wakePipeServer{nullptr};
+    bool isMsixPackage{false};
+    vielotus_win_updater::WinUpdateStatus updateStatus{vielotus_win_updater::WinUpdateStatus::Idle};
+    vielotus_win_updater::WinUpdateManifest updateManifest{};
+    std::wstring updateErrorMsg{};
+    std::shared_ptr<std::atomic<bool>> updateCancel{std::make_shared<std::atomic<bool>>(false)};
 };
 
-static bool QueryActiveSenVietTsfProfile(bool &outIsVni) {
-    outIsVni = false;
+static bool IsSenBoardTsfProfileActive() {
     ITfInputProcessorProfiles *pProfiles = nullptr;
     if (FAILED(CoCreateInstance(
             CLSID_TF_InputProcessorProfiles,
@@ -376,49 +550,12 @@ static bool QueryActiveSenVietTsfProfile(bool &outIsVni) {
         TF_INPUTPROCESSORPROFILE activeProfile{};
         if (SUCCEEDED(pProfileMgr->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD, &activeProfile)) &&
             IsEqualCLSID(activeProfile.clsid, kClsidVieLotusTip)) {
-            if (IsEqualGUID(activeProfile.guidProfile, kGuidVieLotusProfileVni)) {
-                outIsVni = true;
-                matched = true;
-            } else if (IsEqualGUID(activeProfile.guidProfile, kGuidVieLotusProfileTelex)) {
-                outIsVni = false;
-                matched = true;
-            }
+            matched = true;
         }
         pProfileMgr->Release();
     }
     pProfiles->Release();
     return matched;
-}
-
-static void ActivateSettingsProcessProfile(bool isVni) {
-    ITfInputProcessorProfiles *pProfiles = nullptr;
-    if (FAILED(CoCreateInstance(
-            CLSID_TF_InputProcessorProfiles,
-            nullptr,
-            CLSCTX_INPROC_SERVER,
-            IID_ITfInputProcessorProfiles,
-            reinterpret_cast<void **>(&pProfiles)
-        )) || !pProfiles) {
-        return;
-    }
-
-    const GUID &targetGuid = isVni ? kGuidVieLotusProfileVni : kGuidVieLotusProfileTelex;
-    ITfInputProcessorProfileMgr *pProfileMgr = nullptr;
-    if (SUCCEEDED(pProfiles->QueryInterface(
-            IID_ITfInputProcessorProfileMgr,
-            reinterpret_cast<void **>(&pProfileMgr)
-        )) && pProfileMgr) {
-        pProfileMgr->ActivateProfile(
-            TF_PROFILETYPE_INPUTPROCESSOR,
-            kViLangId,
-            kClsidVieLotusTip,
-            targetGuid,
-            nullptr,
-            static_cast<DWORD>(vielotus_tsf_guard::kActivateProfileProcessFlags)
-        );
-        pProfileMgr->Release();
-    }
-    pProfiles->Release();
 }
 
 static void DisableStartWithWindowsTsfAutostart() {
@@ -432,7 +569,7 @@ static void DisableStartWithWindowsTsfAutostart() {
             IID_ITfInputProcessorProfiles,
             reinterpret_cast<void **>(&pProfiles)
         )) && pProfiles) {
-        // Keep both profiles enabled for manual Win+Spacebar switching,
+        // Keep the single SenBoard profile enabled for manual Win+Spacebar switching,
         // while disabling automatic sign-in default activation.
         pProfiles->EnableLanguageProfileByDefault(kClsidVieLotusTip, kViLangId, kGuidVieLotusProfileTelex, FALSE);
         pProfiles->EnableLanguageProfileByDefault(kClsidVieLotusTip, kViLangId, kGuidVieLotusProfileVni, FALSE);
@@ -475,6 +612,13 @@ static void DisableStartWithWindowsTsfAutostart() {
                     p += lang.size() + 1;
                 }
                 if (!otherLangs.empty() && !viLangs.empty()) {
+                    bool hasEnUs = false;
+                    for (const auto &s : otherLangs) {
+                        if (_wcsicmp(s.c_str(), L"en-US") == 0) {
+                            hasEnUs = true;
+                            break;
+                        }
+                    }
                     std::vector<WCHAR> multiSz;
                     for (const auto &s : otherLangs) {
                         multiSz.insert(multiSz.end(), s.begin(), s.end());
@@ -493,6 +637,19 @@ static void DisableStartWithWindowsTsfAutostart() {
                         reinterpret_cast<const BYTE *>(multiSz.data()),
                         static_cast<DWORD>(multiSz.size() * sizeof(WCHAR))
                     );
+                    if (hasEnUs) {
+                        HMODULE hInputDll = LoadLibraryExW(L"input.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+                        if (hInputDll) {
+                            using PFN_SetDefaultLayoutOrTip = BOOL(WINAPI *)(LPCWSTR psz, DWORD dwFlags);
+                            FARPROC rawSetDef = GetProcAddress(hInputDll, "SetDefaultLayoutOrTip");
+                            auto pfnSetDefaultLayoutOrTip =
+                                reinterpret_cast<PFN_SetDefaultLayoutOrTip>(reinterpret_cast<void *>(rawSetDef));
+                            if (pfnSetDefaultLayoutOrTip) {
+                                pfnSetDefaultLayoutOrTip(L"0409:00000409", 0);
+                            }
+                            FreeLibrary(hInputDll);
+                        }
+                    }
                 }
             }
         }
@@ -571,21 +728,68 @@ static void StopSettingsProfileNotifySink(BentoSettingsState *st) {
     }
 }
 
+static void ApplyWindowRtlLayout(HWND hwnd, bool isRtl) {
+    if (!hwnd || !IsWindow(hwnd)) return;
+    const LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    const LONG_PTR targetStyle = isRtl
+        ? (exStyle | static_cast<LONG_PTR>(WS_EX_LAYOUTRTL))
+        : (exStyle & ~static_cast<LONG_PTR>(WS_EX_LAYOUTRTL));
+    if (targetStyle != exStyle) {
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, targetStyle);
+        SetWindowPos(
+            hwnd, nullptr, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+        );
+    }
+}
+
 static void UpdateTestEditCueBanner(BentoSettingsState *st) {
     if (!st || !st->hTestEdit) return;
-    const bool isEn = win_l10n::ResolveWindowsIsEnglish(st->prefs.uiLanguage);
-    const wchar_t *cue = st->prefs.isVni
-        ? win_l10n::Tr(
-            isEn,
-            L"G\u00F5 th\u1EED (VNI): tru7o7ng3 \u2192 tr\u01B0\u1EDFng \u2022 12ha2 \u2192 12h\u00E0 \u2022 window user...",
-            L"Test typing (VNI): tru7o7ng3 \u2192 tr\u01B0\u1EDFng \u2022 12ha2 \u2192 12h\u00E0 \u2022 window user..."
-        )
-        : win_l10n::Tr(
-            isEn,
-            L"G\u00F5 th\u1EED (Telex): truowngr \u2192 tr\u01B0\u1EDFng \u2022 12haf \u2192 12h\u00E0 \u2022 window user...",
-            L"Test typing (Telex): truowngr \u2192 tr\u01B0\u1EDFng \u2022 12haf \u2192 12h\u00E0 \u2022 window user..."
+    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
+    const uint32_t activeLang = NormalizeTypingLanguage(st->prefs.typingLanguage);
+    std::wstring cue;
+    switch (activeLang) {
+    case 0u:
+        cue = st->prefs.isVni
+            ? win_l10n::TrKey(
+                uiLang,
+                L"G\u00F5 th\u1EED (VNI): tru7o7ng3 \u2192 tr\u01B0\u1EDFng \u2022 12ha2 \u2192 12h\u00E0 \u2022 window user...",
+                L"Test typing (VI \u2022 VNI): tru7o7ng3 \u2192 tr\u01B0\u1EDFng \u2022 12ha2 \u2192 12h\u00E0...")
+            : win_l10n::TrKey(
+                uiLang,
+                L"G\u00F5 th\u1EED (Telex): truowngr \u2192 tr\u01B0\u1EDFng \u2022 12haf \u2192 12h\u00E0 \u2022 window user...",
+                L"Test typing (VI \u2022 Telex): truowngr \u2192 tr\u01B0\u1EDFng \u2022 12haf \u2192 12h\u00E0...");
+        break;
+    case 1u: cue = L"Test (EN \u2022 Auto-Fix): dont \u2192 don't \u2022 becuase \u2192 because..."; break;
+    case 2u: cue = L"Prueba (ES \u2022 Auto-Accent): espanol \u2192 espa\u00F1ol \u2022 nino \u2192 ni\u00F1o..."; break;
+    case 3u: cue = L"Teste (PT \u2022 Auto-Accent): voce \u2192 voc\u00EA \u2022 nao \u2192 n\u00E3o..."; break;
+    case 4u: cue = L"Test (FR \u2022 Auto-Accent): etat \u2192 \u00E9tat \u2022 l'etat \u2192 l'\u00E9tat..."; break;
+    case 5u: cue = L"Test (DE \u2022 Auto-Accent): uber \u2192 \u00FCber \u2022 fur \u2192 f\u00FCr..."; break;
+    case 6u: cue = L"Uji (ID \u2022 Bahasa Indonesia): Ketik normal..."; break;
+    case 7u: cue = L"Test (IT \u2022 Auto-Accent): perche \u2192 perch\u00E9 \u2022 citta \u2192 citt\u00E0..."; break;
+    default: cue = win_l10n::TrKey(uiLang, L"G\u00F5 th\u1EED...", L"Test typing..."); break;
+    }
+    SendMessageW(st->hTestEdit, 0x1501, TRUE, reinterpret_cast<LPARAM>(cue.c_str()));
+}
+
+static void SyncMainSettingsRtlAndTitle(HWND hwnd, BentoSettingsState *st) {
+    if (!hwnd || !st || !IsWindow(hwnd)) return;
+    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
+    const bool isRtl = win_l10n::IsRtlUiLanguage(uiLang);
+    ApplyWindowRtlLayout(hwnd, isRtl);
+    SetWindowTextW(hwnd, L"SenBoard");
+    if (st->hTestEdit && IsWindow(st->hTestEdit)) {
+        const float s = st->dpiScale;
+        SetWindowPos(
+            st->hTestEdit,
+            nullptr,
+            static_cast<int>(110.0f * s),
+            static_cast<int>(487.0f * s),
+            static_cast<int>(472.0f * s),
+            static_cast<int>(20.0f * s),
+            SWP_NOZORDER | SWP_NOACTIVATE
         );
-    SendMessageW(st->hTestEdit, 0x1501, TRUE, reinterpret_cast<LPARAM>(cue));
+    }
 }
 
 static vielotus_tsf_guard::SettingsImSyncResult SyncSettingsWithSystemInputMethod(
@@ -613,54 +817,52 @@ static vielotus_tsf_guard::SettingsImSyncResult SyncSettingsWithSystemInputMetho
             (regPrefs.macroEnabled != st->prefs.macroEnabled) ||
             (regPrefs.developerMode != st->prefs.developerMode) ||
             (regPrefs.quickTelex != st->prefs.quickTelex) ||
+            (regPrefs.extendedTelexW != st->prefs.extendedTelexW) ||
             (regPrefs.relaxedCoda != st->prefs.relaxedCoda) ||
             (regPrefs.autoBypassRemoteApps != st->prefs.autoBypassRemoteApps) ||
             (regPrefs.startWithWindows != st->prefs.startWithWindows) ||
-            (regPrefs.uiLanguage != st->prefs.uiLanguage);
-        const bool oldIsEn = win_l10n::ResolveWindowsIsEnglish(st->prefs.uiLanguage);
-        const bool newIsEn = win_l10n::ResolveWindowsIsEnglish(regPrefs.uiLanguage);
+            (regPrefs.uiLanguage != st->prefs.uiLanguage) ||
+            (regPrefs.typingLanguage != st->prefs.typingLanguage) ||
+            (regPrefs.enabledLanguagesMask != st->prefs.enabledLanguagesMask) ||
+            (regPrefs.latinAutoAccent != st->prefs.latinAutoAccent) ||
+            (regPrefs.hideUnderline != st->prefs.hideUnderline) ||
+            (regPrefs.toggleHotkeyMode != st->prefs.toggleHotkeyMode) ||
+            (regPrefs.perAppLanguageMemory != st->prefs.perAppLanguageMemory);
+        const win_l10n::UiLang oldLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
+        const win_l10n::UiLang newLang = win_l10n::ResolveUiLanguage(regPrefs.uiLanguage);
+        const uint32_t oldTyping = st->prefs.typingLanguage;
         const bool keepUiVni = st->prefs.isVni;
         st->prefs = regPrefs;
         st->prefs.isVni = keepUiVni;
-        if (oldIsEn != newIsEn) {
+        if (oldLang != newLang || oldTyping != st->prefs.typingLanguage) {
             UpdateTestEditCueBanner(st);
+        }
+        if (oldLang != newLang && hwnd && IsWindow(hwnd)) {
+            SyncMainSettingsRtlAndTitle(hwnd, st);
         }
     }
 
-    bool activeTsfIsVni = false;
-    const bool hasActiveTsf = QueryActiveSenVietTsfProfile(activeTsfIsVni);
+    const bool hasActiveTsf = IsSenBoardTsfProfileActive();
 
-    vielotus_tsf_guard::SettingsImSyncInput in{};
-    in.trigger = trigger;
-    in.currentUiIsVni = oldUiVni;
-    in.registryIsVni = regPrefs.isVni;
-    in.lastSeenImRevision = st->lastImRevision;
-    in.currentRegistryImRevision = currentImRev;
-    in.hasActiveTsfProfile = hasActiveTsf;
-    in.activeTsfIsVni = activeTsfIsVni;
-    in.hasLastObservedTsf = st->hasLastObservedTsf;
-    in.lastObservedTsfIsVni = st->lastObservedTsfIsVni;
-    in.explicitHintIsVni = explicitHintIsVni;
+    // Single TSF profile architecture: Registry + explicit TIP hints are the sole source of truth for Telex/VNI.
+    bool nextUiVni = oldUiVni;
+    if (trigger == vielotus_tsf_guard::SettingsSyncTrigger::TipCrossProcessHint) {
+        nextUiVni = explicitHintIsVni;
+    } else if (trigger == vielotus_tsf_guard::SettingsSyncTrigger::InitialCreate ||
+               reloadAllPrefs ||
+               currentImRev != st->lastImRevision) {
+        nextUiVni = regPrefs.isVni;
+    }
 
-    result = vielotus_tsf_guard::ResolveSettingsInputMethodSync(in);
+    result.nextUiIsVni = nextUiVni;
+    result.uiChanged = (nextUiVni != oldUiVni);
+    result.shouldAutoActivateOnCreate =
+        (trigger == vielotus_tsf_guard::SettingsSyncTrigger::InitialCreate && !hasActiveTsf);
 
     st->prefs.isVni = result.nextUiIsVni;
-    if (result.shouldPersistToRegistry) {
-        SavePersistedVniPreference(st->prefs.isVni);
-        st->lastImRevision = LoadInputMethodRevision();
-    } else {
-        st->lastImRevision = currentImRev;
-    }
-
-    if (result.shouldSyncProcessProfile) {
-        ActivateSettingsProcessProfile(st->prefs.isVni);
-        bool refreshedVni = st->prefs.isVni;
-        st->hasLastObservedTsf = QueryActiveSenVietTsfProfile(refreshedVni);
-        st->lastObservedTsfIsVni = st->hasLastObservedTsf ? refreshedVni : st->prefs.isVni;
-    } else {
-        st->hasLastObservedTsf = hasActiveTsf;
-        st->lastObservedTsfIsVni = activeTsfIsVni;
-    }
+    st->lastImRevision = currentImRev;
+    st->hasLastObservedTsf = hasActiveTsf;
+    st->lastObservedTsfIsVni = st->prefs.isVni;
 
     if (result.uiChanged) {
         UpdateTestEditCueBanner(st);
@@ -840,34 +1042,54 @@ static HitRegion HitTestBentoUI(const BentoSettingsState *st, float xDip, float 
     if (PtInDipRect(xDip, yDip, 456.0f, 11.0f, 102.0f, 32.0f)) return HitRegion::TabSettings;
     if (PtInDipRect(xDip, yDip, 558.0f, 11.0f, 102.0f, 32.0f)) return HitRegion::TabAbout;
 
-    if (PtInDipRect(xDip, yDip, 404.0f, 388.0f, 68.0f, 32.0f)) return HitRegion::FooterLanguage;
-    if (PtInDipRect(xDip, yDip, 476.0f, 388.0f, 122.0f, 32.0f)) return HitRegion::FooterFeedback;
-    if (PtInDipRect(xDip, yDip, 608.0f, 388.0f, 54.0f, 32.0f)) return HitRegion::FooterGitHub;
+    if (PtInDipRect(xDip, yDip, 466.0f, 532.0f, 68.0f, 32.0f)) return HitRegion::FooterLanguage;
+    if (PtInDipRect(xDip, yDip, 538.0f, 532.0f, 122.0f, 32.0f)) return HitRegion::FooterFeedback;
 
     if (st->selectedTab == 0) {
-        if (!st->conflictImeSummary.empty() && PtInDipRect(xDip, yDip, 340.0f, 59.0f, 320.0f, 20.0f)) {
+        const uint32_t activeLang = NormalizeTypingLanguage(st->prefs.typingLanguage);
+        const uint32_t clipMask = vielotus_win::WindowsNativeEngine::supportedClipboardModes(
+            static_cast<vielotus_win::TypingLanguage>(activeLang)
+        );
+        if (PtInDipRect(xDip, yDip, 166.0f, 56.0f, 58.0f, 20.0f)) return HitRegion::PillActiveLanguage;
+        if (activeLang == 0u && PtInDipRect(xDip, yDip, 286.0f, 56.0f, 80.0f, 20.0f)) return HitRegion::BtnTypingAdvanced;
+        if (clipMask != 0u && PtInDipRect(xDip, yDip, 374.0f, 56.0f, 132.0f, 20.0f)) return HitRegion::BtnClipboardConvert;
+        if (PtInDipRect(xDip, yDip, 514.0f, 56.0f, 146.0f, 20.0f)) return HitRegion::BtnManageLanguages;
+
+        if (!st->conflictImeSummary.empty() && PtInDipRect(xDip, yDip, 340.0f, 158.0f, 320.0f, 20.0f)) {
             return HitRegion::BadgeImeConflict;
         }
-        if (PtInDipRect(xDip, yDip, 20.0f, 82.0f, 204.0f, 72.0f)) return HitRegion::CardTelex;
-        if (PtInDipRect(xDip, yDip, 238.0f, 82.0f, 204.0f, 72.0f)) return HitRegion::CardVni;
-        if (PtInDipRect(xDip, yDip, 456.0f, 82.0f, 204.0f, 72.0f)) return HitRegion::BarSenFlex;
+        if (activeLang == 0u) {
+            if (PtInDipRect(xDip, yDip, 20.0f, 82.0f, 204.0f, 72.0f)) return HitRegion::CardTelex;
+            if (PtInDipRect(xDip, yDip, 238.0f, 82.0f, 204.0f, 72.0f)) return HitRegion::CardVni;
+            if (PtInDipRect(xDip, yDip, 456.0f, 82.0f, 204.0f, 72.0f)) return HitRegion::BarSenFlex;
+        } else {
+            if (PtInDipRect(xDip, yDip, 20.0f, 82.0f, 640.0f, 72.0f)) return HitRegion::CardGlobalLatinMode;
+        }
 
         if (PtInDipRect(xDip, yDip, 202.0f, 188.0f, 68.0f, 24.0f)) return HitRegion::BtnMacroManage;
         if (PtInDipRect(xDip, yDip, 20.0f, 180.0f, 314.0f, 66.0f)) return HitRegion::TileMacroToggle;
         if (PtInDipRect(xDip, yDip, 346.0f, 180.0f, 314.0f, 66.0f)) return HitRegion::TileDevMode;
 
-        if (PtInDipRect(xDip, yDip, 32.0f, 290.0f, 138.0f, 24.0f)) return HitRegion::ChipQuickTelex;
-        if (PtInDipRect(xDip, yDip, 182.0f, 290.0f, 138.0f, 24.0f)) return HitRegion::ChipRelaxedCoda;
-        if (PtInDipRect(xDip, yDip, 20.0f, 256.0f, 157.0f, 66.0f)) return HitRegion::ChipQuickTelex;
-        if (PtInDipRect(xDip, yDip, 177.0f, 256.0f, 157.0f, 66.0f)) return HitRegion::ChipRelaxedCoda;
+        if (vielotus_tsf_guard::ShouldShowVietnameseQuickConsonantsTile(activeLang)) {
+            if (PtInDipRect(xDip, yDip, 32.0f, 290.0f, 138.0f, 24.0f)) return HitRegion::ChipQuickTelex;
+            if (PtInDipRect(xDip, yDip, 182.0f, 290.0f, 138.0f, 24.0f)) return HitRegion::ChipRelaxedCoda;
+            if (PtInDipRect(xDip, yDip, 20.0f, 256.0f, 157.0f, 66.0f)) return HitRegion::ChipQuickTelex;
+            if (PtInDipRect(xDip, yDip, 177.0f, 256.0f, 157.0f, 66.0f)) return HitRegion::ChipRelaxedCoda;
+            if (PtInDipRect(xDip, yDip, 346.0f, 256.0f, 314.0f, 66.0f)) return HitRegion::TileStartWithWindows;
+        } else {
+            if (PtInDipRect(xDip, yDip, 20.0f, 256.0f, 640.0f, 66.0f)) return HitRegion::TileStartWithWindows;
+        }
 
-        if (PtInDipRect(xDip, yDip, 346.0f, 256.0f, 314.0f, 66.0f)) return HitRegion::TileStartWithWindows;
+        if (PtInDipRect(xDip, yDip, 20.0f, 332.0f, 314.0f, 62.0f)) return HitRegion::TileSmartBilingual;
+        if (PtInDipRect(xDip, yDip, 346.0f, 332.0f, 314.0f, 62.0f)) return HitRegion::TileHideUnderline;
 
-        if (PtInDipRect(xDip, yDip, 594.0f, 338.0f, 58.0f, 28.0f)) return HitRegion::BtnClearTestEdit;
+        if (PtInDipRect(xDip, yDip, 20.0f, 404.0f, 314.0f, 62.0f)) return HitRegion::TileToggleHotkey;
+        if (PtInDipRect(xDip, yDip, 346.0f, 404.0f, 314.0f, 62.0f)) return HitRegion::TilePerAppLanguage;
+
+        if (PtInDipRect(xDip, yDip, 594.0f, 482.0f, 58.0f, 28.0f)) return HitRegion::BtnClearTestEdit;
     } else {
-        if (PtInDipRect(xDip, yDip, 32.0f, 298.0f, 197.0f, 36.0f)) return HitRegion::RowFeedback;
-        if (PtInDipRect(xDip, yDip, 241.0f, 298.0f, 197.0f, 36.0f)) return HitRegion::RowZalo;
-        if (PtInDipRect(xDip, yDip, 450.0f, 298.0f, 198.0f, 36.0f)) return HitRegion::RowGitHub;
+        if (PtInDipRect(xDip, yDip, 32.0f, 298.0f, 300.0f, 36.0f)) return HitRegion::RowFeedback;
+        if (PtInDipRect(xDip, yDip, 344.0f, 298.0f, 304.0f, 36.0f)) return HitRegion::RowWebsite;
     }
 
     return HitRegion::None;
@@ -876,6 +1098,8 @@ static HitRegion HitTestBentoUI(const BentoSettingsState *st, float xDip, float 
 static void DrawHeroInputCard(
     Graphics &g,
     float s,
+    float canvasW,
+    bool isRtl,
     bool isDark,
     float x, float y, float w, float h,
     bool isSelected,
@@ -890,9 +1114,13 @@ static void DrawHeroInputCard(
     StringFormat &sfLeft,
     StringFormat &sfCenter
 ) {
-    Color accent = isDark ? Color(255, 77, 163, 255) : Color(255, 0, 122, 255);
+    auto M = [&](float rx, float ry, float rw, float rh) -> RectF {
+        const auto mr = win_rtl::MirrorRect(rx, ry, rw, rh, canvasW, isRtl);
+        return RectF(mr.x, mr.y, mr.w, mr.h);
+    };
+    Color accent = isDark ? Color(255, 118, 223, 184) : Color(255, 11, 77, 67);
     Color fill = isSelected
-        ? (isDark ? Color(255, 29, 44, 72) : Color(255, 236, 245, 255))
+        ? (isDark ? Color(255, 19, 52, 46) : Color(255, 236, 248, 244))
         : (isHovered
             ? (isDark ? Color(255, 44, 44, 58) : Color(255, 250, 250, 253))
             : (isDark ? Color(255, 35, 35, 46) : Color(255, 255, 255, 255)));
@@ -903,9 +1131,9 @@ static void DrawHeroInputCard(
             : (isDark ? Color(255, 56, 56, 72) : Color(255, 226, 226, 232)));
     float borderW = isSelected ? (1.8f * s) : (1.0f * s);
 
-    DrawCard(g, RectF(x * s, y * s, w * s, h * s), 12.0f * s, fill, border, borderW);
+    DrawCard(g, M(x * s, y * s, w * s, h * s), 12.0f * s, fill, border, borderW);
 
-    RectF iconBox((x + 12.0f) * s, (y + 10.0f) * s, 24.0f * s, 24.0f * s);
+    RectF iconBox = M((x + 12.0f) * s, (y + 10.0f) * s, 24.0f * s, 24.0f * s);
     FillRoundRect(
         g, iconBox, 6.5f * s,
         isSelected ? accent : (isDark ? Color(255, 50, 50, 64) : Color(255, 236, 236, 241))
@@ -916,25 +1144,25 @@ static void DrawHeroInputCard(
     g.DrawString(iconText, -1, &fBadge, iconBox, &sfCenter, &iconTextBrush);
 
     SolidBrush primaryBrush(isDark ? Color(255, 245, 245, 247) : Color(255, 28, 28, 30));
-    RectF titleRect((x + 42.0f) * s, (y + 10.0f) * s, (w - 72.0f) * s, 24.0f * s);
+    RectF titleRect = M((x + 42.0f) * s, (y + 10.0f) * s, (w - 72.0f) * s, 24.0f * s);
     g.DrawString(title, -1, &fTitle, titleRect, &sfLeft, &primaryBrush);
 
-    RectF chkRect((x + w - 28.0f) * s, (y + 14.0f) * s, 16.0f * s, 16.0f * s);
+    RectF chkRect = M((x + w - 28.0f) * s, (y + 14.0f) * s, 16.0f * s, 16.0f * s);
     if (isSelected) {
         SolidBrush accBrush(accent);
         g.FillEllipse(&accBrush, chkRect);
         Pen chkPen(Color(255, 255, 255, 255), 1.8f * s);
         chkPen.SetStartCap(LineCapRound);
         chkPen.SetEndCap(LineCapRound);
-        g.DrawLine(&chkPen, (x + w - 24.0f) * s, (y + 22.0f) * s, (x + w - 21.0f) * s, (y + 25.0f) * s);
-        g.DrawLine(&chkPen, (x + w - 21.0f) * s, (y + 25.0f) * s, (x + w - 16.0f) * s, (y + 19.0f) * s);
+        g.DrawLine(&chkPen, chkRect.X + 4.0f * s, chkRect.Y + 8.0f * s, chkRect.X + 7.0f * s, chkRect.Y + 11.0f * s);
+        g.DrawLine(&chkPen, chkRect.X + 7.0f * s, chkRect.Y + 11.0f * s, chkRect.X + 12.0f * s, chkRect.Y + 5.0f * s);
     } else {
         Pen circlePen(isDark ? Color(255, 92, 92, 110) : Color(255, 195, 195, 204), 1.4f * s);
         g.DrawEllipse(&circlePen, chkRect);
     }
 
     float badgeW = 86.0f;
-    RectF badgeRect((x + 12.0f) * s, (y + 42.0f) * s, badgeW * s, 21.0f * s);
+    RectF badgeRect = M((x + 12.0f) * s, (y + 42.0f) * s, badgeW * s, 21.0f * s);
     FillRoundRect(
         g, badgeRect, 5.5f * s,
         isSelected ? Color(52, accent.GetR(), accent.GetG(), accent.GetB()) : (isDark ? Color(255, 48, 48, 62) : Color(255, 240, 240, 245))
@@ -943,13 +1171,15 @@ static void DrawHeroInputCard(
     g.DrawString(badge, -1, &fBadge, badgeRect, &sfCenter, &badgeBrush);
 
     SolidBrush secBrush(isDark ? Color(255, 162, 162, 174) : Color(255, 110, 110, 115));
-    RectF subRect((x + 104.0f) * s, (y + 42.0f) * s, (w - 112.0f) * s, 21.0f * s);
+    RectF subRect = M((x + 104.0f) * s, (y + 42.0f) * s, (w - 112.0f) * s, 21.0f * s);
     g.DrawString(subtitle, -1, &fSub, subRect, &sfLeft, &secBrush);
 }
 
 static void DrawBentoFeatureTile(
     Graphics &g,
     float s,
+    float canvasW,
+    bool isRtl,
     bool isDark,
     float x, float y, float w, float h,
     bool isActive,
@@ -966,15 +1196,19 @@ static void DrawBentoFeatureTile(
     StringFormat &sfLeft,
     StringFormat &sfCenter
 ) {
+    auto M = [&](float rx, float ry, float rw, float rh) -> RectF {
+        const auto mr = win_rtl::MirrorRect(rx, ry, rw, rh, canvasW, isRtl);
+        return RectF(mr.x, mr.y, mr.w, mr.h);
+    };
     Color fill = isHovered
         ? (isDark ? Color(255, 44, 44, 58) : Color(255, 250, 250, 253))
         : (isDark ? Color(255, 35, 35, 46) : Color(255, 255, 255, 255));
     Color border = isActive
         ? Color(isDark ? 165 : 130, accent.GetR(), accent.GetG(), accent.GetB())
         : (isDark ? Color(255, 56, 56, 72) : Color(255, 226, 226, 232));
-    DrawCard(g, RectF(x * s, y * s, w * s, h * s), 12.0f * s, fill, border, 1.1f * s);
+    DrawCard(g, M(x * s, y * s, w * s, h * s), 12.0f * s, fill, border, 1.1f * s);
 
-    RectF iconBox((x + 12.0f) * s, (y + 10.0f) * s, 24.0f * s, 24.0f * s);
+    RectF iconBox = M((x + 12.0f) * s, (y + 10.0f) * s, 24.0f * s, 24.0f * s);
     Color iconBg = isActive
         ? Color(isDark ? 55 : 38, accent.GetR(), accent.GetG(), accent.GetB())
         : (isDark ? Color(255, 48, 48, 62) : Color(255, 238, 238, 243));
@@ -985,12 +1219,12 @@ static void DrawBentoFeatureTile(
     const float pillW = (actionPillText && wcslen(actionPillText) <= 4) ? 44.0f : 68.0f;
     float rightControlsW = showToggleSwitch ? (actionPillText ? (pillW + 58.0f) : 56.0f) : (pillW + 10.0f);
     SolidBrush primaryBrush(isDark ? Color(255, 245, 245, 247) : Color(255, 28, 28, 30));
-    RectF titleRect((x + 42.0f) * s, (y + 10.0f) * s, (w - 48.0f - rightControlsW) * s, 22.0f * s);
+    RectF titleRect = M((x + 42.0f) * s, (y + 10.0f) * s, (w - 48.0f - rightControlsW) * s, 22.0f * s);
     g.DrawString(title, -1, &fTitle, titleRect, &sfLeft, &primaryBrush);
 
     if (actionPillText && actionPillText[0] != L'\0') {
         float pillX = showToggleSwitch ? (x + w - pillW - 56.0f) : (x + w - pillW - 12.0f);
-        RectF pillRect(pillX * s, (y + 11.0f) * s, pillW * s, 21.0f * s);
+        RectF pillRect = M(pillX * s, (y + 11.0f) * s, pillW * s, 21.0f * s);
         Color pillBg = isDark ? Color(255, 48, 48, 62) : Color(255, 238, 238, 244);
         FillRoundRect(g, pillRect, 6.5f * s, pillBg);
         DrawRoundRect(g, pillRect, 6.5f * s, isDark ? Color(255, 72, 72, 92) : Color(255, 216, 216, 226), 1.0f * s);
@@ -1003,20 +1237,20 @@ static void DrawBentoFeatureTile(
         float swH = 20.0f;
         float swX = x + w - swW - 12.0f;
         float swY = y + 11.5f;
-        RectF swTrack(swX * s, swY * s, swW * s, swH * s);
+        RectF swTrack = M(swX * s, swY * s, swW * s, swH * s);
         Color trackCol = isActive
             ? accent
             : (isDark ? Color(255, 68, 68, 84) : Color(255, 212, 212, 220));
         FillRoundRect(g, swTrack, 10.0f * s, trackCol);
         float knobD = 16.0f;
         float knobX = isActive ? (swX + swW - knobD - 2.0f) : (swX + 2.0f);
-        RectF knobRect(knobX * s, (swY + 2.0f) * s, knobD * s, knobD * s);
+        RectF knobRect = M(knobX * s, (swY + 2.0f) * s, knobD * s, knobD * s);
         SolidBrush knobBrush(Color(255, 255, 255, 255));
         g.FillEllipse(&knobBrush, knobRect);
     }
 
     SolidBrush secBrush(isDark ? Color(255, 162, 162, 174) : Color(255, 110, 110, 115));
-    RectF subRect((x + 12.0f) * s, (y + 39.0f) * s, (w - 24.0f) * s, 20.0f * s);
+    RectF subRect = M((x + 12.0f) * s, (y + 39.0f) * s, (w - 24.0f) * s, 20.0f * s);
     g.DrawString(subtitle, -1, &fSub, subRect, &sfLeft, &secBrush);
 }
 
@@ -1030,7 +1264,12 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
     if (width <= 0 || height <= 0) return;
 
     HDC memDC = CreateCompatibleDC(hdc);
+    if (!memDC) return;
     HBITMAP memBmp = CreateCompatibleBitmap(hdc, width, height);
+    if (!memBmp) {
+        DeleteDC(memDC);
+        return;
+    }
     HBITMAP oldBmp = static_cast<HBITMAP>(SelectObject(memDC, memBmp));
 
     {
@@ -1040,8 +1279,21 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
         g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
         float s = st->dpiScale;
+        float canvasW = static_cast<float>(width);
         bool isDark = st->isDark;
-        const bool isEn = win_l10n::ResolveWindowsIsEnglish(st->prefs.uiLanguage);
+        const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
+        const bool isRtl = win_l10n::IsRtlUiLanguage(uiLang);
+        auto M = [&](float rx, float ry, float rw, float rh) -> RectF {
+            const auto mr = win_rtl::MirrorRect(rx, ry, rw, rh, canvasW, isRtl);
+            return RectF(mr.x, mr.y, mr.w, mr.h);
+        };
+        const INT rtlStrFlag = isRtl ? StringFormatFlagsDirectionRightToLeft : 0;
+        const uint32_t activeLang = NormalizeTypingLanguage(st->prefs.typingLanguage);
+        const uint32_t enabledMask = NormalizeEnabledLanguagesMask(st->prefs.enabledLanguagesMask) | (1u << activeLang);
+        int enabledCount = 0;
+        for (uint32_t b = 0u; b < 8u; ++b) {
+            if ((enabledMask & (1u << b)) != 0u) ++enabledCount;
+        }
 
         FontFamily ffSans(L"Segoe UI");
         FontFamily ffMono(L"Consolas");
@@ -1064,23 +1316,24 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
         StringFormat sfLeft;
         sfLeft.SetAlignment(StringAlignmentNear);
         sfLeft.SetLineAlignment(StringAlignmentCenter);
-        sfLeft.SetFormatFlags(StringFormatFlagsNoWrap);
+        sfLeft.SetFormatFlags(StringFormatFlagsNoWrap | rtlStrFlag);
         sfLeft.SetTrimming(StringTrimmingEllipsisCharacter);
 
         StringFormat sfWrap;
         sfWrap.SetAlignment(StringAlignmentNear);
         sfWrap.SetLineAlignment(StringAlignmentNear);
+        if (isRtl) sfWrap.SetFormatFlags(StringFormatFlagsDirectionRightToLeft);
 
         StringFormat sfRight;
         sfRight.SetAlignment(StringAlignmentFar);
         sfRight.SetLineAlignment(StringAlignmentCenter);
-        sfRight.SetFormatFlags(StringFormatFlagsNoWrap);
+        sfRight.SetFormatFlags(StringFormatFlagsNoWrap | rtlStrFlag);
         sfRight.SetTrimming(StringTrimmingEllipsisCharacter);
 
         StringFormat sfCenter;
         sfCenter.SetAlignment(StringAlignmentCenter);
         sfCenter.SetLineAlignment(StringAlignmentCenter);
-        sfCenter.SetFormatFlags(StringFormatFlagsNoWrap);
+        sfCenter.SetFormatFlags(StringFormatFlagsNoWrap | rtlStrFlag);
         sfCenter.SetTrimming(StringTrimmingEllipsisCharacter);
 
         Color canvasCol = isDark ? Color(255, 20, 20, 25) : Color(255, 245, 245, 247);
@@ -1090,9 +1343,9 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
         Color divCol = isDark ? Color(255, 46, 46, 58) : Color(255, 229, 229, 234);
         Color fgPrimary = isDark ? Color(255, 245, 245, 247) : Color(255, 28, 28, 30);
         Color fgSecondary = isDark ? Color(255, 162, 162, 174) : Color(255, 110, 110, 115);
-        Color blueCol = isDark ? Color(255, 77, 163, 255) : Color(255, 0, 122, 255);
-        Color indigoCol = isDark ? Color(255, 129, 140, 248) : Color(255, 88, 86, 214);
-        Color tealCol = isDark ? Color(255, 45, 212, 191) : Color(255, 13, 148, 136);
+        Color blueCol = isDark ? Color(255, 118, 223, 184) : Color(255, 11, 77, 67);
+        Color indigoCol = isDark ? Color(255, 96, 205, 168) : Color(255, 15, 108, 94);
+        Color tealCol = isDark ? Color(255, 118, 223, 184) : Color(255, 11, 77, 67);
 
         SolidBrush bgBrush(canvasCol);
         g.FillRectangle(&bgBrush, 0, 0, width, height);
@@ -1102,15 +1355,15 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
         Pen divPen(divCol, 1.0f * s);
         g.DrawLine(&divPen, 0.0f, 54.0f * s, static_cast<float>(width), 54.0f * s);
 
-        RectF iconRect(20.0f * s, 9.0f * s, 36.0f * s, 36.0f * s);
+        RectF iconRect = M(20.0f * s, 9.0f * s, 36.0f * s, 36.0f * s);
         if (st->pAppIcon && st->pAppIcon->GetLastStatus() == Ok) {
             g.DrawImage(st->pAppIcon, iconRect);
         } else if (st->hWndIconBig) {
             HDC hIconDc = g.GetHDC();
             DrawIconEx(
                 hIconDc,
-                static_cast<int>(20.0f * s),
-                static_cast<int>(9.0f * s),
+                static_cast<int>(iconRect.X),
+                static_cast<int>(iconRect.Y),
                 st->hWndIconBig,
                 static_cast<int>(36.0f * s),
                 static_cast<int>(36.0f * s),
@@ -1129,49 +1382,107 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
         SolidBrush secondaryBrush(fgSecondary);
         SolidBrush blueBrush(blueCol);
 
-        RectF brandRect(64.0f * s, 8.0f * s, 90.0f * s, 20.0f * s);
+        RectF brandRect = M(64.0f * s, 8.0f * s, 90.0f * s, 20.0f * s);
         g.DrawString(L"SenBoard", -1, &fBrand, brandRect, &sfLeft, &primaryBrush);
 
-        RectF verPill(155.0f * s, 10.0f * s, 48.0f * s, 17.0f * s);
+        RectF verPill = M(155.0f * s, 10.0f * s, 48.0f * s, 17.0f * s);
         FillRoundRect(g, verPill, 8.5f * s, Color(isDark ? 55 : 36, blueCol.GetR(), blueCol.GetG(), blueCol.GetB()));
-        g.DrawString(L"v2.1.2", -1, &fVersion, verPill, &sfCenter, &blueBrush);
+        g.DrawString(L"v2.1.3", -1, &fVersion, verPill, &sfCenter, &blueBrush);
 
-        RectF modePill(208.0f * s, 10.0f * s, 128.0f * s, 17.0f * s);
+        RectF modePill = M(208.0f * s, 10.0f * s, 128.0f * s, 17.0f * s);
         FillRoundRect(g, modePill, 8.5f * s, isDark ? Color(255, 28, 54, 42) : Color(255, 232, 250, 238));
         SolidBrush greenTextBrush(isDark ? Color(255, 74, 222, 128) : Color(255, 22, 163, 74));
-        g.DrawString(
-            st->prefs.isVni
-                ? win_l10n::Tr(isEn, L"\u25CF \u0110ang b\u1EADt: Chu\u1EA9n VNI", L"\u25CF Active: VNI")
-                : win_l10n::Tr(isEn, L"\u25CF \u0110ang b\u1EADt: Chu\u1EA9n Telex", L"\u25CF Active: Telex"),
-            -1, &fVersion, modePill, &sfCenter, &greenTextBrush
-        );
+        std::wstring headerModeText;
+        if (activeLang == 0u) {
+            headerModeText = st->prefs.isVni
+                ? win_l10n::TrKey(uiLang, L"\u25CF \u0110ang b\u1EADt: Chu\u1EA9n VNI", L"\u25CF Active: VNI")
+                : win_l10n::TrKey(uiLang, L"\u25CF \u0110ang b\u1EADt: Chu\u1EA9n Telex", L"\u25CF Active: Telex");
+        } else if (activeLang == 1u) {
+            headerModeText = st->prefs.latinAutoAccent
+                ? L"\u25CF EN \u2022 Auto-Fix"
+                : win_l10n::TrKey(uiLang, L"\u25CF EN \u2022 T\u1EAFt", L"\u25CF EN \u2022 Off");
+        } else if (activeLang == 6u) {
+            headerModeText = win_l10n::TrKey(uiLang, L"\u25CF ID \u2022 G\u00F5 thu\u1EA7n", L"\u25CF ID \u2022 Clean");
+        } else {
+            headerModeText = L"\u25CF ";
+            headerModeText += win_l10n::TypingLanguageCode(activeLang);
+            headerModeText += st->prefs.latinAutoAccent
+                ? L" \u2022 Auto-Accent"
+                : win_l10n::TrKey(uiLang, L" \u2022 T\u1EAFt", L" \u2022 Off");
+        }
+        g.DrawString(headerModeText.c_str(), -1, &fVersion, modePill, &sfCenter, &greenTextBrush);
 
         {
-            RectF updPill(341.0f * s, 10.0f * s, 108.0f * s, 17.0f * s);
+            RectF updPill = M(340.0f * s, 10.0f * s, 110.0f * s, 17.0f * s);
             bool updHovered = (st->hoveredRegion == HitRegion::BtnCheckUpdate);
+            const bool useInAppUpdater = vielotus_tsf_guard::ShouldUseInAppSelfUpdaterOnWindows(st->isMsixPackage);
             Color updFill = updHovered
                 ? (isDark ? Color(255, 54, 54, 70) : Color(255, 228, 230, 238))
                 : (isDark ? Color(255, 42, 42, 54) : Color(255, 236, 236, 242));
+            Color updTextCol = fgSecondary;
+            std::wstring updLabel = L"Microsoft Store \u2197";
+
+            if (useInAppUpdater) {
+                using vielotus_win_updater::WinUpdateStatus;
+                switch (st->updateStatus) {
+                case WinUpdateStatus::Checking:
+                    updLabel = win_l10n::StrUpdateChecking(uiLang);
+                    break;
+                case WinUpdateStatus::UpToDate:
+                    updFill = updHovered
+                        ? (isDark ? Color(255, 32, 64, 50) : Color(255, 214, 245, 226))
+                        : (isDark ? Color(255, 24, 52, 42) : Color(255, 232, 250, 238));
+                    updTextCol = isDark ? Color(255, 74, 222, 128) : Color(255, 22, 163, 74);
+                    updLabel = win_l10n::StrUpdateUpToDate(uiLang);
+                    break;
+                case WinUpdateStatus::UpdateAvailable:
+                case WinUpdateStatus::Downloading:
+                case WinUpdateStatus::Verifying:
+                case WinUpdateStatus::Installing: {
+                    updFill = updHovered
+                        ? (isDark ? Color(255, 34, 197, 94) : Color(255, 21, 128, 61))
+                        : (isDark ? Color(255, 22, 163, 74) : Color(255, 22, 163, 74));
+                    updTextCol = Color(255, 255, 255, 255);
+                    std::wstring verW = vielotus_win_updater::Utf8ToWideString(st->updateManifest.version);
+                    updLabel = std::wstring(win_l10n::TrKey(uiLang, L"\u2193 C\u1EADp nh\u1EADt", L"\u2193 Update"));
+                    if (!verW.empty()) {
+                        updLabel += L" v" + verW;
+                    }
+                    break;
+                }
+                case WinUpdateStatus::Error:
+                    updFill = updHovered
+                        ? (isDark ? Color(255, 78, 52, 28) : Color(255, 254, 228, 196))
+                        : (isDark ? Color(255, 62, 42, 24) : Color(255, 255, 243, 224));
+                    updTextCol = isDark ? Color(255, 251, 146, 60) : Color(255, 194, 65, 12);
+                    updLabel = win_l10n::StrUpdateRetry(uiLang);
+                    break;
+                case WinUpdateStatus::Idle:
+                default:
+                    updLabel = win_l10n::StrUpdateCheck(uiLang);
+                    break;
+                }
+            }
             FillRoundRect(g, updPill, 8.5f * s, updFill);
-            SolidBrush updBrush(fgSecondary);
-            g.DrawString(L"Microsoft Store \u2197", -1, &fVersion, updPill, &sfCenter, &updBrush);
+            SolidBrush updBrush(updTextCol);
+            g.DrawString(updLabel.c_str(), -1, &fVersion, updPill, &sfCenter, &updBrush);
         }
 
-        RectF subBrandRect(64.0f * s, 29.0f * s, 386.0f * s, 17.0f * s);
+        RectF subBrandRect = M(64.0f * s, 29.0f * s, 386.0f * s, 17.0f * s);
         g.DrawString(
-            win_l10n::Tr(
-                isEn,
-                L"V\u1EADn h\u00E0nh b\u1EDFi l\u00F5i VieLotus \u2022 Native TSF \u2022 100% Offline",
-                L"Powered by VieLotus Engine \u2022 Native TSF \u2022 100% Offline"
+            win_l10n::TrKey(
+                uiLang,
+                L"SenBoard \u2022 Native TSF \u2022 100% Offline",
+                L"SenBoard \u2022 Native TSF \u2022 100% Offline"
             ),
             -1, &fHeaderSub, subBrandRect, &sfLeft, &secondaryBrush
         );
 
-        RectF segBg(456.0f * s, 11.0f * s, 204.0f * s, 32.0f * s);
+        RectF segBg = M(456.0f * s, 11.0f * s, 204.0f * s, 32.0f * s);
         FillRoundRect(g, segBg, 8.5f * s, isDark ? Color(255, 42, 42, 54) : Color(255, 235, 235, 240));
 
-        RectF tab0Rect(459.0f * s, 14.0f * s, 98.0f * s, 26.0f * s);
-        RectF tab1Rect(559.0f * s, 14.0f * s, 98.0f * s, 26.0f * s);
+        RectF tab0Rect = M(459.0f * s, 14.0f * s, 98.0f * s, 26.0f * s);
+        RectF tab1Rect = M(559.0f * s, 14.0f * s, 98.0f * s, 26.0f * s);
         RectF activeTabRect = (st->selectedTab == 0) ? tab0Rect : tab1Rect;
         DrawCard(
             g, activeTabRect, 6.5f * s,
@@ -1182,22 +1493,146 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
 
         SolidBrush tab0Brush(st->selectedTab == 0 ? blueCol : fgSecondary);
         SolidBrush tab1Brush(st->selectedTab == 1 ? blueCol : fgSecondary);
-        g.DrawString(win_l10n::Tr(isEn, L"C\u00E0i \u0111\u1EB7t", L"Settings"), -1, &fTab, tab0Rect, &sfCenter, &tab0Brush);
-        g.DrawString(win_l10n::Tr(isEn, L"Th\u00F4ng tin", L"About"), -1, &fTab, tab1Rect, &sfCenter, &tab1Brush);
+        g.DrawString(win_l10n::StrTabSettings(uiLang), -1, &fTab, tab0Rect, &sfCenter, &tab0Brush);
+        g.DrawString(win_l10n::StrTabAbout(uiLang), -1, &fTab, tab1Rect, &sfCenter, &tab1Brush);
 
         if (st->selectedTab == 0) {
             g.DrawString(
-                win_l10n::Tr(isEn, L"KI\u1EC2U G\u00D5 TI\u1EBENG VI\u1EC6T", L"VIETNAMESE INPUT METHOD"),
-                -1, &fSecHdr, RectF(20.0f * s, 61.0f * s, 240.0f * s, 17.0f * s), &sfLeft, &secondaryBrush
+                win_l10n::StrSectionLanguageTyping(uiLang),
+                -1, &fSecHdr, M(20.0f * s, 58.0f * s, 142.0f * s, 18.0f * s), &sfLeft, &secondaryBrush
             );
-            if (!st->conflictImeSummary.empty() && st->prefs.vietnameseEnabled) {
+
+            // Active language quick pill [VI ▾]
+            RectF langModePill = M(166.0f * s, 56.0f * s, 58.0f * s, 20.0f * s);
+            FillRoundRect(
+                g, langModePill, 6.0f * s,
+                st->hoveredRegion == HitRegion::PillActiveLanguage
+                    ? Color(isDark ? 80 : 42, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
+                    : Color(isDark ? 55 : 24, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
+            );
+            DrawRoundRect(g, langModePill, 6.0f * s, Color(140, blueCol.GetR(), blueCol.GetG(), blueCol.GetB()), 1.0f * s);
+            std::wstring activeCodeStr = std::wstring(win_l10n::TypingLanguageCode(activeLang)) + L" \u25BE";
+            g.DrawString(activeCodeStr.c_str(), -1, &fSecRight, langModePill, &sfCenter, &blueBrush);
+
+            // Shared Typing Advanced button [Advanced ▾] (Telex & VNI tone placement + Extended Telex)
+            if (activeLang == 0u) {
+                const bool customAdv = (!st->prefs.modernOrthography || st->prefs.extendedTelexW);
+                const bool advHovered = (st->hoveredRegion == HitRegion::BtnTypingAdvanced);
+                const Color advAccent = isDark ? Color(255, 118, 223, 184) : Color(255, 11, 77, 67);
+                RectF advBtn = M(286.0f * s, 56.0f * s, 80.0f * s, 20.0f * s);
+                Color advFill = customAdv
+                    ? Color(advHovered ? 64 : 44, advAccent.GetR(), advAccent.GetG(), advAccent.GetB())
+                    : (advHovered
+                        ? (isDark ? Color(255, 58, 58, 76) : Color(255, 234, 240, 238))
+                        : (isDark ? Color(255, 42, 42, 54) : Color(255, 244, 246, 245)));
+                Color advBorder = customAdv
+                    ? Color(140, advAccent.GetR(), advAccent.GetG(), advAccent.GetB())
+                    : cardBorderCol;
+                FillRoundRect(g, advBtn, 6.0f * s, advFill);
+                DrawRoundRect(g, advBtn, 6.0f * s, advBorder, 1.0f * s);
+                SolidBrush advTextBrush(customAdv ? advAccent : (isDark ? Color(255, 232, 232, 238) : Color(255, 36, 40, 44)));
+                const wchar_t *advLabel = customAdv
+                    ? win_l10n::TrKey(uiLang, L"\u2022 N\u00E2ng cao \u25BE", L"\u2022 Advanced \u25BE")
+                    : win_l10n::TrKey(uiLang, L"N\u00E2ng cao \u25BE", L"Advanced \u25BE");
+                g.DrawString(advLabel, -1, &fPill, advBtn, &sfCenter, &advTextBrush);
+            }
+
+            // Filtered Clipboard conversion button (shown ONLY for VI / ES / PT / FR / DE / IT)
+            const uint32_t clipMask = vielotus_win::WindowsNativeEngine::supportedClipboardModes(
+                static_cast<vielotus_win::TypingLanguage>(activeLang)
+            );
+            if (clipMask != 0u) {
+                RectF clipBtn = M(374.0f * s, 56.0f * s, 132.0f * s, 20.0f * s);
+                FillRoundRect(
+                    g, clipBtn, 6.0f * s,
+                    st->hoveredRegion == HitRegion::BtnClipboardConvert
+                        ? (isDark ? Color(255, 58, 58, 76) : Color(255, 234, 240, 238))
+                        : (isDark ? Color(255, 42, 42, 54) : Color(255, 244, 246, 245))
+                );
+                DrawRoundRect(g, clipBtn, 6.0f * s, cardBorderCol, 1.0f * s);
+                g.DrawString(win_l10n::StrClipboardButton(uiLang), -1, &fSecRight, clipBtn, &sfCenter, &primaryBrush);
+            }
+
+            // Manage Languages button [Manage Languages]
+            RectF manageBtn = M(514.0f * s, 56.0f * s, 146.0f * s, 20.0f * s);
+            FillRoundRect(
+                g, manageBtn, 6.0f * s,
+                st->hoveredRegion == HitRegion::BtnManageLanguages
+                    ? (isDark ? Color(255, 58, 58, 76) : Color(255, 234, 240, 238))
+                    : (isDark ? Color(255, 42, 42, 54) : Color(255, 244, 246, 245))
+            );
+            DrawRoundRect(g, manageBtn, 6.0f * s, cardBorderCol, 1.0f * s);
+            g.DrawString(win_l10n::StrManageLanguages(uiLang), -1, &fSecRight, manageBtn, &sfCenter, &primaryBrush);
+
+            if (activeLang == 0u) {
+                DrawHeroInputCard(
+                    g, s, canvasW, isRtl, isDark, 20.0f, 82.0f, 204.0f, 72.0f,
+                    !st->prefs.isVni,
+                    st->hoveredRegion == HitRegion::CardTelex,
+                    L"TX",
+                    win_l10n::TrKey(uiLang, L"Chu\u1EA9n Telex", L"Telex"),
+                    L"s f r x j w",
+                    L"vieetj \u2192 vi\u1EC7t",
+                    fCardTitle, fMonoBadge, fSub, sfLeft, sfCenter
+                );
+
+                DrawHeroInputCard(
+                    g, s, canvasW, isRtl, isDark, 238.0f, 82.0f, 204.0f, 72.0f,
+                    st->prefs.isVni,
+                    st->hoveredRegion == HitRegion::CardVni,
+                    L"19",
+                    win_l10n::TrKey(uiLang, L"Chu\u1EA9n VNI", L"VNI"),
+                    L"1\u20135 \u2022 6\u20139",
+                    L"viet65 \u2192 vi\u1EC7t",
+                    fCardTitle, fMonoBadge, fSub, sfLeft, sfCenter
+                );
+
+                DrawHeroInputCard(
+                    g, s, canvasW, isRtl, isDark, 456.0f, 82.0f, 204.0f, 72.0f,
+                    st->prefs.senFlex,
+                    st->hoveredRegion == HitRegion::BarSenFlex,
+                    L"\u2726",
+                    win_l10n::TrKey(uiLang, L"D\u1EA5u tr\u01B0\u1EDBc \u00E2m", L"Tone-First"),
+                    L"rrung \u2192 r\u1EE7ng",
+                    st->prefs.senFlex
+                        ? win_l10n::TrKey(uiLang, L"\u0110ang b\u1EADt", L"On")
+                        : win_l10n::TrKey(uiLang, L"\u0110ang t\u1EAFt", L"Off"),
+                    fCardTitle, fMonoBadge, fSub, sfLeft, sfCenter
+                );
+            } else {
+                const bool supportsAutoFix = (activeLang != 6u);
+                const wchar_t *cardTitle = (activeLang == 1u)
+                    ? win_l10n::StrAutoFixLabel(uiLang)
+                    : ((activeLang == 6u) ? L"Bahasa Indonesia" : win_l10n::StrAutoAccentLabel(uiLang));
+                const wchar_t *cardSub = (activeLang == 6u)
+                    ? win_l10n::StrIndonesianCleanSub(uiLang)
+                    : win_l10n::StrLatinAutoAccentExamples(activeLang);
+                DrawBentoFeatureTile(
+                    g, s, canvasW, isRtl, isDark, 20.0f, 82.0f, 640.0f, 72.0f,
+                    supportsAutoFix ? st->prefs.latinAutoAccent : true,
+                    st->hoveredRegion == HitRegion::CardGlobalLatinMode,
+                    blueCol,
+                    win_l10n::TypingLanguageCode(activeLang),
+                    cardTitle,
+                    cardSub,
+                    win_l10n::TypingLanguageNativeName(activeLang),
+                    supportsAutoFix,
+                    fCardTitle, fSub, fPill, sfLeft, sfCenter
+                );
+            }
+
+            g.DrawString(
+                win_l10n::StrSectionUtilities(uiLang),
+                -1, &fSecHdr, M(20.0f * s, 160.0f * s, 316.0f * s, 17.0f * s), &sfLeft, &secondaryBrush
+            );
+            if (!st->conflictImeSummary.empty()) {
                 bool hov = (st->hoveredRegion == HitRegion::BadgeImeConflict);
                 Color warnBg = st->isDark
                     ? (hov ? Color(90, 255, 180, 0) : Color(60, 255, 165, 0))
                     : (hov ? Color(255, 238, 198) : Color(255, 246, 224));
                 Color warnBorder = st->isDark ? Color(200, 255, 185, 45) : Color(217, 119, 6);
                 Color warnText = st->isDark ? Color(255, 214, 92) : Color(161, 78, 0);
-                RectF badgeRect(340.0f * s, 59.0f * s, 320.0f * s, 20.0f * s);
+                RectF badgeRect = M(340.0f * s, 158.0f * s, 320.0f * s, 20.0f * s);
                 FillRoundRect(g, badgeRect, 6.0f * s, warnBg);
                 DrawRoundRect(g, badgeRect, 6.0f * s, warnBorder, 1.0f);
                 SolidBrush warnBrush(warnText);
@@ -1205,92 +1640,55 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
                 sfWarn.SetAlignment(StringAlignmentCenter);
                 sfWarn.SetLineAlignment(StringAlignmentCenter);
                 sfWarn.SetTrimming(StringTrimmingEllipsisCharacter);
-                sfWarn.SetFormatFlags(StringFormatFlagsNoWrap);
-                std::wstring warnMsg = isEn
-                    ? (L"\u26A0 " + st->conflictImeSummary + L" running \u2014 Click to close")
-                    : (L"\u26A0 \u0110ang ch\u1EA1y " + st->conflictImeSummary + L" \u2014 B\u1EA5m \u0111\u1EC3 t\u1EAFt");
+                sfWarn.SetFormatFlags(StringFormatFlagsNoWrap | rtlStrFlag);
+                std::wstring warnMsg = win_l10n::ReplacePlaceholders(
+                    win_l10n::TrKey(
+                        uiLang,
+                        L"\u26A0 \u0110ang ch\u1EA1y {0} \u2014 B\u1EA5m \u0111\u1EC3 t\u1EAFt",
+                        L"\u26A0 {0} running \u2014 Click to close"
+                    ),
+                    st->conflictImeSummary
+                );
                 g.DrawString(
                     warnMsg.c_str(), -1, &fSecRight,
-                    RectF(346.0f * s, 59.0f * s, 308.0f * s, 20.0f * s), &sfWarn, &warnBrush
-                );
-            } else {
-                g.DrawString(
-                    win_l10n::Tr(isEn, L"B\u1ECF d\u1EA5u t\u1EF1 do \u2022 Ph\u00EDm Z xo\u00E1 d\u1EA5u", L"Free-tone typing \u2022 Z removes tone"),
-                    -1, &fSecRight, RectF(380.0f * s, 61.0f * s, 280.0f * s, 17.0f * s), &sfRight, &blueBrush
+                    M(346.0f * s, 158.0f * s, 308.0f * s, 20.0f * s), &sfWarn, &warnBrush
                 );
             }
 
-            DrawHeroInputCard(
-                g, s, isDark, 20.0f, 82.0f, 204.0f, 72.0f,
-                !st->prefs.isVni,
-                st->hoveredRegion == HitRegion::CardTelex,
-                L"TX",
-                win_l10n::Tr(isEn, L"Chu\u1EA9n Telex", L"Telex"),
-                L"s f r x j w",
-                L"vieetj \u2192 vi\u1EC7t",
-                fCardTitle, fMonoBadge, fSub, sfLeft, sfCenter
-            );
-
-            DrawHeroInputCard(
-                g, s, isDark, 238.0f, 82.0f, 204.0f, 72.0f,
-                st->prefs.isVni,
-                st->hoveredRegion == HitRegion::CardVni,
-                L"19",
-                win_l10n::Tr(isEn, L"Chu\u1EA9n VNI", L"VNI"),
-                L"1\u20135 \u2022 6\u20139",
-                L"viet65 \u2192 vi\u1EC7t",
-                fCardTitle, fMonoBadge, fSub, sfLeft, sfCenter
-            );
-
-            DrawHeroInputCard(
-                g, s, isDark, 456.0f, 82.0f, 204.0f, 72.0f,
-                st->prefs.senFlex,
-                st->hoveredRegion == HitRegion::BarSenFlex,
-                L"\u2726",
-                win_l10n::Tr(isEn, L"D\u1EA5u tr\u01B0\u1EDBc \u00E2m", L"Tone-First"),
-                L"rrung \u2192 r\u1EE7ng",
-                st->prefs.senFlex
-                    ? win_l10n::Tr(isEn, L"\u0110ang b\u1EADt", L"On")
-                    : win_l10n::Tr(isEn, L"\u0110ang t\u1EAFt", L"Off"),
-                fCardTitle, fMonoBadge, fSub, sfLeft, sfCenter
-            );
-
-            g.DrawString(
-                win_l10n::Tr(isEn, L"TI\u1EC6N \u00CDCH, T\u01AF\u01A0NG TH\u00CDCH & H\u1EC6 TH\u1ED0NG", L"UTILITIES, COMPATIBILITY & SYSTEM"),
-                -1, &fSecHdr, RectF(20.0f * s, 160.0f * s, 360.0f * s, 17.0f * s), &sfLeft, &secondaryBrush
-            );
-
             DrawBentoFeatureTile(
-                g, s, isDark, 20.0f, 180.0f, 314.0f, 66.0f,
+                g, s, canvasW, isRtl, isDark, 20.0f, 180.0f, 314.0f, 66.0f,
                 st->prefs.macroEnabled,
                 st->hoveredRegion == HitRegion::TileMacroToggle || st->hoveredRegion == HitRegion::BtnMacroManage,
                 indigoCol,
                 L"GT",
-                win_l10n::Tr(isEn, L"B\u1EA3ng g\u00F5 t\u1EAFt (Macro)", L"Text Shortcuts"),
+                win_l10n::TrKey(uiLang, L"B\u1EA3ng g\u00F5 t\u1EAFt (Macro)", L"Text Shortcuts"),
                 st->prefs.macroEnabled
-                    ? win_l10n::Tr(isEn, L"\u0110ang b\u1EADt \u2022 T\u1EF1 bung c\u1EE5m t\u1EEB vi\u1EBFt t\u1EAFt", L"On \u2022 Auto-expand abbreviations")
-                    : win_l10n::Tr(isEn, L"\u0110ang t\u1EAFt \u2022 B\u1EA5m c\u00F4ng t\u1EAFc \u0111\u1EC3 b\u1EADt", L"Off \u2022 Click switch to enable"),
-                win_l10n::Tr(isEn, L"Qu\u1EA3n l\u00FD \u2197", L"Manage \u2197"),
+                    ? win_l10n::TrKey(uiLang, L"\u0110ang b\u1EADt \u2022 T\u1EF1 bung c\u1EE5m t\u1EEB vi\u1EBFt t\u1EAFt", L"On \u2022 Auto-expand abbreviations")
+                    : win_l10n::TrKey(uiLang, L"\u0110ang t\u1EAFt \u2022 B\u1EA5m c\u00F4ng t\u1EAFc \u0111\u1EC3 b\u1EADt", L"Off \u2022 Click switch to enable"),
+                win_l10n::TrKey(uiLang, L"Qu\u1EA3n l\u00FD \u2197", L"Manage \u2197"),
                 true,
                 fTileTitle, fSub, fPill, sfLeft, sfCenter
             );
 
             DrawBentoFeatureTile(
-                g, s, isDark, 346.0f, 180.0f, 314.0f, 66.0f,
+                g, s, canvasW, isRtl, isDark, 346.0f, 180.0f, 314.0f, 66.0f,
                 st->prefs.developerMode,
                 st->hoveredRegion == HitRegion::TileDevMode,
                 tealCol,
                 L"<>",
-                win_l10n::Tr(isEn, L"Ch\u1EBF \u0111\u1ED9 Code / IDE", L"Code / IDE Mode"),
+                win_l10n::TrKey(uiLang, L"Ch\u1EBF \u0111\u1ED9 Code / IDE", L"Code / IDE Mode"),
                 st->prefs.developerMode
-                    ? win_l10n::Tr(isEn, L"T\u1EF1 ng\u1EAFt d\u1EA5u trong c\u1EB7p `code` & CLI", L"Auto-pause tones in `code` & CLI")
-                    : win_l10n::Tr(isEn, L"Song ng\u1EEF th\u00F4ng minh ti\u00EAu chu\u1EA9n", L"Standard Smart Bilingual typing"),
+                    ? ((activeLang == 0u)
+                        ? win_l10n::TrKey(uiLang, L"T\u1EF1 ng\u1EAFt d\u1EA5u trong c\u1EB7p `code` & CLI", L"Auto-pause tones in `code` & CLI")
+                        : win_l10n::TrKey(uiLang, L"T\u1EF1 t\u1EA1m ng\u1EAFt x\u1EED l\u00FD trong `code` & CLI", L"Auto-pause processing in `code` & CLI"))
+                    : win_l10n::TrKey(uiLang, L"G\u00F5 \u0111a ng\u00F4n ng\u1EEF ti\u00EAu chu\u1EA9n", L"Standard multilingual typing"),
                 nullptr,
                 true,
                 fTileTitle, fSub, fPill, sfLeft, sfCenter
             );
 
-            {
+            const bool showQuickConsonants = vielotus_tsf_guard::ShouldShowVietnameseQuickConsonantsTile(activeLang);
+            if (showQuickConsonants) {
                 bool anyChipActive = st->prefs.quickTelex || st->prefs.relaxedCoda;
                 bool tileHovered = (st->hoveredRegion == HitRegion::ChipQuickTelex || st->hoveredRegion == HitRegion::ChipRelaxedCoda);
                 Color orangeAcc = isDark ? Color(255, 251, 146, 60) : Color(255, 234, 88, 12);
@@ -1300,9 +1698,9 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
                 Color tileBorder = anyChipActive
                     ? Color(isDark ? 165 : 130, orangeAcc.GetR(), orangeAcc.GetG(), orangeAcc.GetB())
                     : cardBorderCol;
-                DrawCard(g, RectF(20.0f * s, 256.0f * s, 314.0f * s, 66.0f * s), 12.0f * s, tileFill, tileBorder, 1.1f * s);
+                DrawCard(g, M(20.0f * s, 256.0f * s, 314.0f * s, 66.0f * s), 12.0f * s, tileFill, tileBorder, 1.1f * s);
 
-                RectF iconBox(32.0f * s, 265.0f * s, 24.0f * s, 24.0f * s);
+                RectF iconBox = M(32.0f * s, 265.0f * s, 24.0f * s, 24.0f * s);
                 FillRoundRect(
                     g, iconBox, 6.5f * s,
                     anyChipActive ? Color(isDark ? 55 : 38, orangeAcc.GetR(), orangeAcc.GetG(), orangeAcc.GetB()) : (isDark ? Color(255, 48, 48, 62) : Color(255, 238, 238, 243))
@@ -1311,12 +1709,15 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
                 g.DrawString(L"\u26A1", -1, &fPill, iconBox, &sfCenter, &iconBr);
 
                 g.DrawString(
-                    win_l10n::Tr(isEn, L"T\u1ED1c g\u00F5 ph\u1EE5 \u00E2m nhanh", L"Quick Consonants"),
-                    -1, &fTileTitle, RectF(62.0f * s, 266.0f * s, 250.0f * s, 20.0f * s), &sfLeft, &primaryBrush
+                    win_l10n::TrKey(uiLang, L"T\u1ED1c g\u00F5 ph\u1EE5 \u00E2m nhanh", L"Quick Consonants"),
+                    -1, &fTileTitle, M(62.0f * s, 266.0f * s, 218.0f * s, 20.0f * s), &sfLeft, &primaryBrush
                 );
+                RectF viTagRect = M(292.0f * s, 267.0f * s, 30.0f * s, 18.0f * s);
+                FillRoundRect(g, viTagRect, 9.0f * s, isDark ? Color(255, 48, 48, 62) : Color(255, 236, 236, 242));
+                g.DrawString(L"VI", -1, &fPill, viTagRect, &sfCenter, &secondaryBrush);
 
                 auto drawConsonantChip = [&](float cx, const WCHAR *label, bool active, bool hovered) {
-                    RectF chipRect(cx * s, 291.0f * s, 140.0f * s, 23.0f * s);
+                    RectF chipRect = M(cx * s, 291.0f * s, 140.0f * s, 23.0f * s);
                     Color cFill = active
                         ? Color(isDark ? 58 : 38, orangeAcc.GetR(), orangeAcc.GetG(), orangeAcc.GetB())
                         : (hovered
@@ -1331,27 +1732,100 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
                     g.DrawString(label, -1, &fPill, chipRect, &sfCenter, &cText);
                 };
 
-                drawConsonantChip(32.0f, win_l10n::Tr(isEn, L"\u0110\u1EA7u (cc/gg/qq)", L"Initial (cc/gg/qq)"), st->prefs.quickTelex, st->hoveredRegion == HitRegion::ChipQuickTelex);
-                drawConsonantChip(182.0f, win_l10n::Tr(isEn, L"Cu\u1ED1i (-g/-h/-k)", L"Final (-g/-h/-k)"), st->prefs.relaxedCoda, st->hoveredRegion == HitRegion::ChipRelaxedCoda);
+                drawConsonantChip(32.0f, win_l10n::TrKey(uiLang, L"\u0110\u1EA7u (cc/gg/qq)", L"Initial (cc/gg/qq)"), st->prefs.quickTelex, st->hoveredRegion == HitRegion::ChipQuickTelex);
+                drawConsonantChip(182.0f, win_l10n::TrKey(uiLang, L"Cu\u1ED1i (-g/-h/-k)", L"Final (-g/-h/-k)"), st->prefs.relaxedCoda, st->hoveredRegion == HitRegion::ChipRelaxedCoda);
             }
 
             Color greenAcc = isDark ? Color(255, 74, 222, 128) : Color(255, 22, 163, 74);
             DrawBentoFeatureTile(
-                g, s, isDark, 346.0f, 256.0f, 314.0f, 66.0f,
+                g, s, canvasW, isRtl, isDark,
+                showQuickConsonants ? 346.0f : 20.0f,
+                256.0f,
+                showQuickConsonants ? 314.0f : 640.0f,
+                66.0f,
                 st->prefs.startWithWindows,
                 st->hoveredRegion == HitRegion::TileStartWithWindows,
                 greenAcc,
                 L"SV",
-                win_l10n::Tr(isEn, L"Kh\u1EDFi \u0111\u1ED9ng c\u00F9ng h\u1EC7 th\u1ED1ng", L"Start with Windows"),
+                win_l10n::TrKey(uiLang, L"Kh\u1EDFi \u0111\u1ED9ng c\u00F9ng h\u1EC7 th\u1ED1ng", L"Start with Windows"),
                 st->prefs.startWithWindows
-                    ? win_l10n::Tr(isEn, L"T\u1EF1 \u0111\u1ED9ng b\u1EADt khi m\u1EDF m\u00E1y (Auto) \u2022 Thu\u1EA7n TSF", L"Auto-enable on sign-in (Auto) \u2022 Pure TSF")
-                    : win_l10n::Tr(isEn, L"\u0110ang t\u1EAFt \u2022 B\u1EA5m c\u00F4ng t\u1EAFc \u0111\u1EC3 b\u1EADt t\u1EF1 \u0111\u1ED9ng", L"Off \u2022 Click switch to enable"),
-                st->prefs.startWithWindows ? L"AUTO" : win_l10n::Tr(isEn, L"T\u1EAE" L"T", L"OFF"),
+                    ? win_l10n::TrKey(uiLang, L"T\u1EF1 \u0111\u1ED9ng b\u1EADt khi m\u1EDF m\u00E1y (Auto) \u2022 Thu\u1EA7n TSF", L"Auto-enable on sign-in (Auto) \u2022 Pure TSF")
+                    : win_l10n::TrKey(uiLang, L"\u0110ang t\u1EAFt \u2022 B\u1EA5m c\u00F4ng t\u1EAFc \u0111\u1EC3 b\u1EADt t\u1EF1 \u0111\u1ED9ng", L"Off \u2022 Click switch to enable"),
+                st->prefs.startWithWindows ? L"AUTO" : win_l10n::TrKey(uiLang, L"T\u1EAET", L"OFF"),
                 true,
                 fTileTitle, fSub, fPill, sfLeft, sfCenter
             );
 
-            RectF stripRect(20.0f * s, 332.0f * s, 640.0f * s, 40.0f * s);
+            DrawBentoFeatureTile(
+                g, s, canvasW, isRtl, isDark, 20.0f, 332.0f, 314.0f, 62.0f,
+                st->prefs.smartBilingual,
+                st->hoveredRegion == HitRegion::TileSmartBilingual,
+                tealCol,
+                L"Bi",
+                win_l10n::StrSmartBilingualTitle(uiLang),
+                st->prefs.smartBilingual
+                    ? win_l10n::StrSmartBilingualOnSub(uiLang)
+                    : win_l10n::StrSmartBilingualOffSub(uiLang),
+                nullptr,
+                true,
+                fTileTitle, fSub, fPill, sfLeft, sfCenter
+            );
+
+            const wchar_t *hideUlSub = nullptr;
+            if (activeLang == 0u) {
+                hideUlSub = st->prefs.hideUnderline
+                    ? win_l10n::TrKey(uiLang, L"\u0110ang b\u1EADt \u2022 G\u00F5 tr\u1EF1c ti\u1EBFp kh\u00F4ng g\u1EA1ch ch\u00E2n", L"On \u2022 Direct typing without underline")
+                    : win_l10n::TrKey(uiLang, L"\u0110ang t\u1EAFt \u2022 G\u1EA1ch ch\u00E2n TSF truy\u1EC1n th\u1ED1ng", L"Off \u2022 Traditional TSF underline");
+            } else {
+                hideUlSub = st->prefs.hideUnderline
+                    ? win_l10n::TrKey(uiLang, L"Cho Ti\u1EBFng Vi\u1EC7t \u2022 \u0110ang b\u1EADt (Direct)", L"For Vietnamese \u2022 On (Direct)")
+                    : win_l10n::TrKey(uiLang, L"Cho Ti\u1EBFng Vi\u1EC7t \u2022 \u0110ang t\u1EAFt (TSF)", L"For Vietnamese \u2022 Off (TSF)");
+            }
+            DrawBentoFeatureTile(
+                g, s, canvasW, isRtl, isDark, 346.0f, 332.0f, 314.0f, 62.0f,
+                st->prefs.hideUnderline,
+                st->hoveredRegion == HitRegion::TileHideUnderline,
+                blueCol,
+                L"Aa",
+                win_l10n::TrKey(uiLang, L"\u1EA8n g\u1EA1ch ch\u00E2n khi g\u00F5", L"Hide Underline"),
+                hideUlSub,
+                nullptr,
+                true,
+                fTileTitle, fSub, fPill, sfLeft, sfCenter
+            );
+
+            const bool hotkeyEnabled = (st->prefs.toggleHotkeyMode == 0u);
+            DrawBentoFeatureTile(
+                g, s, canvasW, isRtl, isDark, 20.0f, 404.0f, 314.0f, 62.0f,
+                hotkeyEnabled,
+                st->hoveredRegion == HitRegion::TileToggleHotkey,
+                indigoCol,
+                L"HK",
+                win_l10n::StrToggleHotkeyTitle(uiLang),
+                hotkeyEnabled
+                    ? win_l10n::StrToggleHotkeyOnSub(uiLang)
+                    : win_l10n::StrToggleHotkeyOffSub(uiLang),
+                nullptr,
+                true,
+                fTileTitle, fSub, fPill, sfLeft, sfCenter
+            );
+
+            DrawBentoFeatureTile(
+                g, s, canvasW, isRtl, isDark, 346.0f, 404.0f, 314.0f, 62.0f,
+                st->prefs.perAppLanguageMemory,
+                st->hoveredRegion == HitRegion::TilePerAppLanguage,
+                tealCol,
+                L"APP",
+                win_l10n::StrPerAppLangTitle(uiLang),
+                st->prefs.perAppLanguageMemory
+                    ? win_l10n::StrPerAppLangOnSub(uiLang)
+                    : win_l10n::StrPerAppLangOffSub(uiLang),
+                nullptr,
+                true,
+                fTileTitle, fSub, fPill, sfLeft, sfCenter
+            );
+
+            RectF stripRect = M(20.0f * s, 476.0f * s, 640.0f * s, 40.0f * s);
             DrawCard(
                 g, stripRect, 10.0f * s,
                 cardCol,
@@ -1361,19 +1835,19 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
 
             SolidBrush indigoBrush(indigoCol);
             g.DrawString(
-                win_l10n::Tr(isEn, L"\u2726 Th\u1EED g\u00F5:", L"\u2726 Test:"),
-                -1, &fBodyBold, RectF(32.0f * s, 332.0f * s, 76.0f * s, 40.0f * s), &sfLeft, &indigoBrush
+                win_l10n::TrKey(uiLang, L"\u2726 Th\u1EED g\u00F5:", L"\u2726 Test:"),
+                -1, &fBodyBold, M(32.0f * s, 476.0f * s, 76.0f * s, 40.0f * s), &sfLeft, &indigoBrush
             );
             if (!st->hTestEdit) {
                 g.DrawString(
                     st->prefs.isVni
                         ? L"tru7o7ng3 \u2192 tr\u01B0\u1EDFng \u2022 12ha2 \u2192 12h\u00E0 \u2022 window user"
                         : L"truowngr \u2192 tr\u01B0\u1EDFng \u2022 12haf \u2192 12h\u00E0 \u2022 window user",
-                    -1, &fSub, RectF(110.0f * s, 332.0f * s, 476.0f * s, 40.0f * s), &sfLeft, &secondaryBrush
+                    -1, &fSub, M(110.0f * s, 476.0f * s, 476.0f * s, 40.0f * s), &sfLeft, &secondaryBrush
                 );
             }
 
-            RectF clearBtn(594.0f * s, 339.0f * s, 56.0f * s, 26.0f * s);
+            RectF clearBtn = M(594.0f * s, 483.0f * s, 56.0f * s, 26.0f * s);
             FillRoundRect(
                 g, clearBtn, 6.5f * s,
                 st->hoveredRegion == HitRegion::BtnClearTestEdit
@@ -1381,84 +1855,84 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
                     : (isDark ? Color(255, 46, 46, 60) : Color(255, 242, 242, 247))
             );
             DrawRoundRect(g, clearBtn, 6.5f * s, isDark ? Color(255, 70, 70, 88) : Color(255, 220, 220, 228), 1.0f * s);
-            g.DrawString(win_l10n::Tr(isEn, L"Xo\u00E1 th\u1EED", L"Clear"), -1, &fPill, clearBtn, &sfCenter, &secondaryBrush);
+            g.DrawString(win_l10n::TrKey(uiLang, L"Xo\u00E1 th\u1EED", L"Clear"), -1, &fPill, clearBtn, &sfCenter, &secondaryBrush);
         } else {
             SolidBrush indigoBrush(indigoCol);
             Color greenCol = isDark ? Color(255, 74, 222, 128) : Color(255, 22, 163, 74);
             SolidBrush greenBrush(greenCol);
             SolidBrush whiteTextBrush(Color(255, 255, 255, 255));
 
-            DrawCard(g, RectF(20.0f * s, 68.0f * s, 640.0f * s, 88.0f * s), 10.0f * s, cardCol, cardBorderCol);
+            DrawCard(g, M(20.0f * s, 68.0f * s, 640.0f * s, 88.0f * s), 10.0f * s, cardCol, cardBorderCol);
             g.DrawString(
-                win_l10n::Tr(isEn, L"\u2726 S\u1EE8 M\u1EC6NH SENBOARD", L"\u2726 SENBOARD MISSION"),
-                -1, &fSecHdr, RectF(34.0f * s, 77.0f * s, 220.0f * s, 18.0f * s), &sfLeft, &indigoBrush
+                win_l10n::TrKey(uiLang, L"\u2726 S\u1EE8 M\u1EC6NH SENBOARD", L"\u2726 SENBOARD MISSION"),
+                -1, &fSecHdr, M(34.0f * s, 77.0f * s, 220.0f * s, 18.0f * s), &sfLeft, &indigoBrush
             );
             g.DrawString(
-                win_l10n::Tr(
-                    isEn,
-                    L"V\u1EADn h\u00E0nh b\u1EDFi VieLotus \u2022 Native TSF \u2022 100% Offline",
-                    L"Powered by VieLotus Engine \u2022 Native TSF \u2022 100% Offline"
+                win_l10n::TrKey(
+                    uiLang,
+                    L"SenBoard \u2022 Native TSF \u2022 100% Offline",
+                    L"SenBoard \u2022 Native TSF \u2022 100% Offline"
                 ),
-                -1, &fSub, RectF(280.0f * s, 77.0f * s, 366.0f * s, 18.0f * s), &sfRight, &secondaryBrush
+                -1, &fSub, M(280.0f * s, 77.0f * s, 366.0f * s, 18.0f * s), &sfRight, &secondaryBrush
             );
             g.DrawString(
-                win_l10n::Tr(
-                    isEn,
-                    L"\"H\u00E3y \u0111\u1EC3 vi\u1EC7c g\u00F5 l\u00E0 g\u00F5 \u2014 d\u00F9 b\u1EA1n g\u00F5 ti\u1EBFng Vi\u1EC7t hay ti\u1EBFng Anh; nhanh hay ch\u1EADm; g\u00F5 l\u00E0 SenBoard.\"",
-                    L"\"Just type naturally \u2014 Vietnamese or English, fast or slow; SenBoard handles the rest seamlessly.\""
-                ),
-                -1, &fTileTitle, RectF(34.0f * s, 102.0f * s, 612.0f * s, 44.0f * s), &sfWrap, &primaryBrush
+                win_l10n::StrAboutTagline(uiLang),
+                -1, &fTileTitle, M(34.0f * s, 102.0f * s, 612.0f * s, 44.0f * s), &sfWrap, &primaryBrush
             );
 
             DrawCard(
-                g, RectF(20.0f * s, 168.0f * s, 314.0f * s, 104.0f * s), 10.0f * s,
+                g, M(20.0f * s, 168.0f * s, 314.0f * s, 104.0f * s), 10.0f * s,
                 cardCol,
                 Color(120, greenCol.GetR(), greenCol.GetG(), greenCol.GetB()), 1.1f * s
             );
             g.DrawString(
-                win_l10n::Tr(isEn, L"Quy\u1EC1n ri\u00EAng t\u01B0 & An to\u00E0n", L"Privacy & Security"),
-                -1, &fTileTitle, RectF(34.0f * s, 180.0f * s, 180.0f * s, 20.0f * s), &sfLeft, &primaryBrush
+                win_l10n::TrKey(uiLang, L"Quy\u1EC1n ri\u00EAng t\u01B0 & An to\u00E0n", L"Privacy & Security"),
+                -1, &fTileTitle, M(34.0f * s, 180.0f * s, 168.0f * s, 20.0f * s), &sfLeft, &primaryBrush
             );
-            RectF privacyBadge(220.0f * s, 181.0f * s, 100.0f * s, 18.0f * s);
+            RectF privacyBadge = M(208.0f * s, 181.0f * s, 112.0f * s, 18.0f * s);
             FillRoundRect(g, privacyBadge, 9.0f * s, Color(isDark ? 55 : 36, greenCol.GetR(), greenCol.GetG(), greenCol.GetB()));
-            g.DrawString(L"100% OFFLINE", -1, &fPill, privacyBadge, &sfCenter, &greenBrush);
             g.DrawString(
-                win_l10n::Tr(
-                    isEn,
+                win_l10n::TrKey(uiLang, L"100% NGO\u1EA0I TUY\u1EBEN", L"100% OFFLINE"),
+                -1, &fPill, privacyBadge, &sfCenter, &greenBrush
+            );
+            g.DrawString(
+                win_l10n::TrKey(
+                    uiLang,
                     L"Thu\u1EA7n chu\u1EA9n Windows TSF, kh\u00F4ng ch\u1EA1y ti\u1EBFn tr\u00ECnh n\u1EC1n, kh\u00F4ng thu th\u1EADp ph\u00EDm b\u1EA5m hay g\u1EEDi d\u1EEF li\u1EC7u ra m\u1EA1ng.",
                     L"Pure Windows TSF with no background daemon, zero keylogging, and no network telemetry."
                 ),
-                -1, &fSub, RectF(34.0f * s, 209.0f * s, 286.0f * s, 54.0f * s), &sfWrap, &secondaryBrush
+                -1, &fSub, M(34.0f * s, 209.0f * s, 286.0f * s, 54.0f * s), &sfWrap, &secondaryBrush
             );
 
             DrawCard(
-                g, RectF(346.0f * s, 168.0f * s, 314.0f * s, 104.0f * s), 10.0f * s,
+                g, M(346.0f * s, 168.0f * s, 314.0f * s, 104.0f * s), 10.0f * s,
                 cardCol,
                 Color(120, blueCol.GetR(), blueCol.GetG(), blueCol.GetB()), 1.1f * s
             );
             g.DrawString(
-                win_l10n::Tr(isEn, L"M\u00E3 ngu\u1ED3n m\u1EDF", L"Open Source"),
-                -1, &fTileTitle, RectF(360.0f * s, 180.0f * s, 178.0f * s, 20.0f * s), &sfLeft, &primaryBrush
+                win_l10n::TrKey(uiLang, L"\u0110a n\u1EC1n t\u1EA3ng", L"Cross-Platform"),
+                -1, &fTileTitle, M(360.0f * s, 180.0f * s, 184.0f * s, 20.0f * s), &sfLeft, &primaryBrush
             );
-            RectF ossBadge(548.0f * s, 181.0f * s, 98.0f * s, 18.0f * s);
-            FillRoundRect(g, ossBadge, 9.0f * s, Color(isDark ? 55 : 36, blueCol.GetR(), blueCol.GetG(), blueCol.GetB()));
-            g.DrawString(L"GPL-3.0 DUAL", -1, &fPill, ossBadge, &sfCenter, &blueBrush);
+            RectF platformBadge = M(554.0f * s, 181.0f * s, 92.0f * s, 18.0f * s);
+            FillRoundRect(g, platformBadge, 9.0f * s, Color(isDark ? 55 : 36, blueCol.GetR(), blueCol.GetG(), blueCol.GetB()));
+            g.DrawString(L"SENBOARD", -1, &fPill, platformBadge, &sfCenter, &blueBrush);
             g.DrawString(
-                win_l10n::Tr(
-                    isEn,
-                    L"Ph\u00E1t tri\u1EC3n minh b\u1EA1ch b\u1EB1ng C++20, m\u1ECDi ng\u01B0\u1EDDi c\u00F3 th\u1EC3 ki\u1EC3m tra m\u00E3 ngu\u1ED3n v\u00E0 \u0111\u00F3ng g\u00F3p tr\u00EAn GitHub.",
-                    L"Built transparently in modern C++20. Anyone can inspect the code and contribute on GitHub."
+                win_l10n::TrKey(
+                    uiLang,
+                    L"Tr\u1EA3i nghi\u1EC7m g\u00F5 \u0111a ng\u00F4n ng\u1EEF \u0111\u1ED3ng nh\u1EA5t tr\u00EAn macOS, Windows, Linux, iOS v\u00E0 Android v\u1EDBi l\u00F5i SenBoard thu\u1EA7n b\u1EA3n \u0111\u1ECBa.",
+                    L"Consistent multilingual typing across macOS, Windows, Linux, iOS, and Android with the native SenBoard engine."
                 ),
-                -1, &fSub, RectF(360.0f * s, 209.0f * s, 286.0f * s, 54.0f * s), &sfWrap, &secondaryBrush
+                -1, &fSub, M(360.0f * s, 209.0f * s, 286.0f * s, 54.0f * s), &sfWrap, &secondaryBrush
             );
 
-            DrawCard(g, RectF(20.0f * s, 284.0f * s, 640.0f * s, 64.0f * s), 10.0f * s, cardCol, cardBorderCol);
+            DrawCard(g, M(20.0f * s, 284.0f * s, 640.0f * s, 64.0f * s), 10.0f * s, cardCol, cardBorderCol);
 
+            SolidBrush ctaTextBrush(isDark ? Color(255, 11, 46, 39) : Color(255, 255, 255, 255));
             auto drawLinkBtn = [&](float bx, float bw, const WCHAR *label, bool hovered, bool primaryCta) {
-                RectF btnR(bx * s, 298.0f * s, bw * s, 36.0f * s);
+                RectF btnR = M(bx * s, 298.0f * s, bw * s, 36.0f * s);
                 if (primaryCta) {
-                    FillRoundRect(g, btnR, 8.0f * s, hovered ? Color(255, 0, 108, 230) : blueCol);
-                    g.DrawString(label, -1, &fBodyBold, btnR, &sfCenter, &whiteTextBrush);
+                    FillRoundRect(g, btnR, 8.0f * s, hovered ? (isDark ? Color(255, 92, 198, 160) : Color(255, 15, 104, 90)) : blueCol);
+                    g.DrawString(label, -1, &fBodyBold, btnR, &sfCenter, &ctaTextBrush);
                 } else {
                     FillRoundRect(
                         g, btnR, 8.0f * s,
@@ -1471,26 +1945,32 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
                 }
             };
 
-            drawLinkBtn(32.0f, 197.0f, win_l10n::Tr(isEn, L"G\u00F3p \u00FD & B\u00E1o l\u1ED7i", L"Feedback & Bugs"), st->hoveredRegion == HitRegion::RowFeedback, true);
-            drawLinkBtn(241.0f, 197.0f, win_l10n::Tr(isEn, L"C\u1ED9ng \u0111\u1ED3ng Zalo \u2197", L"Zalo Community \u2197"), st->hoveredRegion == HitRegion::RowZalo, false);
-            drawLinkBtn(450.0f, 198.0f, win_l10n::Tr(isEn, L"M\u00E3 ngu\u1ED3n GitHub \u2197", L"GitHub Source \u2197"), st->hoveredRegion == HitRegion::RowGitHub, false);
+            drawLinkBtn(32.0f, 300.0f, win_l10n::StrFeedbackLabel(uiLang), st->hoveredRegion == HitRegion::RowFeedback, true);
+            drawLinkBtn(344.0f, 304.0f, L"senboard.app \u2197", st->hoveredRegion == HitRegion::RowWebsite, false);
         }
 
-        g.FillRectangle(&barBrush, 0.0f, 384.0f * s, static_cast<float>(width), 40.0f * s);
-        g.DrawLine(&divPen, 0.0f, 384.0f * s, static_cast<float>(width), 384.0f * s);
+        g.FillRectangle(&barBrush, 0.0f, 528.0f * s, static_cast<float>(width), 40.0f * s);
+        g.DrawLine(&divPen, 0.0f, 528.0f * s, static_cast<float>(width), 528.0f * s);
 
         SolidBrush greenDotBrush(Color(255, 34, 197, 94));
-        g.FillEllipse(&greenDotBrush, RectF(20.0f * s, 401.0f * s, 6.5f * s, 6.5f * s));
+        g.FillEllipse(&greenDotBrush, M(20.0f * s, 545.0f * s, 6.5f * s, 6.5f * s));
+        wchar_t footerSummary[128]{};
+        const wchar_t *hotkeyFooterLabel = (st->prefs.toggleHotkeyMode == 0u)
+            ? L"Ctrl+Space"
+            : win_l10n::StrToggleHotkeyOff(uiLang);
+        std::swprintf(
+            footerSummary, 128, L"%s \u2022 %d %s \u2022 %s",
+            win_l10n::TypingLanguageNativeName(activeLang),
+            enabledCount,
+            win_l10n::TrKey(uiLang, L"ng\u00F4n ng\u1EEF", L"languages"),
+            hotkeyFooterLabel
+        );
         g.DrawString(
-            win_l10n::Tr(
-                isEn,
-                L"Song ng\u1EEF Anh\u2013Vi\u1EC7t \u2022 Ch\u00EDnh t\u1EA3 chu\u1EA9n m\u1EDBi t\u1EF1 \u0111\u1ED9ng",
-                L"Smart Bilingual EN\u2013VI \u2022 Modern Orthography"
-            ),
-            -1, &fFooter, RectF(32.0f * s, 384.0f * s, 366.0f * s, 40.0f * s), &sfLeft, &secondaryBrush
+            footerSummary,
+            -1, &fFooter, M(32.0f * s, 528.0f * s, 428.0f * s, 40.0f * s), &sfLeft, &secondaryBrush
         );
 
-        RectF langPill(406.0f * s, 391.0f * s, 64.0f * s, 26.0f * s);
+        RectF langPill = M(468.0f * s, 535.0f * s, 64.0f * s, 26.0f * s);
         FillRoundRect(
             g, langPill, 13.0f * s,
             st->hoveredRegion == HitRegion::FooterLanguage
@@ -1501,7 +1981,7 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
         std::wstring langLabel = std::wstring(win_l10n::LanguageShortLabel(st->prefs.uiLanguage)) + L" \u25BE";
         g.DrawString(langLabel.c_str(), -1, &fFooterBold, langPill, &sfCenter, &primaryBrush);
 
-        RectF fbPill(478.0f * s, 391.0f * s, 118.0f * s, 26.0f * s);
+        RectF fbPill = M(540.0f * s, 535.0f * s, 120.0f * s, 26.0f * s);
         FillRoundRect(
             g, fbPill, 13.0f * s,
             st->hoveredRegion == HitRegion::FooterFeedback
@@ -1509,13 +1989,14 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
                 : Color(isDark ? 55 : 32, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
         );
         DrawRoundRect(g, fbPill, 13.0f * s, Color(140, blueCol.GetR(), blueCol.GetG(), blueCol.GetB()), 1.0f * s);
-        g.DrawString(win_l10n::Tr(isEn, L"G\u00F3p \u00FD & B\u00E1o l\u1ED7i", L"Feedback & Bugs"), -1, &fFooterBold, fbPill, &sfCenter, &blueBrush);
-
-        g.DrawString(L"\u2022", -1, &fFooter, RectF(598.0f * s, 384.0f * s, 12.0f * s, 40.0f * s), &sfCenter, &secondaryBrush);
-        g.DrawString(L"GitHub", -1, &fFooter, RectF(610.0f * s, 384.0f * s, 50.0f * s, 40.0f * s), &sfCenter, &secondaryBrush);
+        g.DrawString(win_l10n::StrFeedbackLabel(uiLang), -1, &fFooterBold, fbPill, &sfCenter, &blueBrush);
     }
 
+    const DWORD prevLayout = SetLayout(hdc, 0);
     BitBlt(hdc, 0, 0, width, height, memDC, 0, 0, SRCCOPY);
+    if (prevLayout != GDI_ERROR) {
+        SetLayout(hdc, prevLayout);
+    }
     SelectObject(memDC, oldBmp);
     DeleteObject(memBmp);
     DeleteDC(memDC);
@@ -1542,6 +2023,389 @@ static void OpenMicrosoftStorePage(HWND hwnd) {
     }
 }
 
+static std::wstring GetAppDataMacrosPath() {
+    WCHAR appData[MAX_PATH] = {};
+    if (ExpandEnvironmentStringsW(L"%APPDATA%\\VieLotusIM", appData, MAX_PATH) > 0) {
+        CreateDirectoryW(appData, nullptr);
+        vielotus_win_installer::GrantAppContainerReadExecuteAcl(appData);
+        return std::wstring(appData) + L"\\macros.json";
+    }
+    return L"";
+}
+
+static bool ReadUtf8FileLimited(const std::wstring &path, size_t maxBytes, std::string &outUtf8) {
+    HANDLE hFile = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hFile == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER sz{};
+    if (!GetFileSizeEx(hFile, &sz) || sz.QuadPart <= 0 || static_cast<size_t>(sz.QuadPart) > maxBytes) {
+        CloseHandle(hFile);
+        return false;
+    }
+    outUtf8.resize(static_cast<size_t>(sz.QuadPart));
+    DWORD readBytes = 0;
+    BOOL ok = ReadFile(hFile, &outUtf8[0], static_cast<DWORD>(outUtf8.size()), &readBytes, nullptr);
+    CloseHandle(hFile);
+    if (!ok) return false;
+    outUtf8.resize(readBytes);
+    if (outUtf8.size() >= 3 &&
+        static_cast<unsigned char>(outUtf8[0]) == 0xEF &&
+        static_cast<unsigned char>(outUtf8[1]) == 0xBB &&
+        static_cast<unsigned char>(outUtf8[2]) == 0xBF) {
+        outUtf8.erase(0, 3);
+    }
+    return true;
+}
+
+static bool WriteUtf8FileAtomicWithAcl(const std::wstring &path, const std::string &content) {
+    std::wstring tmpPath = path + L".tmp";
+    HANDLE hFile = CreateFileW(tmpPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hFile == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    BOOL ok = content.empty()
+        ? TRUE
+        : WriteFile(hFile, content.data(), static_cast<DWORD>(content.size()), &written, nullptr);
+    FlushFileBuffers(hFile);
+    CloseHandle(hFile);
+    if (!ok || written != content.size()) {
+        DeleteFileW(tmpPath.c_str());
+        return false;
+    }
+    if (!MoveFileExW(tmpPath.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(tmpPath.c_str());
+        return false;
+    }
+    vielotus_win_installer::GrantAppContainerReadExecuteAcl(path);
+    return true;
+}
+
+static void AppendJsonEscaped(std::string &out, const std::string &raw) {
+    out.push_back('"');
+    for (unsigned char c : raw) {
+        switch (c) {
+        case '"': out += "\\\""; break;
+        case '\\': out += "\\\\"; break;
+        case '\b': out += "\\b"; break;
+        case '\f': out += "\\f"; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        case '\t': out += "\\t"; break;
+        default:
+            if (c < 0x20) {
+                char buf[7];
+                std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                out += buf;
+            } else {
+                out.push_back(static_cast<char>(c));
+            }
+            break;
+        }
+    }
+    out.push_back('"');
+}
+
+static std::string TrimAsciiCopy(const std::string &s) {
+    size_t a = 0;
+    while (a < s.size() && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) ++a;
+    size_t b = s.size();
+    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) --b;
+    return s.substr(a, b - a);
+}
+
+static void PopulateWindowsDefaultMacros(std::map<std::string, std::string> &m) {
+    m["sg"] = "S\xC3\xA0i G\xC3\xB2n";
+    m["hn"] = "H\xC3\xA0 N\xE1\xBB\x99i";
+    m["dn"] = "\xC4\x90\xC3\xA0 N\xE1\xBA\xB5ng";
+    m["hcm"] = "H\xE1\xBB\x93 Ch\xC3\xAD Minh";
+    m["tphcm"] = "TP. H\xE1\xBB\x93 Ch\xC3\xAD Minh";
+    m["dc"] = "\xC4\x91\xC6\xB0\xE1\xBB\xA3" "c";
+    m["ko"] = "kh\xC3\xB4ng";
+    m["vs"] = "v\xE1\xBB\x9Bi";
+}
+
+// Parses either flat `{ "k": "v" }` or `.senviet.json` v1/v2 (`macros.vi` + `preferences.smartBilingual`) into `outMap`.
+static bool ExtractMacroMapFromJson(
+    const std::string &json,
+    std::map<std::string, std::string> &outMap,
+    bool &outIsSyncPackage,
+    std::string &outSourcePlatform,
+    bool *outHasSmartBilingual = nullptr,
+    bool *outSmartBilingual = nullptr,
+    bool *outHasExtendedTelexW = nullptr,
+    bool *outExtendedTelexW = nullptr,
+    bool *outHasModernOrthography = nullptr,
+    bool *outModernOrthography = nullptr
+) {
+    outMap.clear();
+    outIsSyncPackage = false;
+    outSourcePlatform = "unknown";
+    if (outHasSmartBilingual) *outHasSmartBilingual = false;
+    if (outHasExtendedTelexW) *outHasExtendedTelexW = false;
+    if (outHasModernOrthography) *outHasModernOrthography = false;
+    size_t pos = 0;
+    const size_t len = json.size();
+    auto skipWs = [&]() {
+        while (pos < len && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n')) ++pos;
+    };
+    auto appendCp = [&](std::string &out, uint32_t cp) {
+        if (cp < 0x80) out.push_back(static_cast<char>(cp));
+        else if (cp < 0x800) {
+            out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else if (cp < 0x10000) {
+            out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else {
+            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+    };
+    auto parseHex4 = [&](uint32_t &v) -> bool {
+        if (pos + 4 > len) return false;
+        v = 0;
+        for (int i = 0; i < 4; ++i) {
+            char h = json[pos++];
+            v <<= 4;
+            if (h >= '0' && h <= '9') v |= static_cast<uint32_t>(h - '0');
+            else if (h >= 'a' && h <= 'f') v |= static_cast<uint32_t>(10 + h - 'a');
+            else if (h >= 'A' && h <= 'F') v |= static_cast<uint32_t>(10 + h - 'A');
+            else return false;
+        }
+        return true;
+    };
+    auto parseStr = [&](std::string &out) -> bool {
+        out.clear();
+        skipWs();
+        if (pos >= len || json[pos] != '"') return false;
+        ++pos;
+        while (pos < len) {
+            unsigned char c = static_cast<unsigned char>(json[pos++]);
+            if (c == '"') return true;
+            if (c < 0x20) return false;
+            if (c == '\\') {
+                if (pos >= len) return false;
+                char esc = json[pos++];
+                switch (esc) {
+                case '"': out.push_back('"'); break;
+                case '\\': out.push_back('\\'); break;
+                case '/': out.push_back('/'); break;
+                case 'b': out.push_back('\b'); break;
+                case 'f': out.push_back('\f'); break;
+                case 'n': out.push_back('\n'); break;
+                case 'r': out.push_back('\r'); break;
+                case 't': out.push_back('\t'); break;
+                case 'u': {
+                    uint32_t u1 = 0;
+                    if (!parseHex4(u1)) return false;
+                    if (u1 >= 0xD800 && u1 <= 0xDBFF) {
+                        if (pos + 2 > len || json[pos] != '\\' || json[pos + 1] != 'u') return false;
+                        pos += 2;
+                        uint32_t u2 = 0;
+                        if (!parseHex4(u2) || u2 < 0xDC00 || u2 > 0xDFFF) return false;
+                        appendCp(out, 0x10000 + (((u1 - 0xD800) << 10) | (u2 - 0xDC00)));
+                    } else {
+                        appendCp(out, u1);
+                    }
+                    break;
+                }
+                default: return false;
+                }
+            } else {
+                out.push_back(static_cast<char>(c));
+            }
+        }
+        return false;
+    };
+    auto skipVal = [&](auto &self, int depth) -> bool {
+        if (depth > 16) return false;
+        skipWs();
+        if (pos >= len) return false;
+        char c = json[pos];
+        if (c == '"') { std::string s; return parseStr(s); }
+        if (c == '{' || c == '[') {
+            char closeCh = (c == '{') ? '}' : ']';
+            ++pos;
+            skipWs();
+            if (pos < len && json[pos] == closeCh) { ++pos; return true; }
+            while (pos < len) {
+                if (c == '{') {
+                    std::string k;
+                    if (!parseStr(k)) return false;
+                    skipWs();
+                    if (pos >= len || json[pos] != ':') return false;
+                    ++pos;
+                }
+                if (!self(self, depth + 1)) return false;
+                skipWs();
+                if (pos >= len) return false;
+                if (json[pos] == ',') { ++pos; continue; }
+                if (json[pos] == closeCh) { ++pos; return true; }
+                return false;
+            }
+            return false;
+        }
+        if (pos + 4 <= len && std::strncmp(&json[pos], "true", 4) == 0) { pos += 4; return true; }
+        if (pos + 5 <= len && std::strncmp(&json[pos], "false", 5) == 0) { pos += 5; return true; }
+        if (pos + 4 <= len && std::strncmp(&json[pos], "null", 4) == 0) { pos += 4; return true; }
+        if (c == '-' || (c >= '0' && c <= '9')) {
+            if (json[pos] == '-') ++pos;
+            while (pos < len && ((json[pos] >= '0' && json[pos] <= '9') || json[pos] == '.' || json[pos] == 'e' || json[pos] == 'E' || json[pos] == '+' || json[pos] == '-')) ++pos;
+            return true;
+        }
+        return false;
+    };
+    auto parseStrMap = [&](std::map<std::string, std::string> &dest) -> bool {
+        skipWs();
+        if (pos >= len || json[pos] != '{') return false;
+        ++pos;
+        skipWs();
+        if (pos < len && json[pos] == '}') { ++pos; return true; }
+        while (pos < len) {
+            std::string k, v;
+            if (!parseStr(k)) return false;
+            skipWs();
+            if (pos >= len || json[pos] != ':') return false;
+            ++pos;
+            if (!parseStr(v)) return false;
+            std::string ck = TrimAsciiCopy(k);
+            std::string cv = TrimAsciiCopy(v);
+            if (!ck.empty() && !cv.empty()) dest[ck] = cv;
+            skipWs();
+            if (pos >= len) return false;
+            if (json[pos] == ',') { ++pos; continue; }
+            if (json[pos] == '}') { ++pos; return true; }
+            return false;
+        }
+        return false;
+    };
+
+    skipWs();
+    if (pos >= len || json[pos] != '{') return false;
+    ++pos;
+    skipWs();
+    if (pos < len && json[pos] == '}') return true;
+
+    std::map<std::string, std::string> flatMap, viMap;
+    bool sawMacros = false;
+    bool sawSchema = false;
+    long long schemaVer = 1;
+    while (pos < len) {
+        std::string k;
+        if (!parseStr(k)) return false;
+        skipWs();
+        if (pos >= len || json[pos] != ':') return false;
+        ++pos;
+        skipWs();
+        if (pos >= len) return false;
+        if (k == "schemaVersion" && (json[pos] >= '0' && json[pos] <= '9')) {
+            size_t st = pos;
+            while (pos < len && json[pos] >= '0' && json[pos] <= '9') ++pos;
+            schemaVer = std::strtoll(json.substr(st, pos - st).c_str(), nullptr, 10);
+            sawSchema = true;
+        } else if (k == "sourcePlatform" && json[pos] == '"') {
+            if (!parseStr(outSourcePlatform)) return false;
+        } else if (k == "macros" && json[pos] == '{') {
+            sawMacros = true;
+            outIsSyncPackage = true;
+            ++pos;
+            skipWs();
+            if (pos < len && json[pos] == '}') { ++pos; }
+            else {
+                while (pos < len) {
+                    std::string lk;
+                    if (!parseStr(lk)) return false;
+                    skipWs();
+                    if (pos >= len || json[pos] != ':') return false;
+                    ++pos;
+                    if (lk == "vi") {
+                        if (!parseStrMap(viMap)) return false;
+                    } else {
+                        if (!skipVal(skipVal, 2)) return false;
+                    }
+                    skipWs();
+                    if (pos >= len) return false;
+                    if (json[pos] == ',') { ++pos; continue; }
+                    if (json[pos] == '}') { ++pos; break; }
+                    return false;
+                }
+            }
+        } else if (k == "preferences" && json[pos] == '{') {
+            outIsSyncPackage = true;
+            ++pos;
+            skipWs();
+            if (pos < len && json[pos] == '}') { ++pos; }
+            else {
+                while (pos < len) {
+                    std::string pk;
+                    if (!parseStr(pk)) return false;
+                    skipWs();
+                    if (pos >= len || json[pos] != ':') return false;
+                    ++pos;
+                    skipWs();
+                    if (pk == "smartBilingual" && pos + 4 <= len && std::strncmp(&json[pos], "true", 4) == 0 &&
+                        (pos + 4 == len || json[pos + 4] == ',' || json[pos + 4] == '}' || json[pos + 4] == ' ' || json[pos + 4] == '\t' || json[pos + 4] == '\r' || json[pos + 4] == '\n')) {
+                        pos += 4;
+                        if (outHasSmartBilingual) *outHasSmartBilingual = true;
+                        if (outSmartBilingual) *outSmartBilingual = true;
+                    } else if (pk == "smartBilingual" && pos + 5 <= len && std::strncmp(&json[pos], "false", 5) == 0 &&
+                        (pos + 5 == len || json[pos + 5] == ',' || json[pos + 5] == '}' || json[pos + 5] == ' ' || json[pos + 5] == '\t' || json[pos + 5] == '\r' || json[pos + 5] == '\n')) {
+                        pos += 5;
+                        if (outHasSmartBilingual) *outHasSmartBilingual = true;
+                        if (outSmartBilingual) *outSmartBilingual = false;
+                    } else if (pk == "extendedTelexW" && pos + 4 <= len && std::strncmp(&json[pos], "true", 4) == 0 &&
+                        (pos + 4 == len || json[pos + 4] == ',' || json[pos + 4] == '}' || json[pos + 4] == ' ' || json[pos + 4] == '\t' || json[pos + 4] == '\r' || json[pos + 4] == '\n')) {
+                        pos += 4;
+                        if (outHasExtendedTelexW) *outHasExtendedTelexW = true;
+                        if (outExtendedTelexW) *outExtendedTelexW = true;
+                    } else if (pk == "extendedTelexW" && pos + 5 <= len && std::strncmp(&json[pos], "false", 5) == 0 &&
+                        (pos + 5 == len || json[pos + 5] == ',' || json[pos + 5] == '}' || json[pos + 5] == ' ' || json[pos + 5] == '\t' || json[pos + 5] == '\r' || json[pos + 5] == '\n')) {
+                        pos += 5;
+                        if (outHasExtendedTelexW) *outHasExtendedTelexW = true;
+                        if (outExtendedTelexW) *outExtendedTelexW = false;
+                    } else if (pk == "modernOrthography" && pos + 4 <= len && std::strncmp(&json[pos], "true", 4) == 0 &&
+                        (pos + 4 == len || json[pos + 4] == ',' || json[pos + 4] == '}' || json[pos + 4] == ' ' || json[pos + 4] == '\t' || json[pos + 4] == '\r' || json[pos + 4] == '\n')) {
+                        pos += 4;
+                        if (outHasModernOrthography) *outHasModernOrthography = true;
+                        if (outModernOrthography) *outModernOrthography = true;
+                    } else if (pk == "modernOrthography" && pos + 5 <= len && std::strncmp(&json[pos], "false", 5) == 0 &&
+                        (pos + 5 == len || json[pos + 5] == ',' || json[pos + 5] == '}' || json[pos + 5] == ' ' || json[pos + 5] == '\t' || json[pos + 5] == '\r' || json[pos + 5] == '\n')) {
+                        pos += 5;
+                        if (outHasModernOrthography) *outHasModernOrthography = true;
+                        if (outModernOrthography) *outModernOrthography = false;
+                    } else {
+                        if (!skipVal(skipVal, 2)) return false;
+                    }
+                    skipWs();
+                    if (pos >= len) return false;
+                    if (json[pos] == ',') { ++pos; continue; }
+                    if (json[pos] == '}') { ++pos; break; }
+                    return false;
+                }
+            }
+        } else if (json[pos] == '"') {
+            std::string v;
+            if (!parseStr(v)) return false;
+            std::string ck = TrimAsciiCopy(k);
+            std::string cv = TrimAsciiCopy(v);
+            if (!ck.empty() && !cv.empty()) flatMap[ck] = cv;
+        } else {
+            if (!skipVal(skipVal, 1)) return false;
+        }
+        skipWs();
+        if (pos >= len) return false;
+        if (json[pos] == ',') { ++pos; continue; }
+        if (json[pos] == '}') {
+            if (sawSchema && schemaVer != 1 && schemaVer != 2) return false;
+            outMap = sawMacros ? viMap : flatMap;
+            return true;
+        }
+        return false;
+    }
+    return false;
+}
+
 static void OpenMacroJsonInNotepad(HWND hwnd) {
     WCHAR appData[MAX_PATH] = {};
     if (ExpandEnvironmentStringsW(L"%APPDATA%\\VieLotusIM", appData, MAX_PATH) > 0) {
@@ -1562,6 +2426,303 @@ static void OpenMacroJsonInNotepad(HWND hwnd) {
     }
 }
 
+static UINT MsgBoxRtlFlags(win_l10n::UiLang uiLang) {
+    return win_l10n::IsRtlUiLanguage(uiLang) ? (MB_RTLREADING | MB_RIGHT) : 0u;
+}
+
+static void ImportSenVietSyncJson(HWND hwnd, VieLotusWindowsPrefs &prefs) {
+    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(prefs.uiLanguage);
+    const UINT rtlFlags = MsgBoxRtlFlags(uiLang);
+    WCHAR fileBuf[MAX_PATH] = {};
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = hwnd;
+    ofn.lpstrFilter = L"SenBoard Backup (*.json;*.senviet.json)\0*.json;*.senviet.json\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFile = fileBuf;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn)) return;
+
+    std::string rawJson;
+    if (!ReadUtf8FileLimited(fileBuf, 2 * 1024 * 1024, rawJson)) {
+        MessageBoxW(hwnd, win_l10n::TrKey(uiLang, L"Kh\u00F4ng th\u1EC3 \u0111\u1ECDc t\u1EC7p \u0111\u00E3 ch\u1ECDn.", L"Could not read selected file."), L"SenBoard", MB_OK | MB_ICONERROR | rtlFlags);
+        return;
+    }
+
+    std::map<std::string, std::string> incoming;
+    bool isSyncPkg = false;
+    std::string srcPlatform;
+    bool hasSmartBilingual = false;
+    bool importedSmartBilingual = true;
+    bool hasExtendedTelexW = false;
+    bool importedExtendedTelexW = false;
+    bool hasModernOrthography = false;
+    bool importedModernOrthography = true;
+    if (!ExtractMacroMapFromJson(rawJson, incoming, isSyncPkg, srcPlatform, &hasSmartBilingual, &importedSmartBilingual, &hasExtendedTelexW, &importedExtendedTelexW, &hasModernOrthography, &importedModernOrthography)) {
+        MessageBoxW(hwnd, win_l10n::TrKey(uiLang, L"T\u1EC7p sao l\u01B0u SenBoard kh\u00F4ng h\u1EE3p l\u1EC7 ho\u1EB7c phi\u00EAn b\u1EA3n ch\u01B0a h\u1ED7 tr\u1EE3.", L"Invalid SenBoard backup file or unsupported schema version."), L"SenBoard", MB_OK | MB_ICONWARNING | rtlFlags);
+        return;
+    }
+
+    std::wstring macroPath = GetAppDataMacrosPath();
+    std::map<std::string, std::string> merged;
+    std::string existingRaw;
+    if (!macroPath.empty() && ReadUtf8FileLimited(macroPath, 256 * 1024, existingRaw)) {
+        bool dummyPkg = false;
+        std::string dummySrc;
+        ExtractMacroMapFromJson(existingRaw, merged, dummyPkg, dummySrc);
+    } else {
+        PopulateWindowsDefaultMacros(merged);
+    }
+    for (const auto &kv : incoming) {
+        merged[kv.first] = kv.second;
+    }
+
+    std::string outJson = "{\r\n";
+    size_t idx = 0;
+    for (const auto &kv : merged) {
+        outJson += "  ";
+        AppendJsonEscaped(outJson, kv.first);
+        outJson += ": ";
+        AppendJsonEscaped(outJson, kv.second);
+        outJson += (++idx < merged.size()) ? ",\r\n" : "\r\n";
+    }
+    outJson += "}\r\n";
+
+    if (macroPath.empty() || !WriteUtf8FileAtomicWithAcl(macroPath, outJson)) {
+        MessageBoxW(hwnd, win_l10n::TrKey(uiLang, L"Kh\u00F4ng th\u1EC3 l\u01B0u macros.json.", L"Failed to write macros.json."), L"SenBoard", MB_OK | MB_ICONERROR | rtlFlags);
+        return;
+    }
+    if (isSyncPkg && hasSmartBilingual) {
+        prefs.smartBilingual = importedSmartBilingual;
+    }
+    if (isSyncPkg && hasExtendedTelexW) {
+        prefs.extendedTelexW = importedExtendedTelexW;
+    }
+    if (isSyncPkg && hasModernOrthography) {
+        prefs.modernOrthography = importedModernOrthography;
+    }
+    SaveVieLotusPrefs(prefs, true);
+    InvalidateRect(hwnd, nullptr, FALSE);
+
+    WCHAR msg[256] = {};
+    StringCchPrintfW(
+        msg, ARRAYSIZE(msg),
+        win_l10n::TrKey(
+            uiLang,
+            L"\u0110\u00E3 g\u1ED9p %u m\u1EE5c g\u00F5 t\u1EAFt (t\u1ED5ng %u m\u1EE5c).",
+            L"Merged %u shortcuts (%u total entries)."
+        ),
+        static_cast<unsigned>(incoming.size()),
+        static_cast<unsigned>(merged.size())
+    );
+    MessageBoxW(hwnd, msg, L"SenBoard", MB_OK | MB_ICONINFORMATION | rtlFlags);
+}
+
+static void ExportSenVietSyncJson(HWND hwnd, const VieLotusWindowsPrefs &prefs) {
+    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(prefs.uiLanguage);
+    const UINT rtlFlags = MsgBoxRtlFlags(uiLang);
+    WCHAR fileBuf[MAX_PATH] = L"SenBoard-Sync.json";
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = hwnd;
+    ofn.lpstrFilter = L"SenBoard Backup (*.json)\0*.json\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFile = fileBuf;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrDefExt = L"json";
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetSaveFileNameW(&ofn)) return;
+
+    std::wstring macroPath = GetAppDataMacrosPath();
+    std::map<std::string, std::string> viMap;
+    std::string existingRaw;
+    if (!macroPath.empty() && ReadUtf8FileLimited(macroPath, 256 * 1024, existingRaw)) {
+        bool dummyPkg = false;
+        std::string dummySrc;
+        if (!ExtractMacroMapFromJson(existingRaw, viMap, dummyPkg, dummySrc)) {
+            PopulateWindowsDefaultMacros(viMap);
+        }
+    } else {
+        PopulateWindowsDefaultMacros(viMap);
+    }
+
+    long long epoch = static_cast<long long>(std::time(nullptr));
+    std::string pkg;
+    pkg.reserve(4096);
+    pkg += "{\n";
+    pkg += "  \"exportedAtEpochSeconds\": " + std::to_string(epoch) + ",\n";
+    pkg += "  \"macros\": {\n";
+    pkg += "    \"de\": {},\n    \"en\": {},\n    \"es\": {},\n    \"fr\": {},\n    \"id\": {},\n    \"it\": {},\n    \"pt\": {},\n";
+    pkg += "    \"vi\": {";
+    if (!viMap.empty()) {
+        pkg += "\n";
+        size_t i = 0;
+        for (const auto &kv : viMap) {
+            pkg += "      ";
+            AppendJsonEscaped(pkg, kv.first);
+            pkg += ": ";
+            AppendJsonEscaped(pkg, kv.second);
+            pkg += (++i < viMap.size()) ? ",\n" : "\n";
+        }
+        pkg += "    }\n";
+    } else {
+        pkg += "}\n";
+    }
+    pkg += "  },\n";
+    pkg += "  \"memoryReminder\": {\n";
+    pkg += "    \"anchorEpochSeconds\": 0,\n    \"companionStyle\": \"photo_avatar\",\n    \"counterMode\": \"none\",\n";
+    pkg += "    \"enabled\": false,\n    \"icon\": \"\xF0\x9F\x93\x8C\",\n    \"idleDelaySeconds\": 5,\n    \"motionMode\": \"static_bar\",\n    \"showPhotoAvatar\": true,\n    \"text\": \"\"\n  },\n";
+    static const char *const kLangCodes[8] = { "vi", "en", "es", "pt", "fr", "de", "id", "it" };
+    static const char *const kUiCodes[16] = {
+        "auto", "vi", "en", "es", "pt", "fr", "de", "id",
+        "it", "zh-hans", "zh-hant", "ja", "ko", "th", "ar", "ru"
+    };
+    const char *activeTypingCode = kLangCodes[NormalizeTypingLanguage(prefs.typingLanguage)];
+    const char *activeUiCode = kUiCodes[win_l10n::NormalizeUiLanguagePref(prefs.uiLanguage)];
+    pkg += "  \"preferences\": {\n";
+    pkg += "    \"autoCap\": true,\n";
+    pkg += std::string("    \"autoCorrect\": ") + (prefs.latinAutoAccent ? "true" : "false") + ",\n";
+    pkg += "    \"autoDarkTheme\": true,\n";
+    pkg += std::string("    \"defaultTypingLanguage\": \"") + activeTypingCode + "\",\n";
+    pkg += "    \"genZMode\": false,\n    \"glideTyping\": false,\n    \"hapticEnabled\": false,\n";
+    pkg += std::string("    \"inputMethod\": \"") + (prefs.isVni ? "vni" : "telex") + "\",\n";
+    pkg += std::string("    \"macroEnabled\": ") + (prefs.macroEnabled ? "true" : "false") + ",\n";
+    pkg += "    \"periodShortcut\": true,\n    \"showCommaKey\": false,\n    \"showNumberRow\": false,\n";
+    pkg += std::string("    \"extendedTelexW\": ") + (prefs.extendedTelexW ? "true" : "false") + ",\n";
+    pkg += std::string("    \"modernOrthography\": ") + (prefs.modernOrthography ? "true" : "false") + ",\n";
+    pkg += std::string("    \"smartBilingual\": ") + (prefs.smartBilingual ? "true" : "false") + ",\n";
+    pkg += "    \"themeKey\": \"system_auto\",\n";
+    pkg += std::string("    \"uiLanguage\": \"") + activeUiCode + "\",\n";
+    pkg += "    \"wordSuggestions\": true\n  },\n";
+    pkg += "  \"quickPhrases\": {\n    \"de\": [],\n    \"en\": [],\n    \"es\": [],\n    \"fr\": [],\n    \"id\": [],\n    \"it\": [],\n    \"pt\": [],\n    \"vi\": []\n  },\n";
+    pkg += "  \"schemaVersion\": 2,\n";
+    pkg += "  \"sourcePlatform\": \"windows\"\n";
+    pkg += "}\n";
+
+    HANDLE hOut = CreateFileW(fileBuf, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hOut == INVALID_HANDLE_VALUE) {
+        MessageBoxW(hwnd, win_l10n::TrKey(uiLang, L"Kh\u00F4ng th\u1EC3 ghi t\u1EC7p sao l\u01B0u SenBoard.", L"Failed to save SenBoard backup file."), L"SenBoard", MB_OK | MB_ICONERROR | rtlFlags);
+        return;
+    }
+    DWORD written = 0;
+    BOOL ok = WriteFile(hOut, pkg.data(), static_cast<DWORD>(pkg.size()), &written, nullptr);
+    CloseHandle(hOut);
+    if (!ok || written != pkg.size()) {
+        MessageBoxW(hwnd, win_l10n::TrKey(uiLang, L"L\u1ED7i khi ghi t\u1EC7p \u0111\u1ED3ng b\u1ED9.", L"Error writing sync file."), L"SenBoard", MB_OK | MB_ICONERROR | rtlFlags);
+        return;
+    }
+    MessageBoxW(
+        hwnd,
+        win_l10n::TrKey(uiLang, L"\u0110\u00E3 xu\u1EA5t t\u1EC7p \u0111\u1ED3ng b\u1ED9 SenBoard cho Mobile / Desktop.", L"Exported SenBoard sync file for Mobile / Desktop."),
+        L"SenBoard",
+        MB_OK | MB_ICONINFORMATION | rtlFlags
+    );
+}
+
+static void ShowMacroManageMenu(HWND hwnd, VieLotusWindowsPrefs &prefs) {
+    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(prefs.uiLanguage);
+    const UINT rtlMenuFlag = win_l10n::IsRtlUiLanguage(uiLang) ? TPM_LAYOUTRTL : 0u;
+    HMENU hMenu = CreatePopupMenu();
+    if (!hMenu) {
+        OpenMacroJsonInNotepad(hwnd);
+        return;
+    }
+    AppendMenuW(hMenu, MF_STRING, 1, win_l10n::TrKey(uiLang, L"M\u1EDF macros.json (Notepad)", L"Open macros.json (Notepad)"));
+    AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(hMenu, MF_STRING, 2, win_l10n::TrKey(uiLang, L"Nh\u1EADp t\u1EEB Mobile...", L"Import from Mobile..."));
+    AppendMenuW(hMenu, MF_STRING, 3, win_l10n::TrKey(uiLang, L"Xu\u1EA5t sang Mobile...", L"Export for Mobile..."));
+
+    POINT pt{};
+    GetCursorPos(&pt);
+    SetForegroundWindow(hwnd);
+    UINT cmd = TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | rtlMenuFlag, pt.x, pt.y, 0, hwnd, nullptr);
+    DestroyMenu(hMenu);
+
+    if (cmd == 1) {
+        OpenMacroJsonInNotepad(hwnd);
+    } else if (cmd == 2) {
+        ImportSenVietSyncJson(hwnd, prefs);
+    } else if (cmd == 3) {
+        ExportSenVietSyncJson(hwnd, prefs);
+    }
+}
+
+static void ShowTypingAdvancedMenu(HWND hwnd, VieLotusWindowsPrefs &prefs) {
+    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(prefs.uiLanguage);
+    const UINT rtlMenuFlag = win_l10n::IsRtlUiLanguage(uiLang) ? TPM_LAYOUTRTL : 0u;
+    HMENU hMenu = CreatePopupMenu();
+    if (!hMenu) return;
+
+    AppendMenuW(
+        hMenu,
+        MF_STRING | MF_DISABLED | MF_GRAYED,
+        0,
+        win_l10n::TrKey(
+            uiLang,
+            L"V\u1ECB tr\u00ED d\u1EA5u thanh (Telex & VNI)",
+            L"Tone placement (Telex & VNI)"
+        )
+    );
+    AppendMenuW(
+        hMenu,
+        MF_STRING,
+        1,
+        win_l10n::TrKey(
+            uiLang,
+            L"ho\u00E0, kho\u1EBB, tu\u00FD (m\u1EB7c \u0111\u1ECBnh)",
+            L"ho\u00E0, kho\u1EBB, tu\u00FD (default)"
+        )
+    );
+    AppendMenuW(
+        hMenu,
+        MF_STRING,
+        2,
+        L"h\u00F2a, kh\u1ECFe, t\u00FAy"
+    );
+    CheckMenuRadioItem(hMenu, 1, 2, prefs.modernOrthography ? 1 : 2, MF_BYCOMMAND);
+
+    AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(
+        hMenu,
+        MF_STRING | (prefs.extendedTelexW ? MF_CHECKED : MF_UNCHECKED),
+        3,
+        win_l10n::TrKey(
+            uiLang,
+            L"Telex m\u1EDF r\u1ED9ng (w \u2192 \u01B0 sau ph\u1EE5 \u00E2m)",
+            L"Extended Telex (w \u2192 \u01B0 after consonant)"
+        )
+    );
+    AppendMenuW(
+        hMenu,
+        MF_STRING | MF_DISABLED | MF_GRAYED,
+        0,
+        win_l10n::TrKey(
+            uiLang,
+            L"Ch\u1EC9 Telex \u2022 tw \u2192 t\u01B0 \u2022 trwongf \u2192 tr\u01B0\u1EDDng \u2022 ddwocj/ddwjoc \u2192 \u0111\u01B0\u1EE3c (ww hu\u1EF7)",
+            L"Telex only \u2022 tw \u2192 t\u01B0 \u2022 trwongf \u2192 tr\u01B0\u1EDDng \u2022 ddwocj/ddwjoc \u2192 \u0111\u01B0\u1EE3c (ww cancels)"
+        )
+    );
+
+    POINT pt{};
+    GetCursorPos(&pt);
+    SetForegroundWindow(hwnd);
+    UINT cmd = TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | rtlMenuFlag, pt.x, pt.y, 0, hwnd, nullptr);
+    DestroyMenu(hMenu);
+
+    if (cmd == 1 && !prefs.modernOrthography) {
+        prefs.modernOrthography = true;
+        SaveVieLotusPrefs(prefs, true);
+        InvalidateRect(hwnd, nullptr, FALSE);
+    } else if (cmd == 2 && prefs.modernOrthography) {
+        prefs.modernOrthography = false;
+        SaveVieLotusPrefs(prefs, true);
+        InvalidateRect(hwnd, nullptr, FALSE);
+    } else if (cmd == 3) {
+        prefs.extendedTelexW = !prefs.extendedTelexW;
+        SaveVieLotusPrefs(prefs, true);
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
+}
+
 // ============================================================================
 // Native Win32/GDI+ Feedback & Bug Report Dialog (Out-of-process safe)
 // ============================================================================
@@ -1575,7 +2736,6 @@ enum class FeedbackHit {
     CatGeneral,
     BarDiagToggle,
     BtnCopyReport,
-    BtnOpenZalo,
     BtnSendEmail,
     BtnCreateIssue
 };
@@ -1611,7 +2771,7 @@ static std::wstring GetEditControlText(HWND hEdit) {
 }
 
 static std::wstring GetWindowsDiagnosticsSummary(const VieLotusWindowsPrefs &prefs) {
-    const bool isEn = win_l10n::ResolveWindowsIsEnglish(prefs.uiLanguage);
+    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(prefs.uiLanguage);
     SYSTEM_INFO si{};
     GetNativeSystemInfo(&si);
     const wchar_t *arch = L"x64";
@@ -1632,32 +2792,37 @@ static std::wstring GetWindowsDiagnosticsSummary(const VieLotusWindowsPrefs &pre
         RegCloseKey(hVer);
     }
 
+    const uint32_t diagLang = NormalizeTypingLanguage(prefs.typingLanguage);
+    const wchar_t *diagModeLabel = (diagLang == 0u)
+        ? (prefs.isVni
+            ? win_l10n::TrKey(uiLang, L"Chu\u1EA9n VNI", L"VNI")
+            : win_l10n::TrKey(uiLang, L"Chu\u1EA9n Telex", L"Telex"))
+        : win_l10n::TypingLanguageCode(diagLang);
+
     WCHAR summary[256] = {};
     StringCchPrintfW(
         summary,
         ARRAYSIZE(summary),
-        win_l10n::Tr(
-            isEn,
-            L"SenBoard v2.1.2 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 D\u1EA5u tr\u01B0\u1EDBc \u00E2m: %s \u2022 G\u00F5 t\u1EAFt: %s",
-            L"SenBoard v2.1.2 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 Tone-First: %s \u2022 Macros: %s"
+        win_l10n::TrKey(
+            uiLang,
+            L"SenBoard v2.1.3 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 D\u1EA5u tr\u01B0\u1EDBc \u00E2m: %s \u2022 G\u00F5 t\u1EAFt: %s",
+            L"SenBoard v2.1.3 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 Tone-First: %s \u2022 Macros: %s"
         ),
         (buildNum >= 22000) ? L"11" : L"10",
         static_cast<unsigned long>(buildNum),
         arch,
-        prefs.isVni
-            ? win_l10n::Tr(isEn, L"Chu\u1EA9n VNI", L"VNI")
-            : win_l10n::Tr(isEn, L"Chu\u1EA9n Telex", L"Telex"),
+        diagModeLabel,
         prefs.senFlex
-            ? win_l10n::Tr(isEn, L"B\u1EACT", L"ON")
-            : win_l10n::Tr(isEn, L"T\u1EAET", L"OFF"),
+            ? win_l10n::TrKey(uiLang, L"B\u1EACT", L"ON")
+            : win_l10n::TrKey(uiLang, L"T\u1EAET", L"OFF"),
         prefs.macroEnabled
-            ? win_l10n::Tr(isEn, L"B\u1EACT", L"ON")
-            : win_l10n::Tr(isEn, L"T\u1EAET", L"OFF")
+            ? win_l10n::TrKey(uiLang, L"B\u1EACT", L"ON")
+            : win_l10n::TrKey(uiLang, L"T\u1EAET", L"OFF")
     );
     std::wstring out(summary);
     auto conflicts = vielotus_win_installer::DetectConflictingHookImes();
     if (!conflicts.empty()) {
-        out += win_l10n::Tr(isEn, L" \u2022 C\u1EA3nh b\u00E1o xung \u0111\u1ED9t: ", L" \u2022 Conflict: ");
+        out += win_l10n::TrKey(uiLang, L" \u2022 C\u1EA3nh b\u00E1o xung \u0111\u1ED9t: ", L" \u2022 Conflict: ");
         out += vielotus_win_installer::FormatConflictingImeNames(conflicts);
     }
     return out;
@@ -1665,18 +2830,12 @@ static std::wstring GetWindowsDiagnosticsSummary(const VieLotusWindowsPrefs &pre
 
 static std::wstring BuildFeedbackReportMarkdown(FeedbackDialogState *st, bool includeContact) {
     if (!st) return L"";
-    const bool isEn = win_l10n::ResolveWindowsIsEnglish(st->prefs.uiLanguage);
-    const wchar_t *catNamesVi[4] = {
-        L"L\u1ED7i g\u00F5 t\u1EEB / Song ng\u1EEF",
-        L"T\u01B0\u01A1ng th\u00EDch App / Web",
-        L"\u0110\u1EC1 xu\u1EA5t t\u00EDnh n\u0103ng",
-        L"G\u00F3p \u00FD chung"
-    };
-    const wchar_t *catNamesEn[4] = {
-        L"Word / Bilingual Bug",
-        L"App / Web Compat",
-        L"Feature Request",
-        L"General Feedback"
+    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
+    const wchar_t *catNames[4] = {
+        win_l10n::TrKey(uiLang, L"L\u1ED7i g\u00F5 t\u1EEB / Song ng\u1EEF", L"Word / Bilingual Bug"),
+        win_l10n::TrKey(uiLang, L"T\u01B0\u01A1ng th\u00EDch App / Web", L"App / Web Compat"),
+        win_l10n::TrKey(uiLang, L"\u0110\u1EC1 xu\u1EA5t t\u00EDnh n\u0103ng", L"Feature Request"),
+        win_l10n::TrKey(uiLang, L"G\u00F3p \u00FD chung", L"General Feedback")
     };
     int catIdx = (st->category >= 0 && st->category < 4) ? st->category : 0;
 
@@ -1688,65 +2847,61 @@ static std::wstring BuildFeedbackReportMarkdown(FeedbackDialogState *st, bool in
     std::wstring notes = GetEditControlText(st->hEditNotes);
 
     std::wstring md = L"### [SenBoard Windows] ";
-    md += isEn ? catNamesEn[catIdx] : catNamesVi[catIdx];
+    md += catNames[catIdx];
     md += L"\r\n\r\n";
 
     if (!raw.empty() || !actual.empty() || !expected.empty()) {
-        const wchar_t *emptyVal = win_l10n::Tr(isEn, L"(tr\u1ED1ng)", L"(empty)");
-        md += win_l10n::Tr(isEn, L"- **Ph\u00EDm \u0111\u00E3 g\u00F5 (Raw):** `", L"- **Typed Keys (Raw):** `") + (raw.empty() ? emptyVal : raw) + L"`\r\n";
-        md += win_l10n::Tr(isEn, L"- **SenBoard hi\u1EC7n ra:** `", L"- **Actual Output:** `") + (actual.empty() ? emptyVal : actual) + L"`\r\n";
-        md += win_l10n::Tr(isEn, L"- **Mong mu\u1ED1n \u0111\u00FAng:** `", L"- **Expected Output:** `") + (expected.empty() ? emptyVal : expected) + L"`\r\n";
+        const wchar_t *emptyVal = win_l10n::TrKey(uiLang, L"(tr\u1ED1ng)", L"(empty)");
+        md += win_l10n::TrKey(uiLang, L"- **Ph\u00EDm \u0111\u00E3 g\u00F5 (Raw):** `", L"- **Typed Keys (Raw):** `") + (raw.empty() ? emptyVal : raw) + L"`\r\n";
+        md += win_l10n::TrKey(uiLang, L"- **SenBoard hi\u1EC7n ra:** `", L"- **Actual Output:** `") + (actual.empty() ? emptyVal : actual) + L"`\r\n";
+        md += win_l10n::TrKey(uiLang, L"- **Mong mu\u1ED1n \u0111\u00FAng:** `", L"- **Expected Output:** `") + (expected.empty() ? emptyVal : expected) + L"`\r\n";
     }
     if (!app.empty()) {
-        md += win_l10n::Tr(isEn, L"- **\u1EE8ng d\u1EE5ng / Ch\u1EE7 \u0111\u1EC1:** ", L"- **App / Topic:** ") + app + L"\r\n";
+        md += win_l10n::TrKey(uiLang, L"- **\u1EE8ng d\u1EE5ng / Ch\u1EE7 \u0111\u1EC1:** ", L"- **App / Topic:** ") + app + L"\r\n";
     }
     if (includeContact && !contact.empty()) {
-        md += win_l10n::Tr(isEn, L"- **Li\u00EAn h\u1EC7 ph\u1EA3n h\u1ED3i:** ", L"- **Contact:** ") + contact + L"\r\n";
+        md += win_l10n::TrKey(uiLang, L"- **Li\u00EAn h\u1EC7 ph\u1EA3n h\u1ED3i:** ", L"- **Contact:** ") + contact + L"\r\n";
     }
     if (!notes.empty()) {
-        md += win_l10n::Tr(isEn, L"\r\n**M\u00F4 t\u1EA3 chi ti\u1EBFt:**\r\n", L"\r\n**Details:**\r\n") + notes + L"\r\n";
+        md += win_l10n::TrKey(uiLang, L"\r\n**M\u00F4 t\u1EA3 chi ti\u1EBFt:**\r\n", L"\r\n**Details:**\r\n") + notes + L"\r\n";
     }
     if (st->includeDiagnostics) {
         const std::wstring &diag = st->cachedDiagnostics.empty()
             ? GetWindowsDiagnosticsSummary(st->prefs)
             : st->cachedDiagnostics;
-        md += win_l10n::Tr(isEn, L"\r\n---\r\n**C\u1EA5u h\u00ECnh k\u1EF9 thu\u1EADt:** `", L"\r\n---\r\n**Diagnostics:** `") + diag + L"`\r\n";
+        md += win_l10n::TrKey(uiLang, L"\r\n---\r\n**C\u1EA5u h\u00ECnh k\u1EF9 thu\u1EADt:** `", L"\r\n---\r\n**Diagnostics:** `") + diag + L"`\r\n";
     }
     return md;
 }
 
 static std::wstring BuildFeedbackIssueTitle(FeedbackDialogState *st) {
     if (!st) return L"[Windows] SenBoard Feedback";
-    const bool isEn = win_l10n::ResolveWindowsIsEnglish(st->prefs.uiLanguage);
-    const wchar_t *catShortVi[4] = {
-        L"[Windows][L\u1ED7i g\u00F5 t\u1EEB] ",
-        L"[Windows][T\u01B0\u01A1ng th\u00EDch App] ",
-        L"[Windows][\u0110\u1EC1 xu\u1EA5t] ",
-        L"[Windows][G\u00F3p \u00FD] "
-    };
-    const wchar_t *catShortEn[4] = {
-        L"[Windows][Word Bug] ",
-        L"[Windows][App Compat] ",
-        L"[Windows][Feature Request] ",
-        L"[Windows][Feedback] "
+    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
+    const wchar_t *catShort[4] = {
+        win_l10n::TrKey(uiLang, L"[Windows][L\u1ED7i g\u00F5 t\u1EEB] ", L"[Windows][Word Bug] "),
+        win_l10n::TrKey(uiLang, L"[Windows][T\u01B0\u01A1ng th\u00EDch App] ", L"[Windows][App Compat] "),
+        win_l10n::TrKey(uiLang, L"[Windows][\u0110\u1EC1 xu\u1EA5t] ", L"[Windows][Feature Request] "),
+        win_l10n::TrKey(uiLang, L"[Windows][G\u00F3p \u00FD] ", L"[Windows][Feedback] ")
     };
     int catIdx = (st->category >= 0 && st->category < 4) ? st->category : 0;
     std::wstring raw = GetEditControlText(st->hEditRaw);
     std::wstring expected = GetEditControlText(st->hEditExpected);
     std::wstring app = GetEditControlText(st->hEditApp);
 
-    std::wstring title = isEn ? catShortEn[catIdx] : catShortVi[catIdx];
+    std::wstring title = catShort[catIdx];
     if (!raw.empty() && !expected.empty()) {
-        title += isEn
-            ? (L"Typed '" + raw + L"' expected '" + expected + L"'")
-            : (L"G\u00F5 '" + raw + L"' mong mu\u1ED1n '" + expected + L"'");
+        title += win_l10n::ReplacePlaceholders(
+            win_l10n::TrKey(uiLang, L"G\u00F5 '{0}' mong mu\u1ED1n '{1}'", L"Typed '{0}' expected '{1}'"),
+            raw,
+            expected
+        );
     } else if (!app.empty()) {
         title += app;
     } else {
-        title += win_l10n::Tr(
-            isEn,
-            L"B\u00E1o c\u00E1o t\u1EEB ng\u01B0\u1EDDi d\u00F9ng SenBoard v2.1.2",
-            L"User report from SenBoard v2.1.2"
+        title += win_l10n::TrKey(
+            uiLang,
+            L"B\u00E1o c\u00E1o t\u1EEB ng\u01B0\u1EDDi d\u00F9ng SenBoard v2.1.3",
+            L"User report from SenBoard v2.1.3"
         );
     }
     return title;
@@ -1796,7 +2951,7 @@ static std::wstring UrlEncodeWideToUtf8W(const std::wstring &input) {
 
 static void LaunchBoundedReportUrl(
     HWND hwnd,
-    bool isEn,
+    win_l10n::UiLang uiLang,
     const std::wstring &urlPrefixWithTitle,
     const std::wstring &encodedTitle,
     const std::wstring &markdownBody
@@ -1804,8 +2959,8 @@ static void LaunchBoundedReportUrl(
     static constexpr size_t kMaxShellUrlChars = 1800u;
     std::wstring url = urlPrefixWithTitle + encodedTitle + L"&body=" + UrlEncodeWideToUtf8W(markdownBody);
     if (url.size() > kMaxShellUrlChars) {
-        const wchar_t *kFallbackNote = win_l10n::Tr(
-            isEn,
+        const wchar_t *kFallbackNote = win_l10n::TrKey(
+            uiLang,
             L"N\u1ED9i dung b\u00E1o c\u00E1o \u0111\u1EA7y \u0111\u1EE7 \u0111\u00E3 \u0111\u01B0\u1EE3c sao ch\u00E9p v\u00E0o Clipboard. Vui l\u00F2ng d\u00E1n (Ctrl+V) v\u00E0o \u0111\u00E2y.",
             L"Full report copied to Clipboard. Please paste (Ctrl+V) here."
         );
@@ -1829,17 +2984,17 @@ static void LaunchBoundedReportUrl(
     ShellExecuteW(hwnd, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
-static FeedbackHit HitTestFeedbackUI(float x, float y) {
+static FeedbackHit HitTestFeedbackUI(const FeedbackDialogState *st, float x, float y) {
+    (void)st;
     if (PtInDipRect(x, y, 560.0f, 16.0f, 60.0f, 28.0f)) return FeedbackHit::BtnClose;
     if (PtInDipRect(x, y, 20.0f, 60.0f, 144.0f, 46.0f)) return FeedbackHit::CatWordBug;
     if (PtInDipRect(x, y, 172.0f, 60.0f, 144.0f, 46.0f)) return FeedbackHit::CatAppCompat;
     if (PtInDipRect(x, y, 324.0f, 60.0f, 144.0f, 46.0f)) return FeedbackHit::CatFeatureReq;
     if (PtInDipRect(x, y, 476.0f, 60.0f, 144.0f, 46.0f)) return FeedbackHit::CatGeneral;
     if (PtInDipRect(x, y, 20.0f, 354.0f, 600.0f, 40.0f)) return FeedbackHit::BarDiagToggle;
-    if (PtInDipRect(x, y, 20.0f, 422.0f, 138.0f, 34.0f)) return FeedbackHit::BtnCopyReport;
-    if (PtInDipRect(x, y, 166.0f, 422.0f, 144.0f, 34.0f)) return FeedbackHit::BtnOpenZalo;
-    if (PtInDipRect(x, y, 318.0f, 422.0f, 138.0f, 34.0f)) return FeedbackHit::BtnSendEmail;
-    if (PtInDipRect(x, y, 464.0f, 422.0f, 156.0f, 34.0f)) return FeedbackHit::BtnCreateIssue;
+    if (PtInDipRect(x, y, 20.0f, 422.0f, 186.0f, 34.0f)) return FeedbackHit::BtnCopyReport;
+    if (PtInDipRect(x, y, 214.0f, 422.0f, 194.0f, 34.0f)) return FeedbackHit::BtnSendEmail;
+    if (PtInDipRect(x, y, 416.0f, 422.0f, 204.0f, 34.0f)) return FeedbackHit::BtnCreateIssue;
     return FeedbackHit::None;
 }
 
@@ -1852,7 +3007,12 @@ static void RenderFeedbackDialogUI(HWND hwnd, HDC hdc, FeedbackDialogState *st) 
     if (width <= 0 || height <= 0) return;
 
     HDC memDC = CreateCompatibleDC(hdc);
+    if (!memDC) return;
     HBITMAP memBmp = CreateCompatibleBitmap(hdc, width, height);
+    if (!memBmp) {
+        DeleteDC(memDC);
+        return;
+    }
     HBITMAP oldBmp = static_cast<HBITMAP>(SelectObject(memDC, memBmp));
 
     {
@@ -1861,8 +3021,15 @@ static void RenderFeedbackDialogUI(HWND hwnd, HDC hdc, FeedbackDialogState *st) 
         g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
         float s = st->dpiScale;
+        float canvasW = static_cast<float>(width);
         bool isDark = st->isDark;
-        const bool isEn = win_l10n::ResolveWindowsIsEnglish(st->prefs.uiLanguage);
+        const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
+        const bool isRtl = win_l10n::IsRtlUiLanguage(uiLang);
+        auto M = [&](float rx, float ry, float rw, float rh) -> RectF {
+            const auto mr = win_rtl::MirrorRect(rx, ry, rw, rh, canvasW, isRtl);
+            return RectF(mr.x, mr.y, mr.w, mr.h);
+        };
+        const INT rtlStrFlag = isRtl ? StringFormatFlagsDirectionRightToLeft : 0;
 
         Color bgColor       = isDark ? Color(255, 22, 22, 29)    : Color(255, 245, 246, 250);
         Color cardBg        = isDark ? Color(255, 34, 34, 44)    : Color(255, 255, 255, 255);
@@ -1870,7 +3037,7 @@ static void RenderFeedbackDialogUI(HWND hwnd, HDC hdc, FeedbackDialogState *st) 
         Color cardBorder    = isDark ? Color(255, 58, 58, 74)    : Color(255, 224, 226, 234);
         Color primaryText   = isDark ? Color(255, 245, 245, 247) : Color(255, 26, 26, 30);
         Color secondaryText = isDark ? Color(255, 162, 162, 174) : Color(255, 108, 108, 118);
-        Color blueCol       = Color(255, 10, 132, 255);
+        Color blueCol       = isDark ? Color(255, 118, 223, 184) : Color(255, 11, 77, 67);
         Color greenCol      = Color(255, 48, 209, 88);
 
         SolidBrush bgBrush(bgColor);
@@ -1893,14 +3060,14 @@ static void RenderFeedbackDialogUI(HWND hwnd, HDC hdc, FeedbackDialogState *st) 
         StringFormat sfLeft;
         sfLeft.SetAlignment(StringAlignmentNear);
         sfLeft.SetLineAlignment(StringAlignmentCenter);
-        sfLeft.SetFormatFlags(StringFormatFlagsNoWrap);
+        sfLeft.SetFormatFlags(StringFormatFlagsNoWrap | rtlStrFlag);
 
         StringFormat sfCenter;
         sfCenter.SetAlignment(StringAlignmentCenter);
         sfCenter.SetLineAlignment(StringAlignmentCenter);
-        sfCenter.SetFormatFlags(StringFormatFlagsNoWrap);
+        sfCenter.SetFormatFlags(StringFormatFlagsNoWrap | rtlStrFlag);
 
-        RectF iconRect(20.0f * s, 14.0f * s, 34.0f * s, 34.0f * s);
+        RectF iconRect = M(20.0f * s, 14.0f * s, 34.0f * s, 34.0f * s);
         if (st->pAppIcon && st->pAppIcon->GetLastStatus() == Ok) {
             g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
             g.DrawImage(st->pAppIcon, iconRect);
@@ -1909,44 +3076,32 @@ static void RenderFeedbackDialogUI(HWND hwnd, HDC hdc, FeedbackDialogState *st) 
             g.DrawString(L"SV", -1, &fCatTitle, iconRect, &sfCenter, &whiteBrush);
         }
 
-        g.DrawString(win_l10n::Tr(isEn, L"G\u00F3p \u00FD & B\u00E1o l\u1ED7i nhanh", L"Quick Feedback & Bug Report"), -1, &fTitle, RectF(62.0f * s, 12.0f * s, 480.0f * s, 20.0f * s), &sfLeft, &primaryBrush);
+        g.DrawString(win_l10n::TrKey(uiLang, L"G\u00F3p \u00FD & B\u00E1o l\u1ED7i nhanh", L"Quick Feedback & Bug Report"), -1, &fTitle, M(62.0f * s, 12.0f * s, 480.0f * s, 20.0f * s), &sfLeft, &primaryBrush);
         g.DrawString(
-            win_l10n::Tr(
-                isEn,
+            win_l10n::TrKey(
+                uiLang,
                 L"\u00DD ki\u1EBFn c\u1EE7a b\u1EA1n gi\u00FAp SenBoard ho\u00E0n thi\u1EC7n m\u1ED7i ng\u00E0y \u2014 g\u1EEDi b\u00E1o c\u00E1o trong 10 gi\u00E2y.",
                 L"Your feedback helps SenBoard improve every day \u2014 submit a report in seconds."
             ),
-            -1, &fSub, RectF(62.0f * s, 32.0f * s, 490.0f * s, 18.0f * s), &sfLeft, &secondaryBrush
+            -1, &fSub, M(62.0f * s, 32.0f * s, 490.0f * s, 18.0f * s), &sfLeft, &secondaryBrush
         );
 
-        RectF closeRect(560.0f * s, 16.0f * s, 60.0f * s, 28.0f * s);
+        RectF closeRect = M(560.0f * s, 16.0f * s, 60.0f * s, 28.0f * s);
         FillRoundRect(g, closeRect, 8.0f * s, st->hovered == FeedbackHit::BtnClose ? cardHoverBg : cardBg);
         DrawRoundRect(g, closeRect, 8.0f * s, cardBorder, 1.0f * s);
-        g.DrawString(win_l10n::Tr(isEn, L"\u0110\u00F3ng", L"Close"), -1, &fLabel, closeRect, &sfCenter, &primaryBrush);
+        g.DrawString(win_l10n::TrKey(uiLang, L"\u0110\u00F3ng", L"Close"), -1, &fLabel, closeRect, &sfCenter, &primaryBrush);
 
-        const wchar_t *catTitlesVi[4] = {
-            L"L\u1ED7i g\u00F5 t\u1EEB / Song ng\u1EEF",
-            L"T\u01B0\u01A1ng th\u00EDch App / Web",
-            L"\u0110\u1EC1 xu\u1EA5t t\u00EDnh n\u0103ng",
-            L"G\u00F3p \u00FD chung"
+        const wchar_t *catTitles[4] = {
+            win_l10n::TrKey(uiLang, L"L\u1ED7i g\u00F5 t\u1EEB / Song ng\u1EEF", L"Word / Bilingual Bug"),
+            win_l10n::TrKey(uiLang, L"T\u01B0\u01A1ng th\u00EDch App / Web", L"App / Web Compat"),
+            win_l10n::TrKey(uiLang, L"\u0110\u1EC1 xu\u1EA5t t\u00EDnh n\u0103ng", L"Feature Request"),
+            win_l10n::TrKey(uiLang, L"G\u00F3p \u00FD chung", L"General Feedback")
         };
-        const wchar_t *catTitlesEn[4] = {
-            L"Word / Bilingual Bug",
-            L"App / Web Compat",
-            L"Feature Request",
-            L"General Feedback"
-        };
-        const wchar_t *catSubsVi[4] = {
-            L"Sai d\u1EA5u, kh\u00F4i ph\u1EE5c t\u1EEB",
-            L"Nh\u1EA3y con tr\u1ECF, l\u1EB7p ch\u1EEF",
-            L"\u00DD t\u01B0\u1EDFng, ph\u00EDm t\u1EAFt, t\u1EEB \u0111i\u1EC3n",
-            L"C\u1EA3m nh\u1EADn & h\u1ED7 tr\u1EE3"
-        };
-        const wchar_t *catSubsEn[4] = {
-            L"Wrong tone, auto-restore",
-            L"Cursor jump, doubled keys",
-            L"Ideas, shortcuts, dictionary",
-            L"Thoughts & support"
+        const wchar_t *catSubs[4] = {
+            win_l10n::TrKey(uiLang, L"Sai d\u1EA5u, kh\u00F4i ph\u1EE5c t\u1EEB", L"Wrong tone, auto-restore"),
+            win_l10n::TrKey(uiLang, L"Nh\u1EA3y con tr\u1ECF, l\u1EB7p ch\u1EEF", L"Cursor jump, doubled keys"),
+            win_l10n::TrKey(uiLang, L"\u00DD t\u01B0\u1EDFng, ph\u00EDm t\u1EAFt, t\u1EEB \u0111i\u1EC3n", L"Ideas, shortcuts, dictionary"),
+            win_l10n::TrKey(uiLang, L"C\u1EA3m nh\u1EADn & h\u1ED7 tr\u1EE3", L"Thoughts & support")
         };
         FeedbackHit catHits[4] = {
             FeedbackHit::CatWordBug,
@@ -1956,114 +3111,115 @@ static void RenderFeedbackDialogUI(HWND hwnd, HDC hdc, FeedbackDialogState *st) 
         };
         for (int i = 0; i < 4; ++i) {
             float cx = (20.0f + i * 152.0f) * s;
-            RectF cRect(cx, 60.0f * s, 144.0f * s, 46.0f * s);
+            RectF cRect = M(cx, 60.0f * s, 144.0f * s, 46.0f * s);
             bool sel = (st->category == i);
             bool hov = (st->hovered == catHits[i]);
             Color fill = sel ? (isDark ? Color(255, 22, 46, 82) : Color(255, 232, 244, 255))
                              : (hov ? cardHoverBg : cardBg);
             FillRoundRect(g, cRect, 9.0f * s, fill);
             DrawRoundRect(g, cRect, 9.0f * s, sel ? blueCol : cardBorder, (sel ? 1.8f : 1.0f) * s);
-            g.DrawString(isEn ? catTitlesEn[i] : catTitlesVi[i], -1, &fCatTitle, RectF(cx + 8.0f * s, 65.0f * s, 128.0f * s, 18.0f * s), &sfLeft, sel ? &blueBrush : &primaryBrush);
-            g.DrawString(isEn ? catSubsEn[i] : catSubsVi[i], -1, &fCatSub, RectF(cx + 8.0f * s, 84.0f * s, 128.0f * s, 16.0f * s), &sfLeft, &secondaryBrush);
+            g.DrawString(catTitles[i], -1, &fCatTitle, M(cx + 8.0f * s, 65.0f * s, 128.0f * s, 18.0f * s), &sfLeft, sel ? &blueBrush : &primaryBrush);
+            g.DrawString(catSubs[i], -1, &fCatSub, M(cx + 8.0f * s, 84.0f * s, 128.0f * s, 16.0f * s), &sfLeft, &secondaryBrush);
         }
 
-        g.DrawString(win_l10n::Tr(isEn, L"1. Ph\u00EDm \u0111\u00E3 g\u00F5 (Raw):", L"1. Typed Keys (Raw):"), -1, &fLabel, RectF(20.0f * s, 114.0f * s, 194.0f * s, 18.0f * s), &sfLeft, &primaryBrush);
-        FillRoundRect(g, RectF(20.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBg);
-        DrawRoundRect(g, RectF(20.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBorder, 1.0f * s);
+        g.DrawString(win_l10n::TrKey(uiLang, L"1. Ph\u00EDm \u0111\u00E3 g\u00F5 (Raw):", L"1. Typed Keys (Raw):"), -1, &fLabel, M(20.0f * s, 114.0f * s, 194.0f * s, 18.0f * s), &sfLeft, &primaryBrush);
+        FillRoundRect(g, M(20.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBg);
+        DrawRoundRect(g, M(20.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBorder, 1.0f * s);
 
-        g.DrawString(win_l10n::Tr(isEn, L"2. SenBoard hi\u1EC7n ra:", L"2. Actual Output:"), -1, &fLabel, RectF(223.0f * s, 114.0f * s, 194.0f * s, 18.0f * s), &sfLeft, &primaryBrush);
-        FillRoundRect(g, RectF(223.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBg);
-        DrawRoundRect(g, RectF(223.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBorder, 1.0f * s);
+        g.DrawString(win_l10n::TrKey(uiLang, L"2. SenBoard hi\u1EC7n ra:", L"2. Actual Output:"), -1, &fLabel, M(223.0f * s, 114.0f * s, 194.0f * s, 18.0f * s), &sfLeft, &primaryBrush);
+        FillRoundRect(g, M(223.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBg);
+        DrawRoundRect(g, M(223.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBorder, 1.0f * s);
 
-        g.DrawString(win_l10n::Tr(isEn, L"3. Mong mu\u1ED1n \u0111\u00FAng:", L"3. Expected Output:"), -1, &fLabel, RectF(426.0f * s, 114.0f * s, 194.0f * s, 18.0f * s), &sfLeft, &primaryBrush);
-        FillRoundRect(g, RectF(426.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBg);
-        DrawRoundRect(g, RectF(426.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBorder, 1.0f * s);
+        g.DrawString(win_l10n::TrKey(uiLang, L"3. Mong mu\u1ED1n \u0111\u00FAng:", L"3. Expected Output:"), -1, &fLabel, M(426.0f * s, 114.0f * s, 194.0f * s, 18.0f * s), &sfLeft, &primaryBrush);
+        FillRoundRect(g, M(426.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBg);
+        DrawRoundRect(g, M(426.0f * s, 134.0f * s, 194.0f * s, 32.0f * s), 7.0f * s, cardBorder, 1.0f * s);
 
-        g.DrawString(win_l10n::Tr(isEn, L"\u1EE8ng d\u1EE5ng / Tr\u00ECnh duy\u1EC7t g\u1EB7p l\u1ED7i (ho\u1EB7c Ch\u1EE7 \u0111\u1EC1):", L"App / Browser or Topic (Optional):"), -1, &fLabel, RectF(20.0f * s, 174.0f * s, 295.0f * s, 18.0f * s), &sfLeft, &primaryBrush);
-        FillRoundRect(g, RectF(20.0f * s, 194.0f * s, 295.0f * s, 32.0f * s), 7.0f * s, cardBg);
-        DrawRoundRect(g, RectF(20.0f * s, 194.0f * s, 295.0f * s, 32.0f * s), 7.0f * s, cardBorder, 1.0f * s);
+        g.DrawString(win_l10n::TrKey(uiLang, L"\u1EE8ng d\u1EE5ng / Tr\u00ECnh duy\u1EC7t g\u1EB7p l\u1ED7i (ho\u1EB7c Ch\u1EE7 \u0111\u1EC1):", L"App / Browser or Topic (Optional):"), -1, &fLabel, M(20.0f * s, 174.0f * s, 295.0f * s, 18.0f * s), &sfLeft, &primaryBrush);
+        FillRoundRect(g, M(20.0f * s, 194.0f * s, 295.0f * s, 32.0f * s), 7.0f * s, cardBg);
+        DrawRoundRect(g, M(20.0f * s, 194.0f * s, 295.0f * s, 32.0f * s), 7.0f * s, cardBorder, 1.0f * s);
 
-        g.DrawString(win_l10n::Tr(isEn, L"Email / S\u0110T Zalo li\u00EAn h\u1EC7 (Tu\u1EF3 ch\u1ECDn \u2014 kh\u00F4ng \u0111\u01B0a l\u00EAn GitHub):", L"Contact Email / Zalo (Optional \u2014 omitted from GitHub):"), -1, &fLabel, RectF(325.0f * s, 174.0f * s, 295.0f * s, 18.0f * s), &sfLeft, &primaryBrush);
-        FillRoundRect(g, RectF(325.0f * s, 194.0f * s, 295.0f * s, 32.0f * s), 7.0f * s, cardBg);
-        DrawRoundRect(g, RectF(325.0f * s, 194.0f * s, 295.0f * s, 32.0f * s), 7.0f * s, cardBorder, 1.0f * s);
+        g.DrawString(win_l10n::TrKey(uiLang, L"Email / Li\u00EAn h\u1EC7 (Tu\u1EF3 ch\u1ECDn):", L"Contact Email (Optional):"), -1, &fLabel, M(325.0f * s, 174.0f * s, 295.0f * s, 18.0f * s), &sfLeft, &primaryBrush);
+        FillRoundRect(g, M(325.0f * s, 194.0f * s, 295.0f * s, 32.0f * s), 7.0f * s, cardBg);
+        DrawRoundRect(g, M(325.0f * s, 194.0f * s, 295.0f * s, 32.0f * s), 7.0f * s, cardBorder, 1.0f * s);
 
-        g.DrawString(win_l10n::Tr(isEn, L"M\u00F4 t\u1EA3 chi ti\u1EBFt / C\u00E1c b\u01B0\u1EDBc t\u00E1i hi\u1EC7n:", L"Details / Steps to Reproduce:"), -1, &fLabel, RectF(20.0f * s, 232.0f * s, 600.0f * s, 18.0f * s), &sfLeft, &primaryBrush);
-        FillRoundRect(g, RectF(20.0f * s, 252.0f * s, 600.0f * s, 94.0f * s), 7.0f * s, cardBg);
-        DrawRoundRect(g, RectF(20.0f * s, 252.0f * s, 600.0f * s, 94.0f * s), 7.0f * s, cardBorder, 1.0f * s);
+        g.DrawString(win_l10n::TrKey(uiLang, L"M\u00F4 t\u1EA3 chi ti\u1EBFt / C\u00E1c b\u01B0\u1EDBc t\u00E1i hi\u1EC7n:", L"Details / Steps to Reproduce:"), -1, &fLabel, M(20.0f * s, 232.0f * s, 600.0f * s, 18.0f * s), &sfLeft, &primaryBrush);
+        FillRoundRect(g, M(20.0f * s, 252.0f * s, 600.0f * s, 94.0f * s), 7.0f * s, cardBg);
+        DrawRoundRect(g, M(20.0f * s, 252.0f * s, 600.0f * s, 94.0f * s), 7.0f * s, cardBorder, 1.0f * s);
 
-        RectF diagRect(20.0f * s, 354.0f * s, 600.0f * s, 40.0f * s);
+        RectF diagRect = M(20.0f * s, 354.0f * s, 600.0f * s, 40.0f * s);
         FillRoundRect(g, diagRect, 8.0f * s, st->hovered == FeedbackHit::BarDiagToggle ? cardHoverBg : cardBg);
         DrawRoundRect(g, diagRect, 8.0f * s, cardBorder, 1.0f * s);
         g.DrawString(
-            win_l10n::Tr(
-                isEn,
+            win_l10n::TrKey(
+                uiLang,
                 L"\u0110\u00EDnh k\u00E8m c\u1EA5u h\u00ECnh k\u1EF9 thu\u1EADt (phi\u00EAn b\u1EA3n Windows, CPU, ki\u1EC3u g\u00F5 \u2014 kh\u00F4ng ch\u1EE9a d\u1EEF li\u1EC7u c\u00E1 nh\u00E2n)",
                 L"Attach anonymous diagnostics (Windows version, CPU, IME settings \u2014 no personal data)"
             ),
-            -1, &fLabel, RectF(32.0f * s, 356.0f * s, 520.0f * s, 18.0f * s), &sfLeft, &primaryBrush
+            -1, &fLabel, M(32.0f * s, 356.0f * s, 520.0f * s, 18.0f * s), &sfLeft, &primaryBrush
         );
         // Use cached summary computed once in WM_CREATE — never call process enumeration inside WM_PAINT.
-        g.DrawString(st->cachedDiagnostics.c_str(), -1, &fCatSub, RectF(32.0f * s, 374.0f * s, 520.0f * s, 16.0f * s), &sfLeft, &secondaryBrush);
+        g.DrawString(st->cachedDiagnostics.c_str(), -1, &fCatSub, M(32.0f * s, 374.0f * s, 520.0f * s, 16.0f * s), &sfLeft, &secondaryBrush);
         {
             float swW = 36.0f, swH = 20.0f, swX = 568.0f, swY = 364.0f;
-            RectF swTrack(swX * s, swY * s, swW * s, swH * s);
+            RectF swTrack = M(swX * s, swY * s, swW * s, swH * s);
             Color trackCol = st->includeDiagnostics ? greenCol : (isDark ? Color(255, 68, 68, 84) : Color(255, 212, 212, 220));
             FillRoundRect(g, swTrack, 10.0f * s, trackCol);
             float knobD = 16.0f;
             float knobX = st->includeDiagnostics ? (swX + swW - knobD - 2.0f) : (swX + 2.0f);
-            g.FillEllipse(&whiteBrush, RectF(knobX * s, (swY + 2.0f) * s, knobD * s, knobD * s));
+            g.FillEllipse(&whiteBrush, M(knobX * s, (swY + 2.0f) * s, knobD * s, knobD * s));
         }
 
         if (st->copiedBanner) {
             g.DrawString(
-                win_l10n::Tr(
-                    isEn,
-                    L"\u2713 \u0110\u00E3 sao ch\u00E9p b\u00E1o c\u00E1o v\u00E0o Clipboard! B\u1EA1n c\u00F3 th\u1EC3 d\u00E1n (Ctrl+V) ngay v\u00E0o Zalo / Email / GitHub.",
-                    L"\u2713 Report copied to Clipboard! Paste (Ctrl+V) directly into Zalo / Email / GitHub."
+                win_l10n::TrKey(
+                    uiLang,
+                    L"\u2713 \u0110\u00E3 sao ch\u00E9p b\u00E1o c\u00E1o v\u00E0o Clipboard! B\u1EA1n c\u00F3 th\u1EC3 d\u00E1n (Ctrl+V) ngay v\u00E0o Email / senboard.app.",
+                    L"\u2713 Report copied to Clipboard! Paste (Ctrl+V) directly into Email / senboard.app."
                 ),
-                -1, &fLabel, RectF(20.0f * s, 398.0f * s, 600.0f * s, 20.0f * s), &sfLeft, &greenBrush
+                -1, &fLabel, M(20.0f * s, 398.0f * s, 600.0f * s, 20.0f * s), &sfLeft, &greenBrush
             );
         } else {
             g.DrawString(
-                win_l10n::Tr(
-                    isEn,
-                    L"M\u1EB9o: Khi b\u1EA5m Zalo / Email / GitHub, n\u1ED9i dung b\u00E1o c\u00E1o c\u0169ng t\u1EF1 \u0111\u1ED9ng \u0111\u01B0\u1EE3c sao ch\u00E9p v\u00E0o Clipboard.",
-                    L"Tip: Clicking Zalo / Email / GitHub also copies your formatted report to the Clipboard."
+                win_l10n::TrKey(
+                    uiLang,
+                    L"M\u1EB9o: Khi b\u1EA5m Email / senboard.app, n\u1ED9i dung b\u00E1o c\u00E1o c\u0169ng t\u1EF1 \u0111\u1ED9ng \u0111\u01B0\u1EE3c sao ch\u00E9p v\u00E0o Clipboard.",
+                    L"Tip: Clicking Email / senboard.app also copies your formatted report to the Clipboard."
                 ),
-                -1, &fCatSub, RectF(20.0f * s, 398.0f * s, 600.0f * s, 20.0f * s), &sfLeft, &secondaryBrush
+                -1, &fCatSub, M(20.0f * s, 398.0f * s, 600.0f * s, 20.0f * s), &sfLeft, &secondaryBrush
             );
         }
 
-        RectF bCopy(20.0f * s, 422.0f * s, 138.0f * s, 34.0f * s);
+        SolidBrush fbCtaText(isDark ? Color(255, 11, 46, 39) : Color(255, 255, 255, 255));
+        RectF bCopy = M(20.0f * s, 422.0f * s, 186.0f * s, 34.0f * s);
         FillRoundRect(g, bCopy, 8.0f * s, st->hovered == FeedbackHit::BtnCopyReport ? cardHoverBg : cardBg);
         DrawRoundRect(g, bCopy, 8.0f * s, cardBorder, 1.0f * s);
-        g.DrawString(win_l10n::Tr(isEn, L"Sao ch\u00E9p B\u00E1o c\u00E1o", L"Copy Report"), -1, &fBtn, bCopy, &sfCenter, &primaryBrush);
+        g.DrawString(win_l10n::TrKey(uiLang, L"Sao ch\u00E9p B\u00E1o c\u00E1o", L"Copy Report"), -1, &fBtn, bCopy, &sfCenter, &primaryBrush);
 
-        RectF bZalo(166.0f * s, 422.0f * s, 144.0f * s, 34.0f * s);
-        FillRoundRect(g, bZalo, 8.0f * s, st->hovered == FeedbackHit::BtnOpenZalo ? cardHoverBg : cardBg);
-        DrawRoundRect(g, bZalo, 8.0f * s, Color(140, blueCol.GetR(), blueCol.GetG(), blueCol.GetB()), 1.0f * s);
-        g.DrawString(win_l10n::Tr(isEn, L"Nh\u00F3m Zalo H\u1ED7 tr\u1EE3 \u2197", L"Zalo Support \u2197"), -1, &fBtn, bZalo, &sfCenter, &blueBrush);
-
-        RectF bEmail(318.0f * s, 422.0f * s, 138.0f * s, 34.0f * s);
+        RectF bEmail = M(214.0f * s, 422.0f * s, 194.0f * s, 34.0f * s);
         FillRoundRect(g, bEmail, 8.0f * s, st->hovered == FeedbackHit::BtnSendEmail ? cardHoverBg : cardBg);
         DrawRoundRect(g, bEmail, 8.0f * s, cardBorder, 1.0f * s);
-        g.DrawString(win_l10n::Tr(isEn, L"G\u1EEDi qua Email \u2197", L"Send Email \u2197"), -1, &fBtn, bEmail, &sfCenter, &primaryBrush);
+        g.DrawString(win_l10n::TrKey(uiLang, L"G\u1EEDi qua Email \u2197", L"Send Email \u2197"), -1, &fBtn, bEmail, &sfCenter, &primaryBrush);
 
-        RectF bIssue(464.0f * s, 422.0f * s, 156.0f * s, 34.0f * s);
+        RectF bIssue = M(416.0f * s, 422.0f * s, 204.0f * s, 34.0f * s);
         FillRoundRect(
             g, bIssue, 8.0f * s,
-            st->hovered == FeedbackHit::BtnCreateIssue ? Color(255, 0, 112, 235) : blueCol
+            st->hovered == FeedbackHit::BtnCreateIssue ? (isDark ? Color(255, 92, 198, 160) : Color(255, 15, 104, 90)) : blueCol
         );
-        g.DrawString(win_l10n::Tr(isEn, L"T\u1EA1o GitHub Issue \u2197", L"Create GitHub Issue \u2197"), -1, &fBtn, bIssue, &sfCenter, &whiteBrush);
+        g.DrawString(L"senboard.app \u2197", -1, &fBtn, bIssue, &sfCenter, &fbCtaText);
     }
 
+    const DWORD prevLayout = SetLayout(hdc, 0);
     BitBlt(hdc, 0, 0, width, height, memDC, 0, 0, SRCCOPY);
+    if (prevLayout != GDI_ERROR) {
+        SetLayout(hdc, prevLayout);
+    }
     SelectObject(memDC, oldBmp);
     DeleteObject(memBmp);
     DeleteDC(memDC);
 }
 
 static LRESULT CALLBACK VieLotusFeedbackWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    try {
     auto *st = reinterpret_cast<FeedbackDialogState *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     switch (msg) {
     case WM_CREATE: {
@@ -2072,8 +3228,8 @@ static LRESULT CALLBACK VieLotusFeedbackWndProc(HWND hwnd, UINT msg, WPARAM wPar
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(st));
 
         HDC hdc = GetDC(hwnd);
-        int dpiY = GetDeviceCaps(hdc, LOGPIXELSY);
-        ReleaseDC(hwnd, hdc);
+        int dpiY = hdc ? GetDeviceCaps(hdc, LOGPIXELSY) : 96;
+        if (hdc) ReleaseDC(hwnd, hdc);
         st->dpiScale = (dpiY > 0) ? (static_cast<float>(dpiY) / 96.0f) : 1.0f;
         st->isDark = IsWindowsDarkMode();
         st->pAppIcon = LoadEmbeddedPngImage(102);
@@ -2093,9 +3249,9 @@ static LRESULT CALLBACK VieLotusFeedbackWndProc(HWND hwnd, UINT msg, WPARAM wPar
             DEFAULT_PITCH | FF_SWISS, L"Segoe UI"
         );
 
-        auto createField = [&](int xDip, int yDip, int wDip, int hDip, int id, const wchar_t *cue, DWORD extraStyle = ES_AUTOHSCROLL) -> HWND {
+        auto createField = [&](int xDip, int yDip, int wDip, int hDip, int id, const wchar_t *cue, DWORD extraStyle = ES_AUTOHSCROLL, DWORD exStyle = 0) -> HWND {
             HWND hEd = CreateWindowExW(
-                0, L"EDIT", L"",
+                exStyle, L"EDIT", L"",
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | extraStyle,
                 static_cast<int>(xDip * s), static_cast<int>(yDip * s),
                 static_cast<int>(wDip * s), static_cast<int>(hDip * s),
@@ -2108,16 +3264,17 @@ static LRESULT CALLBACK VieLotusFeedbackWndProc(HWND hwnd, UINT msg, WPARAM wPar
             return hEd;
         };
 
-        const bool fbEn = win_l10n::ResolveWindowsIsEnglish(st->prefs.uiLanguage);
-        st->hEditRaw      = createField(26, 141, 182, 20, 2101, win_l10n::Tr(fbEn, L"VD: truowngr, 12haf...", L"e.g. truowngr, 12haf..."));
-        st->hEditActual   = createField(229, 141, 182, 20, 2102, win_l10n::Tr(fbEn, L"VD: truowngr, 12haf...", L"e.g. truowngr, 12haf..."));
-        st->hEditExpected = createField(432, 141, 182, 20, 2103, win_l10n::Tr(fbEn, L"VD: tr\u01B0\u1EDFng, 12h\u00E0...", L"e.g. tr\u01B0\u1EDFng, 12h\u00E0..."));
-        st->hEditApp      = createField(26, 201, 283, 20, 2104, win_l10n::Tr(fbEn, L"VD: Chrome, Zalo PC, Word, VS Code...", L"e.g. Chrome, Zalo PC, Word, VS Code..."));
-        st->hEditContact  = createField(331, 201, 283, 20, 2105, win_l10n::Tr(fbEn, L"Email ho\u1EB7c S\u0110T Zalo (\u0111\u1EC3 nh\u1EADn ph\u1EA3n h\u1ED3i)...", L"Email or Zalo number (for follow-up)..."));
+        const win_l10n::UiLang fbLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
+        const DWORD ltrChildExStyle = win_l10n::IsRtlUiLanguage(fbLang) ? static_cast<DWORD>(WS_EX_NOINHERITLAYOUT) : 0u;
+        st->hEditRaw      = createField(26, 141, 182, 20, 2101, win_l10n::TrKey(fbLang, L"VD: truowngr, 12haf...", L"e.g. truowngr, 12haf..."), ES_AUTOHSCROLL, ltrChildExStyle);
+        st->hEditActual   = createField(229, 141, 182, 20, 2102, win_l10n::TrKey(fbLang, L"VD: truowngr, 12haf...", L"e.g. truowngr, 12haf..."), ES_AUTOHSCROLL, ltrChildExStyle);
+        st->hEditExpected = createField(432, 141, 182, 20, 2103, win_l10n::TrKey(fbLang, L"VD: tr\u01B0\u1EDFng, 12h\u00E0...", L"e.g. tr\u01B0\u1EDFng, 12h\u00E0..."), ES_AUTOHSCROLL, ltrChildExStyle);
+        st->hEditApp      = createField(26, 201, 283, 20, 2104, win_l10n::TrKey(fbLang, L"VD: Chrome, Zalo PC, Word, VS Code...", L"e.g. Chrome, Zalo PC, Word, VS Code..."));
+        st->hEditContact  = createField(331, 201, 283, 20, 2105, win_l10n::TrKey(fbLang, L"Email li\u00EAn h\u1EC7 (\u0111\u1EC3 nh\u1EADn ph\u1EA3n h\u1ED3i)...", L"Contact email (for follow-up)..."), ES_AUTOHSCROLL, ltrChildExStyle);
         st->hEditNotes    = createField(
             26, 258, 588, 82, 2106,
-            win_l10n::Tr(
-                fbEn,
+            win_l10n::TrKey(
+                fbLang,
                 L"M\u00F4 t\u1EA3 th\u00EAm t\u00ECnh hu\u1ED1ng g\u1EB7p l\u1ED7i ho\u1EB7c \u00FD t\u01B0\u1EDFng c\u1EA3i ti\u1EBFn c\u1EE7a b\u1EA1n...",
                 L"Describe what happened or share your feature idea..."
             ),
@@ -2153,7 +3310,7 @@ static LRESULT CALLBACK VieLotusFeedbackWndProc(HWND hwnd, UINT msg, WPARAM wPar
         if (!st) break;
         float xDip = static_cast<float>(static_cast<short>(LOWORD(lParam))) / st->dpiScale;
         float yDip = static_cast<float>(static_cast<short>(HIWORD(lParam))) / st->dpiScale;
-        FeedbackHit hit = HitTestFeedbackUI(xDip, yDip);
+        FeedbackHit hit = HitTestFeedbackUI(st, xDip, yDip);
         if (hit != st->hovered) {
             st->hovered = hit;
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -2173,7 +3330,7 @@ static LRESULT CALLBACK VieLotusFeedbackWndProc(HWND hwnd, UINT msg, WPARAM wPar
         if (!st) break;
         float xDip = static_cast<float>(static_cast<short>(LOWORD(lParam))) / st->dpiScale;
         float yDip = static_cast<float>(static_cast<short>(HIWORD(lParam))) / st->dpiScale;
-        FeedbackHit hit = HitTestFeedbackUI(xDip, yDip);
+        FeedbackHit hit = HitTestFeedbackUI(st, xDip, yDip);
 
         switch (hit) {
         case FeedbackHit::BtnClose:
@@ -2206,17 +3363,9 @@ static LRESULT CALLBACK VieLotusFeedbackWndProc(HWND hwnd, UINT msg, WPARAM wPar
             InvalidateRect(hwnd, nullptr, FALSE);
             break;
         }
-        case FeedbackHit::BtnOpenZalo: {
-            std::wstring md = BuildFeedbackReportMarkdown(st, true);
-            CopyWideTextToClipboard(hwnd, md);
-            st->copiedBanner = true;
-            InvalidateRect(hwnd, nullptr, FALSE);
-            ShellExecuteW(hwnd, L"open", L"https://zalo.me/g/6wwyvywyvhsb0n6rwkze", nullptr, nullptr, SW_SHOWNORMAL);
-            break;
-        }
         case FeedbackHit::BtnSendEmail: {
             const bool includeContact = vielotus_tsf_guard::ShouldIncludeContactInFeedbackChannel(false);
-            const bool isEn = win_l10n::ResolveWindowsIsEnglish(st->prefs.uiLanguage);
+            const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
             std::wstring md = BuildFeedbackReportMarkdown(st, includeContact);
             std::wstring title = BuildFeedbackIssueTitle(st);
             CopyWideTextToClipboard(hwnd, md);
@@ -2224,29 +3373,52 @@ static LRESULT CALLBACK VieLotusFeedbackWndProc(HWND hwnd, UINT msg, WPARAM wPar
             InvalidateRect(hwnd, nullptr, FALSE);
             LaunchBoundedReportUrl(
                 hwnd,
-                isEn,
-                L"mailto:support@vielotus.org?subject=",
+                uiLang,
+                L"mailto:support@youpersona.com?subject=",
                 UrlEncodeWideToUtf8W(title),
                 md
             );
             break;
         }
         case FeedbackHit::BtnCreateIssue: {
-            // Strip personal phone/email contact from public GitHub Issue URL/clipboard report.
-            const bool includeContact = vielotus_tsf_guard::ShouldIncludeContactInFeedbackChannel(true);
-            const bool isEn = win_l10n::ResolveWindowsIsEnglish(st->prefs.uiLanguage);
-            std::wstring md = BuildFeedbackReportMarkdown(st, includeContact);
-            std::wstring title = BuildFeedbackIssueTitle(st);
+            std::wstring md = BuildFeedbackReportMarkdown(st, true);
             CopyWideTextToClipboard(hwnd, md);
             st->copiedBanner = true;
             InvalidateRect(hwnd, nullptr, FALSE);
-            LaunchBoundedReportUrl(
-                hwnd,
-                isEn,
-                L"https://github.com/stevedat/VieLotus-IM/issues/new?title=",
-                UrlEncodeWideToUtf8W(title),
-                md
-            );
+            static const wchar_t *kKindSlugs[4] = {
+                L"word_bug", L"app_compat", L"feature_request", L"general_feedback"
+            };
+            int catIdx = (st->category >= 0 && st->category < 4) ? st->category : 0;
+            std::wstring url = L"https://senboard.app/feedback?platform=windows&v=2.1.3&im=";
+            url += st->prefs.isVni ? L"vni" : L"telex";
+            url += L"&bilingual=";
+            url += st->prefs.smartBilingual ? L"1" : L"0";
+            url += L"&kind=";
+            url += kKindSlugs[catIdx];
+            std::wstring raw = GetEditControlText(st->hEditRaw);
+            std::wstring actual = GetEditControlText(st->hEditActual);
+            std::wstring expected = GetEditControlText(st->hEditExpected);
+            std::wstring app = GetEditControlText(st->hEditApp);
+            std::wstring notes = GetEditControlText(st->hEditNotes);
+            std::wstring contact = GetEditControlText(st->hEditContact);
+            auto appendParam = [&](const wchar_t *key, const std::wstring &val, size_t maxChars) {
+                if (val.empty()) return;
+                std::wstring clipped = (val.size() > maxChars) ? val.substr(0, maxChars) : val;
+                std::wstring enc = UrlEncodeWideToUtf8W(clipped);
+                if (url.size() + wcslen(key) + enc.size() + 2 < 1900) {
+                    url += L"&";
+                    url += key;
+                    url += L"=";
+                    url += enc;
+                }
+            };
+            appendParam(L"keys", raw, 80);
+            appendParam(L"actual", actual, 80);
+            appendParam(L"expected", expected, 80);
+            appendParam(L"app", app, 120);
+            appendParam(L"email", contact, 120);
+            appendParam(L"message", notes, 700);
+            ShellExecuteW(hwnd, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             break;
         }
         default:
@@ -2270,15 +3442,709 @@ static LRESULT CALLBACK VieLotusFeedbackWndProc(HWND hwnd, UINT msg, WPARAM wPar
         if (st) {
             delete st->pAppIcon;
             st->pAppIcon = nullptr;
-            if (st->hEditFont) DeleteObject(st->hEditFont);
-            if (st->hEditBgBrush) DeleteObject(st->hEditBgBrush);
+            if (st->hEditFont) { DeleteObject(st->hEditFont); st->hEditFont = nullptr; }
+            if (st->hEditBgBrush) { DeleteObject(st->hEditBgBrush); st->hEditBgBrush = nullptr; }
         }
         return 0;
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
+    } catch (...) {
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+}
+
+// ============================================================================
+// In-App Software Update Dialog (Win32 Direct Install Only — Non-MSIX)
+// ============================================================================
+
+enum class UpdateHit : int {
+    None = 0,
+    BtnReleasePage,
+    BtnSecondary,
+    BtnPrimary
+};
+
+struct UpdateDialogState {
+    VieLotusWindowsPrefs prefs{};
+    vielotus_win_updater::WinUpdateStatus status{vielotus_win_updater::WinUpdateStatus::Idle};
+    vielotus_win_updater::WinUpdateManifest manifest{};
+    std::wstring errorMsg{};
+    int downloadPercent{0};
+    uint64_t downloadedBytes{0};
+    uint64_t totalBytes{0};
+    bool installerLaunched{false};
+    float dpiScale{1.0f};
+    bool isDark{false};
+    UpdateHit hovered{UpdateHit::None};
+    Image *pAppIcon{nullptr};
+    HWND hNotesEdit{nullptr};
+    HFONT hNotesFont{nullptr};
+    HBRUSH hNotesBgBrush{nullptr};
+    std::shared_ptr<std::atomic<bool>> cancelFlag{std::make_shared<std::atomic<bool>>(false)};
+};
+
+static UpdateHit HitTestUpdateUI(const UpdateDialogState *st, float x, float y) {
+    (void)st;
+    if (PtInDipRect(x, y, 20.0f, 346.0f, 156.0f, 36.0f)) return UpdateHit::BtnReleasePage;
+    if (PtInDipRect(x, y, 276.0f, 346.0f, 104.0f, 36.0f)) return UpdateHit::BtnSecondary;
+    if (PtInDipRect(x, y, 388.0f, 346.0f, 132.0f, 36.0f)) return UpdateHit::BtnPrimary;
+    return UpdateHit::None;
+}
+
+static void SyncUpdateDialogNotesEdit(UpdateDialogState *st) {
+    if (!st || !st->hNotesEdit || !IsWindow(st->hNotesEdit)) return;
+    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
+
+    std::wstring notesW;
+    if (!st->manifest.releaseNotes.empty()) {
+        notesW = vielotus_win_updater::Utf8ToWideString(st->manifest.releaseNotes);
+    } else if (st->status == vielotus_win_updater::WinUpdateStatus::Checking) {
+        notesW = win_l10n::TrKey(
+            uiLang,
+            L"\u0110ang t\u1EA3i th\u00F4ng tin phi\u00EAn b\u1EA3n m\u1EDBi t\u1EEB senboard.app...",
+            L"Fetching latest release information from senboard.app..."
+        );
+    } else if (st->status == vielotus_win_updater::WinUpdateStatus::UpToDate) {
+        notesW = win_l10n::TrKey(
+            uiLang,
+            L"SenBoard hi\u1EC7n \u0111ang \u1EDF phi\u00EAn b\u1EA3n m\u1EDBi nh\u1EA5t (v2.1.3).\n\nB\u1EA1n c\u00F3 th\u1EC3 b\u1EA5m \"Ki\u1EC3m tra l\u1EA1i\" b\u1EA5t c\u1EE9 l\u00FAc n\u00E0o \u0111\u1EC3 ki\u1EC3m tra b\u1EA3n ph\u00E1t h\u00E0nh m\u1EDBi.",
+            L"SenBoard is already up to date (v2.1.3).\n\nYou can click \"Check Again\" anytime to check for new releases."
+        );
+    } else if (st->status == vielotus_win_updater::WinUpdateStatus::Error) {
+        notesW = st->errorMsg.empty()
+            ? std::wstring(win_l10n::TrKey(
+                  uiLang,
+                  L"Kh\u00F4ng th\u1EC3 k\u1EBFt n\u1ED1i m\u00E1y ch\u1EE7 c\u1EADp nh\u1EADt. Vui l\u00F2ng ki\u1EC3m tra m\u1EA1ng v\u00E0 th\u1EED l\u1EA1i, ho\u1EB7c m\u1EDF Trang ph\u00E1t h\u00E0nh.",
+                  L"Could not reach the update server. Check your internet connection and retry, or open the Release Page."
+              ))
+            : st->errorMsg;
+    } else {
+        notesW = win_l10n::TrKey(
+            uiLang,
+            L"C\u1EA3i thi\u1EC7n hi\u1EC7u n\u0103ng v\u00E0 \u0111\u1ED9 \u1ED5n \u0111\u1ECBnh c\u1EE7a SenBoard tr\u00EAn Windows.",
+            L"Performance and stability improvements for SenBoard on Windows."
+        );
+    }
+    std::wstring normalized = NormalizeNewlinesForWin32Edit(notesW);
+    SetWindowTextW(st->hNotesEdit, normalized.c_str());
+}
+
+static void RenderUpdateDialogUI(HWND hwnd, HDC hdc, UpdateDialogState *st) {
+    if (!st) return;
+    RECT rcClient{};
+    GetClientRect(hwnd, &rcClient);
+    int width = rcClient.right - rcClient.left;
+    int height = rcClient.bottom - rcClient.top;
+    if (width <= 0 || height <= 0) return;
+
+    HDC memDC = CreateCompatibleDC(hdc);
+    if (!memDC) return;
+    HBITMAP memBmp = CreateCompatibleBitmap(hdc, width, height);
+    if (!memBmp) {
+        DeleteDC(memDC);
+        return;
+    }
+    HBITMAP oldBmp = static_cast<HBITMAP>(SelectObject(memDC, memBmp));
+
+    {
+        Graphics g(memDC);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+
+        float s = st->dpiScale;
+        float canvasW = static_cast<float>(width);
+        bool isDark = st->isDark;
+        const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
+        const bool isRtl = win_l10n::IsRtlUiLanguage(uiLang);
+        auto M = [&](float rx, float ry, float rw, float rh) -> RectF {
+            const auto mr = win_rtl::MirrorRect(rx, ry, rw, rh, canvasW, isRtl);
+            return RectF(mr.x, mr.y, mr.w, mr.h);
+        };
+        const INT rtlStrFlag = isRtl ? StringFormatFlagsDirectionRightToLeft : 0;
+        using vielotus_win_updater::WinUpdateStatus;
+
+        Color bgColor       = isDark ? Color(255, 22, 22, 29)    : Color(255, 245, 246, 250);
+        Color cardBg        = isDark ? Color(255, 34, 34, 44)    : Color(255, 255, 255, 255);
+        Color cardHoverBg   = isDark ? Color(255, 44, 44, 58)    : Color(255, 248, 250, 252);
+        Color cardBorder    = isDark ? Color(255, 58, 58, 74)    : Color(255, 224, 226, 234);
+        Color primaryText   = isDark ? Color(255, 245, 245, 247) : Color(255, 26, 26, 30);
+        Color secondaryText = isDark ? Color(255, 162, 162, 174) : Color(255, 108, 108, 118);
+        Color accentCol     = isDark ? Color(255, 118, 223, 184) : Color(255, 11, 77, 67);
+        Color greenCol      = isDark ? Color(255, 74, 222, 128)  : Color(255, 22, 163, 74);
+        Color warnCol       = isDark ? Color(255, 251, 146, 60)  : Color(255, 194, 65, 12);
+
+        SolidBrush bgBrush(bgColor);
+        g.FillRectangle(&bgBrush, 0, 0, width, height);
+
+        FontFamily ffSans(L"Segoe UI");
+        Font fTitle(&ffSans, 14.5f * s, FontStyleBold, UnitPixel);
+        Font fSub(&ffSans, 11.0f * s, FontStyleRegular, UnitPixel);
+        Font fBadge(&ffSans, 9.5f * s, FontStyleBold, UnitPixel);
+        Font fLabel(&ffSans, 11.0f * s, FontStyleBold, UnitPixel);
+        Font fBtn(&ffSans, 11.5f * s, FontStyleBold, UnitPixel);
+
+        SolidBrush primaryBrush(primaryText);
+        SolidBrush secondaryBrush(secondaryText);
+        SolidBrush greenBrush(greenCol);
+        SolidBrush warnBrush(warnCol);
+        SolidBrush whiteBrush(Color(255, 255, 255, 255));
+        SolidBrush ctaTextBrush(isDark ? Color(255, 11, 46, 39) : Color(255, 255, 255, 255));
+
+        StringFormat sfLeft;
+        sfLeft.SetAlignment(StringAlignmentNear);
+        sfLeft.SetLineAlignment(StringAlignmentCenter);
+        sfLeft.SetFormatFlags(StringFormatFlagsNoWrap | rtlStrFlag);
+        sfLeft.SetTrimming(StringTrimmingEllipsisCharacter);
+
+        StringFormat sfCenter;
+        sfCenter.SetAlignment(StringAlignmentCenter);
+        sfCenter.SetLineAlignment(StringAlignmentCenter);
+        sfCenter.SetFormatFlags(StringFormatFlagsNoWrap | rtlStrFlag);
+        sfCenter.SetTrimming(StringTrimmingEllipsisCharacter);
+
+        // Header Icon & Title
+        RectF iconRect = M(20.0f * s, 16.0f * s, 36.0f * s, 36.0f * s);
+        if (st->pAppIcon && st->pAppIcon->GetLastStatus() == Ok) {
+            g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+            g.DrawImage(st->pAppIcon, iconRect);
+        } else {
+            FillRoundRect(g, iconRect, 8.0f * s, Color(255, 219, 39, 119));
+            g.DrawString(L"SV", -1, &fTitle, iconRect, &sfCenter, &whiteBrush);
+        }
+
+        g.DrawString(
+            win_l10n::StrUpdateDialogTitle(uiLang),
+            -1, &fTitle, M(66.0f * s, 14.0f * s, 296.0f * s, 21.0f * s), &sfLeft, &primaryBrush
+        );
+
+        // SHA-256 Verified badge on top right
+        RectF secBadge = M(372.0f * s, 16.0f * s, 148.0f * s, 20.0f * s);
+        FillRoundRect(g, secBadge, 10.0f * s, isDark ? Color(255, 24, 52, 42) : Color(255, 232, 250, 238));
+        g.DrawString(
+            win_l10n::TrKey(uiLang, L"\u2713 X\u00E1c th\u1EF1c SHA-256", L"\u2713 SHA-256 Verified"),
+            -1, &fBadge, secBadge, &sfCenter, &greenBrush
+        );
+
+        std::wstring subLine;
+        SolidBrush *subBrush = &secondaryBrush;
+        const std::wstring newVerW = vielotus_win_updater::Utf8ToWideString(st->manifest.version);
+        if (st->status == WinUpdateStatus::UpdateAvailable ||
+            st->status == WinUpdateStatus::Downloading ||
+            st->status == WinUpdateStatus::Verifying ||
+            st->status == WinUpdateStatus::Installing) {
+            subLine = std::wstring(L"v") + vielotus_win_updater::kCurrentAppVersionWide + L"  \u2192  v" + newVerW;
+            if (!st->manifest.assetName.empty()) {
+                subLine += L"  \u2022  " + vielotus_win_updater::Utf8ToWideString(st->manifest.assetName);
+            }
+            subBrush = &greenBrush;
+        } else if (st->status == WinUpdateStatus::Checking) {
+            subLine = win_l10n::TrKey(
+                uiLang,
+                L"\u0110ang ki\u1EC3m tra phi\u00EAn b\u1EA3n m\u1EDBi t\u1EEB senboard.app...",
+                L"Checking senboard.app for updates..."
+            );
+        } else if (st->status == WinUpdateStatus::UpToDate) {
+            subLine = win_l10n::TrKey(
+                uiLang,
+                L"B\u1EA1n \u0111ang d\u00F9ng phi\u00EAn b\u1EA3n m\u1EDBi nh\u1EA5t (v2.1.3).",
+                L"You are running the latest version (v2.1.3)."
+            );
+            subBrush = &greenBrush;
+        } else if (st->status == WinUpdateStatus::Error) {
+            subLine = st->errorMsg.empty()
+                ? std::wstring(win_l10n::StrUpdateRetry(uiLang))
+                : st->errorMsg;
+            subBrush = &warnBrush;
+        } else {
+            subLine = std::wstring(L"SenBoard v") + vielotus_win_updater::kCurrentAppVersionWide;
+        }
+        g.DrawString(subLine.c_str(), -1, &fSub, M(66.0f * s, 36.0f * s, 454.0f * s, 18.0f * s), &sfLeft, subBrush);
+
+        // Release Notes Card
+        g.DrawString(
+            win_l10n::TrKey(uiLang, L"Ghi ch\u00FA ph\u00E1t h\u00E0nh (Release Notes):", L"Release Notes:"),
+            -1, &fLabel, M(20.0f * s, 66.0f * s, 500.0f * s, 18.0f * s), &sfLeft, &primaryBrush
+        );
+        RectF notesCard = M(20.0f * s, 88.0f * s, 500.0f * s, 188.0f * s);
+        DrawCard(g, notesCard, 10.0f * s, cardBg, cardBorder, 1.0f * s);
+
+        // Progress Bar + Status Line
+        RectF trackRect = M(20.0f * s, 290.0f * s, 500.0f * s, 10.0f * s);
+        FillRoundRect(g, trackRect, 5.0f * s, isDark ? Color(255, 46, 46, 60) : Color(255, 226, 229, 236));
+        int pct = st->downloadPercent;
+        if (st->status == WinUpdateStatus::Verifying || st->status == WinUpdateStatus::Installing) pct = 100;
+        if (pct < 0) pct = 0;
+        if (pct > 100) pct = 100;
+        if (pct > 0 && (st->status == WinUpdateStatus::Downloading ||
+                        st->status == WinUpdateStatus::Verifying ||
+                        st->status == WinUpdateStatus::Installing)) {
+            float fillW = (500.0f * static_cast<float>(pct) / 100.0f);
+            if (fillW < 10.0f) fillW = 10.0f;
+            FillRoundRect(g, M(20.0f * s, 290.0f * s, fillW * s, 10.0f * s), 5.0f * s, greenCol);
+        }
+
+        std::wstring statusText;
+        SolidBrush *statusBrush = &secondaryBrush;
+        if (st->status == WinUpdateStatus::Downloading) {
+            WCHAR buf[160] = {};
+            if (st->totalBytes > 0) {
+                double dlMb = static_cast<double>(st->downloadedBytes) / (1024.0 * 1024.0);
+                double totMb = static_cast<double>(st->totalBytes) / (1024.0 * 1024.0);
+                std::swprintf(
+                    buf,
+                    sizeof(buf) / sizeof(buf[0]),
+                    win_l10n::TrKey(
+                        uiLang,
+                        L"\u0110ang t\u1EA3i b\u1EA3n c\u00E0i \u0111\u1EB7t... %d%% (%.1f / %.1f MB)",
+                        L"Downloading installer... %d%% (%.1f / %.1f MB)"
+                    ),
+                    pct, dlMb, totMb
+                );
+            } else {
+                double dlMb = static_cast<double>(st->downloadedBytes) / (1024.0 * 1024.0);
+                std::swprintf(
+                    buf,
+                    sizeof(buf) / sizeof(buf[0]),
+                    win_l10n::TrKey(
+                        uiLang,
+                        L"\u0110ang t\u1EA3i b\u1EA3n c\u00E0i \u0111\u1EB7t... %.1f MB",
+                        L"Downloading installer... %.1f MB"
+                    ),
+                    dlMb
+                );
+            }
+            statusText = buf;
+            statusBrush = &primaryBrush;
+        } else if (st->status == WinUpdateStatus::Verifying) {
+            statusText = win_l10n::TrKey(
+                uiLang,
+                L"\u0110ang x\u00E1c th\u1EF1c to\u00E0n v\u1EB9n SHA-256...",
+                L"Verifying SHA-256 integrity..."
+            );
+            statusBrush = &greenBrush;
+        } else if (st->status == WinUpdateStatus::Installing) {
+            statusText = win_l10n::TrKey(
+                uiLang,
+                L"\u0110ang kh\u1EDFi ch\u1EA1y tr\u00ECnh c\u00E0i \u0111\u1EB7t (UAC)...",
+                L"Launching verified installer..."
+            );
+            statusBrush = &greenBrush;
+        } else if (!st->errorMsg.empty() && st->status == WinUpdateStatus::Error) {
+            statusText = st->errorMsg;
+            statusBrush = &warnBrush;
+        } else if (!st->errorMsg.empty()) {
+            statusText = st->errorMsg;
+            statusBrush = &warnBrush;
+        } else {
+            statusText = win_l10n::TrKey(
+                uiLang,
+                L"T\u1EC7p c\u00E0i \u0111\u1EB7t \u0111\u01B0\u1EE3c t\u1EA3i qua HTTPS v\u00E0 ki\u1EC3m tra SHA-256 tr\u01B0\u1EDBc khi ch\u1EA1y.",
+                L"Installer is downloaded over HTTPS and SHA-256 verified before launching."
+            );
+        }
+        g.DrawString(statusText.c_str(), -1, &fSub, M(20.0f * s, 306.0f * s, 500.0f * s, 20.0f * s), &sfLeft, statusBrush);
+
+        // Footer Buttons
+        RectF bRel = M(20.0f * s, 346.0f * s, 156.0f * s, 36.0f * s);
+        FillRoundRect(g, bRel, 8.0f * s, st->hovered == UpdateHit::BtnReleasePage ? cardHoverBg : cardBg);
+        DrawRoundRect(g, bRel, 8.0f * s, cardBorder, 1.0f * s);
+        g.DrawString(
+            win_l10n::TrKey(uiLang, L"Trang ph\u00E1t h\u00E0nh \u2197", L"Release Page \u2197"),
+            -1, &fBtn, bRel, &sfCenter, &primaryBrush
+        );
+
+        const bool isBusy = (st->status == WinUpdateStatus::Downloading ||
+                             st->status == WinUpdateStatus::Verifying ||
+                             st->status == WinUpdateStatus::Installing);
+        RectF bSec = M(276.0f * s, 346.0f * s, 104.0f * s, 36.0f * s);
+        FillRoundRect(g, bSec, 8.0f * s, st->hovered == UpdateHit::BtnSecondary ? cardHoverBg : cardBg);
+        DrawRoundRect(g, bSec, 8.0f * s, cardBorder, 1.0f * s);
+        const wchar_t *secLabel = isBusy
+            ? win_l10n::TrKey(uiLang, L"H\u1EE7y", L"Cancel")
+            : ((st->status == WinUpdateStatus::UpdateAvailable)
+                   ? win_l10n::StrUpdateLaterBtn(uiLang)
+                   : win_l10n::TrKey(uiLang, L"\u0110\u00F3ng", L"Close"));
+        g.DrawString(secLabel, -1, &fBtn, bSec, &sfCenter, &primaryBrush);
+
+        const bool primaryDisabled = isBusy || (st->status == WinUpdateStatus::Checking);
+        RectF bPri = M(388.0f * s, 346.0f * s, 132.0f * s, 36.0f * s);
+        Color priBg = primaryDisabled
+            ? (isDark ? Color(255, 52, 52, 66) : Color(255, 210, 214, 222))
+            : ((st->hovered == UpdateHit::BtnPrimary)
+                   ? (isDark ? Color(255, 92, 198, 160) : Color(255, 15, 104, 90))
+                   : accentCol);
+        FillRoundRect(g, bPri, 8.0f * s, priBg);
+        const wchar_t *priLabel = win_l10n::StrUpdateNowBtn(uiLang);
+        if (st->status == WinUpdateStatus::Checking) {
+            priLabel = win_l10n::StrUpdateChecking(uiLang);
+        } else if (isBusy) {
+            priLabel = win_l10n::TrKey(uiLang, L"\u0110ang t\u1EA3i...", L"Downloading...");
+        } else if (st->status != WinUpdateStatus::UpdateAvailable) {
+            priLabel = win_l10n::TrKey(uiLang, L"Ki\u1EC3m tra l\u1EA1i", L"Check Again");
+        }
+        g.DrawString(priLabel, -1, &fBtn, bPri, &sfCenter, primaryDisabled ? &secondaryBrush : &ctaTextBrush);
+    }
+
+    const DWORD prevLayout = SetLayout(hdc, 0);
+    BitBlt(hdc, 0, 0, width, height, memDC, 0, 0, SRCCOPY);
+    if (prevLayout != GDI_ERROR) {
+        SetLayout(hdc, prevLayout);
+    }
+    SelectObject(memDC, oldBmp);
+    DeleteObject(memBmp);
+    DeleteDC(memDC);
+}
+
+static LRESULT CALLBACK VieLotusUpdateWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    try {
+    auto *st = reinterpret_cast<UpdateDialogState *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    switch (msg) {
+    case WM_CREATE: {
+        CREATESTRUCTW *cs = reinterpret_cast<CREATESTRUCTW *>(lParam);
+        st = reinterpret_cast<UpdateDialogState *>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(st));
+
+        HDC hdc = GetDC(hwnd);
+        int dpiY = hdc ? GetDeviceCaps(hdc, LOGPIXELSY) : 96;
+        if (hdc) ReleaseDC(hwnd, hdc);
+        st->dpiScale = (dpiY > 0) ? (static_cast<float>(dpiY) / 96.0f) : 1.0f;
+        st->isDark = IsWindowsDarkMode();
+        st->pAppIcon = LoadEmbeddedPngImage(102);
+
+        DWORD cornerPref = 2;
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPref, sizeof(cornerPref));
+        BOOL darkTitle = st->isDark ? TRUE : FALSE;
+        DwmSetWindowAttribute(hwnd, 20, &darkTitle, sizeof(darkTitle));
+
+        float s = st->dpiScale;
+        st->hNotesBgBrush = CreateSolidBrush(st->isDark ? RGB(34, 34, 44) : RGB(255, 255, 255));
+        st->hNotesFont = CreateFontW(
+            -static_cast<int>(12.0f * s + 0.5f), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+            DEFAULT_PITCH | FF_SWISS, L"Segoe UI"
+        );
+        const win_l10n::UiLang updLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
+        const DWORD notesExStyle = win_l10n::IsRtlUiLanguage(updLang) ? static_cast<DWORD>(WS_EX_NOINHERITLAYOUT) : 0u;
+        st->hNotesEdit = CreateWindowExW(
+            notesExStyle, L"EDIT", L"",
+            WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL,
+            static_cast<int>(30.0f * s), static_cast<int>(96.0f * s),
+            static_cast<int>(480.0f * s), static_cast<int>(172.0f * s),
+            hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(2201)), ResolveSettingsInstance(nullptr), nullptr
+        );
+        if (st->hNotesEdit && st->hNotesFont) {
+            SendMessageW(st->hNotesEdit, WM_SETFONT, reinterpret_cast<WPARAM>(st->hNotesFont), TRUE);
+        }
+
+        if (st->status == vielotus_win_updater::WinUpdateStatus::Idle ||
+            st->status == vielotus_win_updater::WinUpdateStatus::Error ||
+            st->status == vielotus_win_updater::WinUpdateStatus::Checking) {
+            st->status = vielotus_win_updater::WinUpdateStatus::Checking;
+            st->errorMsg.clear();
+            st->cancelFlag = std::make_shared<std::atomic<bool>>(false);
+            StartBackgroundUpdateCheck(hwnd, st->cancelFlag);
+        }
+        SyncUpdateDialogNotesEdit(st);
+        return 0;
+    }
+
+    case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORSTATIC: {
+        if (st && st->hNotesBgBrush && reinterpret_cast<HWND>(lParam) == st->hNotesEdit) {
+            HDC hdcEdit = reinterpret_cast<HDC>(wParam);
+            SetTextColor(hdcEdit, st->isDark ? RGB(236, 236, 242) : RGB(32, 32, 38));
+            SetBkColor(hdcEdit, st->isDark ? RGB(34, 34, 44) : RGB(255, 255, 255));
+            return reinterpret_cast<LRESULT>(st->hNotesBgBrush);
+        }
+        break;
+    }
+
+    case kWmVieLotusUpdateCheckDone: {
+        std::unique_ptr<AsyncUpdateCheckResult> res(reinterpret_cast<AsyncUpdateCheckResult *>(lParam));
+        if (!st || !res) return 0;
+        if (st->status != vielotus_win_updater::WinUpdateStatus::Checking) return 0;
+        if (res->ok) {
+            st->manifest = res->manifest;
+            st->errorMsg.clear();
+            st->status = res->updateAvailable
+                ? vielotus_win_updater::WinUpdateStatus::UpdateAvailable
+                : vielotus_win_updater::WinUpdateStatus::UpToDate;
+        } else {
+            st->status = vielotus_win_updater::WinUpdateStatus::Error;
+            st->errorMsg = vielotus_win_updater::Utf8ToWideString(res->error);
+        }
+        SyncUpdateDialogNotesEdit(st);
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+
+    case kWmVieLotusUpdateProgress: {
+        std::unique_ptr<AsyncUpdateProgressMsg> prog(reinterpret_cast<AsyncUpdateProgressMsg *>(lParam));
+        if (!st || !prog) return 0;
+        if (st->status == vielotus_win_updater::WinUpdateStatus::Downloading) {
+            st->downloadPercent = prog->percent;
+            st->downloadedBytes = prog->downloadedBytes;
+            st->totalBytes = prog->totalBytes;
+            if (prog->percent >= 100) {
+                st->status = vielotus_win_updater::WinUpdateStatus::Verifying;
+            }
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
+
+    case kWmVieLotusUpdateDownloadDone: {
+        std::unique_ptr<AsyncUpdateDownloadResult> res(reinterpret_cast<AsyncUpdateDownloadResult *>(lParam));
+        if (!st || !res) return 0;
+        const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
+        if (res->ok && !res->installerPath.empty()) {
+            st->status = vielotus_win_updater::WinUpdateStatus::Installing;
+            st->downloadPercent = 100;
+            InvalidateRect(hwnd, nullptr, FALSE);
+            UpdateWindow(hwnd);
+            if (vielotus_win_updater::LaunchVerifiedWindowsInstaller(res->installerPath, hwnd)) {
+                st->installerLaunched = true;
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            st->status = vielotus_win_updater::WinUpdateStatus::UpdateAvailable;
+            st->errorMsg = win_l10n::TrKey(
+                uiLang,
+                L"Kh\u00F4ng th\u1EC3 ch\u1EA1y tr\u00ECnh c\u00E0i \u0111\u1EB7t (ho\u1EB7c \u0111\u00E3 h\u1EE7y quy\u1EC1n UAC). B\u1EA5m C\u1EADp nh\u1EADt ngay \u0111\u1EC3 th\u1EED l\u1EA1i.",
+                L"Installer launch was cancelled or blocked by UAC. Click Update Now to retry."
+            );
+        } else {
+            st->status = vielotus_win_updater::WinUpdateStatus::UpdateAvailable;
+            st->downloadPercent = 0;
+            st->errorMsg = vielotus_win_updater::Utf8ToWideString(res->error);
+            if (st->errorMsg.empty()) {
+                st->errorMsg = win_l10n::TrKey(
+                    uiLang,
+                    L"T\u1EA3i xu\u1ED1ng ho\u1EB7c x\u00E1c th\u1EF1c SHA-256 th\u1EA5t b\u1EA1i.",
+                    L"Download or SHA-256 verification failed."
+                );
+            }
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+
+    case WM_ERASEBKGND:
+        return 1;
+
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        HDC hdc = BeginPaint(hwnd, &ps);
+        RenderUpdateDialogUI(hwnd, hdc, st);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+
+    case WM_MOUSEMOVE: {
+        if (!st) break;
+        float xDip = static_cast<float>(static_cast<short>(LOWORD(lParam))) / st->dpiScale;
+        float yDip = static_cast<float>(static_cast<short>(HIWORD(lParam))) / st->dpiScale;
+        UpdateHit hit = HitTestUpdateUI(st, xDip, yDip);
+        if (hit != st->hovered) {
+            st->hovered = hit;
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
+
+    case WM_SETCURSOR: {
+        if (st && LOWORD(lParam) == HTCLIENT && st->hovered != UpdateHit::None) {
+            SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32649)));
+            return TRUE;
+        }
+        break;
+    }
+
+    case WM_LBUTTONDOWN: {
+        if (!st) break;
+        float xDip = static_cast<float>(static_cast<short>(LOWORD(lParam))) / st->dpiScale;
+        float yDip = static_cast<float>(static_cast<short>(HIWORD(lParam))) / st->dpiScale;
+        UpdateHit hit = HitTestUpdateUI(st, xDip, yDip);
+        using vielotus_win_updater::WinUpdateStatus;
+        switch (hit) {
+        case UpdateHit::BtnReleasePage: {
+            std::wstring relUrl = L"https://senboard.app/support#windows";
+            if (!st->manifest.releasePageUrl.empty() &&
+                vielotus_tsf_guard::IsSenBoardWebUrl(st->manifest.releasePageUrl.c_str())) {
+                relUrl = vielotus_win_updater::Utf8ToWideString(st->manifest.releasePageUrl);
+            }
+            ShellExecuteW(hwnd, L"open", relUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            break;
+        }
+        case UpdateHit::BtnSecondary: {
+            const bool isBusy = (st->status == WinUpdateStatus::Downloading ||
+                                 st->status == WinUpdateStatus::Verifying ||
+                                 st->status == WinUpdateStatus::Installing);
+            if (isBusy) {
+                if (st->cancelFlag) st->cancelFlag->store(true);
+                st->status = WinUpdateStatus::UpdateAvailable;
+                st->downloadPercent = 0;
+                st->errorMsg.clear();
+                InvalidateRect(hwnd, nullptr, FALSE);
+            } else {
+                DestroyWindow(hwnd);
+            }
+            break;
+        }
+        case UpdateHit::BtnPrimary: {
+            if (st->status == WinUpdateStatus::UpdateAvailable) {
+                st->status = WinUpdateStatus::Downloading;
+                st->downloadPercent = 0;
+                st->downloadedBytes = 0;
+                st->totalBytes = 0;
+                st->errorMsg.clear();
+                st->cancelFlag = std::make_shared<std::atomic<bool>>(false);
+                InvalidateRect(hwnd, nullptr, FALSE);
+                StartBackgroundUpdateDownload(hwnd, st->manifest, st->cancelFlag);
+            } else if (st->status == WinUpdateStatus::Idle ||
+                       st->status == WinUpdateStatus::UpToDate ||
+                       st->status == WinUpdateStatus::Error) {
+                st->status = WinUpdateStatus::Checking;
+                st->errorMsg.clear();
+                st->cancelFlag = std::make_shared<std::atomic<bool>>(false);
+                SyncUpdateDialogNotesEdit(st);
+                InvalidateRect(hwnd, nullptr, FALSE);
+                StartBackgroundUpdateCheck(hwnd, st->cancelFlag);
+            }
+            break;
+        }
+        default:
+            break;
+        }
+        return 0;
+    }
+
+    case WM_KEYDOWN:
+        if (wParam == VK_ESCAPE) {
+            if (st && st->cancelFlag) st->cancelFlag->store(true);
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        break;
+
+    case WM_CLOSE:
+        if (st && st->cancelFlag) st->cancelFlag->store(true);
+        DestroyWindow(hwnd);
+        return 0;
+
+    case WM_DESTROY:
+        if (st) {
+            if (st->cancelFlag) st->cancelFlag->store(true);
+            delete st->pAppIcon;
+            st->pAppIcon = nullptr;
+            if (st->hNotesFont) { DeleteObject(st->hNotesFont); st->hNotesFont = nullptr; }
+            if (st->hNotesBgBrush) { DeleteObject(st->hNotesBgBrush); st->hNotesBgBrush = nullptr; }
+        }
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+    } catch (...) {
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+}
+
+static void ShowVieLotusUpdateDialog(HINSTANCE hInstance, HWND hwndParent, BentoSettingsState *parentState) {
+    if (!parentState) return;
+    if (hInstance) g_settingsInst = hInstance;
+    HINSTANCE appInst = ResolveSettingsInstance(hInstance);
+
+    HWND hExisting = FindWindowW(kUpdateWndClassName, nullptr);
+    if (hExisting && IsWindow(hExisting)) {
+        BringSettingsWindowToFront(hExisting);
+        return;
+    }
+
+    WNDCLASSEXW existingWc{};
+    existingWc.cbSize = sizeof(existingWc);
+    if (!GetClassInfoExW(appInst, kUpdateWndClassName, &existingWc)) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.style = CS_HREDRAW | CS_VREDRAW;
+        wc.lpfnWndProc = VieLotusUpdateWndProc;
+        wc.hInstance = appInst;
+        wc.hIcon = LoadEmbeddedAppIcon(32, 32);
+        wc.hIconSm = LoadEmbeddedAppIcon(16, 16);
+        wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+        wc.hbrBackground = nullptr;
+        wc.lpszClassName = kUpdateWndClassName;
+        RegisterClassExW(&wc);
+    }
+
+    HDC hdc = GetDC(nullptr);
+    int dpiY = hdc ? GetDeviceCaps(hdc, LOGPIXELSY) : 96;
+    int screenW = GetSystemMetrics(SM_CXSCREEN);
+    int screenH = GetSystemMetrics(SM_CYSCREEN);
+    if (hdc) ReleaseDC(nullptr, hdc);
+
+    int clientW = MulDiv(540, dpiY, 96);
+    int clientH = MulDiv(404, dpiY, 96);
+
+    DWORD dwStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN | WS_VISIBLE;
+    DWORD dwExStyle = WS_EX_DLGMODALFRAME | WS_EX_APPWINDOW;
+    RECT rcWnd = { 0, 0, clientW, clientH };
+    AdjustWindowRectEx(&rcWnd, dwStyle, FALSE, dwExStyle);
+
+    int wndW = rcWnd.right - rcWnd.left;
+    int wndH = rcWnd.bottom - rcWnd.top;
+    int posX = (screenW > wndW) ? ((screenW - wndW) / 2) : 120;
+    int posY = (screenH > wndH) ? ((screenH - wndH) / 2) : 120;
+
+    UpdateDialogState updState{};
+    updState.prefs = parentState->prefs;
+    updState.status = parentState->updateStatus;
+    updState.manifest = parentState->updateManifest;
+    updState.errorMsg = parentState->updateErrorMsg;
+
+    if (hwndParent && IsWindow(hwndParent)) {
+        EnableWindow(hwndParent, FALSE);
+    }
+
+    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(parentState->prefs.uiLanguage);
+    if (win_l10n::IsRtlUiLanguage(uiLang)) {
+        dwExStyle |= WS_EX_LAYOUTRTL;
+    }
+    HWND hwndUpd = CreateWindowExW(
+        dwExStyle,
+        kUpdateWndClassName,
+        win_l10n::StrUpdateDialogTitle(uiLang),
+        dwStyle,
+        posX, posY, wndW, wndH,
+        hwndParent, nullptr, appInst, &updState
+    );
+    if (hwndUpd) {
+        BringSettingsWindowToFront(hwndUpd);
+        UpdateWindow(hwndUpd);
+
+        MSG msg{};
+        while (IsWindow(hwndUpd) && GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            if (!IsDialogMessageW(hwndUpd, &msg)) {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+
+    if (hwndParent && IsWindow(hwndParent)) {
+        EnableWindow(hwndParent, TRUE);
+        parentState->updateStatus = updState.status;
+        parentState->updateManifest = updState.manifest;
+        parentState->updateErrorMsg = updState.errorMsg;
+        if (updState.installerLaunched) {
+            PostMessageW(hwndParent, WM_CLOSE, 0, 0);
+        } else {
+            InvalidateRect(hwndParent, nullptr, FALSE);
+            SetForegroundWindow(hwndParent);
+        }
+    }
 }
 
 static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    try {
     auto *st = reinterpret_cast<BentoSettingsState *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
 
     switch (msg) {
@@ -2292,8 +4158,8 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(st));
 
         HDC hdc = GetDC(hwnd);
-        int dpiY = GetDeviceCaps(hdc, LOGPIXELSY);
-        ReleaseDC(hwnd, hdc);
+        int dpiY = hdc ? GetDeviceCaps(hdc, LOGPIXELSY) : 96;
+        if (hdc) ReleaseDC(hwnd, hdc);
         st->dpiScale = (dpiY > 0) ? (static_cast<float>(dpiY) / 96.0f) : 1.0f;
         st->isDark = IsWindowsDarkMode();
 
@@ -2355,10 +4221,10 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
             DEFAULT_PITCH | FF_SWISS, L"Segoe UI"
         );
         st->hTestEdit = CreateWindowExW(
-            0, L"EDIT", L"",
+            WS_EX_NOINHERITLAYOUT, L"EDIT", L"",
             WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
             static_cast<int>(110.0f * s),
-            static_cast<int>(343.0f * s),
+            static_cast<int>(487.0f * s),
             static_cast<int>(472.0f * s),
             static_cast<int>(20.0f * s),
             hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(1001)), ResolveSettingsInstance(nullptr), nullptr
@@ -2373,6 +4239,7 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
             st,
             vielotus_tsf_guard::SettingsSyncTrigger::InitialCreate
         );
+        SyncMainSettingsRtlAndTitle(hwnd, st);
         UpdateTestEditCueBanner(st);
         RefreshConflictSummaryThrottled(st, true);
         StartSettingsProfileNotifySink(st, hwnd);
@@ -2381,14 +4248,36 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
                 st->prefs.startWithWindows
             ) && st->onActivateProfiles) {
             st->onActivateProfiles(false);
-            bool postActVni = st->prefs.isVni;
-            st->hasLastObservedTsf = QueryActiveSenVietTsfProfile(postActVni);
-            st->lastObservedTsfIsVni = st->hasLastObservedTsf ? postActVni : st->prefs.isVni;
+            st->hasLastObservedTsf = IsSenBoardTsfProfileActive();
+            st->lastObservedTsfIsVni = st->prefs.isVni;
         }
         StartSettingsWakePipeServer(st, hwnd);
+        st->isMsixPackage = vielotus_win_installer::IsRunningFromMsixPackage();
+        if (vielotus_tsf_guard::ShouldUseInAppSelfUpdaterOnWindows(st->isMsixPackage)) {
+            st->updateStatus = vielotus_win_updater::WinUpdateStatus::Checking;
+            StartBackgroundUpdateCheck(hwnd, st->updateCancel);
+        }
         SetTimer(hwnd, kTimerIdSyncPrefs, 300, nullptr);
         if (st->hTestEdit && IsWindowVisible(hwnd)) {
             SetFocus(st->hTestEdit);
+        }
+        return 0;
+    }
+
+    case kWmVieLotusUpdateCheckDone: {
+        std::unique_ptr<AsyncUpdateCheckResult> res(reinterpret_cast<AsyncUpdateCheckResult *>(lParam));
+        if (st && res) {
+            if (res->ok) {
+                st->updateManifest = res->manifest;
+                st->updateErrorMsg.clear();
+                st->updateStatus = res->updateAvailable
+                    ? vielotus_win_updater::WinUpdateStatus::UpdateAvailable
+                    : vielotus_win_updater::WinUpdateStatus::UpToDate;
+            } else {
+                st->updateStatus = vielotus_win_updater::WinUpdateStatus::Error;
+                st->updateErrorMsg = vielotus_win_updater::Utf8ToWideString(res->error);
+            }
+            InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
     }
@@ -2478,7 +4367,7 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
                 st,
                 vielotus_tsf_guard::SettingsSyncTrigger::PeriodicOrWindowEvent,
                 false,
-                false
+                true
             );
             return 0;
         }
@@ -2573,35 +4462,44 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
             }
             break;
         case HitRegion::BtnCheckUpdate:
-            OpenMicrosoftStorePage(hwnd);
+            if (vielotus_tsf_guard::ShouldUseInAppSelfUpdaterOnWindows(st->isMsixPackage)) {
+                ShowVieLotusUpdateDialog(ResolveSettingsInstance(nullptr), hwnd, st);
+            } else {
+                OpenMicrosoftStorePage(hwnd);
+            }
             break;
         case HitRegion::BadgeImeConflict: {
-            const bool isEn = win_l10n::ResolveWindowsIsEnglish(st->prefs.uiLanguage);
+            const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
             auto conflicts = vielotus_win_installer::DetectConflictingHookImes();
             if (!conflicts.empty()) {
                 std::wstring names = vielotus_win_installer::FormatConflictingImeNames(conflicts);
-                std::wstring prompt = isEn
-                    ? (L"Another IME (" + names +
-                       L") is running in the background and may intercept keys or double characters while using SenBoard.\n\n"
-                       L"Close " + names + L" now to avoid conflicts?")
-                    : (L"Ph\u00E1t hi\u1EC7n b\u1ED9 g\u00F5 kh\u00E1c (" + names +
-                       L") \u0111ang ch\u1EA1y n\u1EC1n c\u00F3 th\u1EC3 ch\u1EB7n ph\u00EDm v\u00E0 g\u00E2y l\u1ED7i l\u1EB7p ch\u1EEF khi d\u00F9ng SenBoard.\n\n"
-                       L"B\u1EA1n c\u00F3 mu\u1ED1n \u0111\u00F3ng " + names + L" \u0111\u1EC3 tr\u00E1nh xung \u0111\u1ED9t kh\u00F4ng?");
-                const wchar_t *msgTitle = win_l10n::Tr(
-                    isEn,
+                std::wstring prompt = win_l10n::ReplacePlaceholders(
+                    win_l10n::TrKey(
+                        uiLang,
+                        L"Ph\u00E1t hi\u1EC7n b\u1ED9 g\u00F5 kh\u00E1c ({0}) \u0111ang ch\u1EA1y n\u1EC1n c\u00F3 th\u1EC3 ch\u1EB7n ph\u00EDm v\u00E0 g\u00E2y l\u1ED7i l\u1EB7p ch\u1EEF khi d\u00F9ng SenBoard.\n\nB\u1EA1n c\u00F3 mu\u1ED1n \u0111\u00F3ng {1} \u0111\u1EC3 tr\u00E1nh xung \u0111\u1ED9t kh\u00F4ng?",
+                        L"Another IME ({0}) is running in the background and may intercept keys or double characters while using SenBoard.\n\nClose {1} now to avoid conflicts?"
+                    ),
+                    names,
+                    names
+                );
+                const wchar_t *msgTitle = win_l10n::TrKey(
+                    uiLang,
                     L"SenBoard \u2014 Tr\u00E1nh xung \u0111\u1ED9t b\u1ED9 g\u00F5",
                     L"SenBoard \u2014 Resolve IME Conflict"
                 );
-                if (MessageBoxW(hwnd, prompt.c_str(), msgTitle, MB_YESNO | MB_ICONWARNING) == IDYES) {
+                const UINT rtlMsgFlags = MsgBoxRtlFlags(uiLang);
+                if (MessageBoxW(hwnd, prompt.c_str(), msgTitle, MB_YESNO | MB_ICONWARNING | rtlMsgFlags) == IDYES) {
                     if (!vielotus_win_installer::CloseConflictingHookImes(conflicts)) {
-                        std::wstring info = isEn
-                            ? (L"Could not close " + names +
-                               L" automatically. Please right-click the " + names +
-                               L" icon in the System Tray and choose Exit.")
-                            : (L"Kh\u00F4ng th\u1EC3 t\u1EF1 \u0111\u1ED9ng \u0111\u00F3ng " + names +
-                               L". Vui l\u00F2ng nh\u1EA5p chu\u1ED9t ph\u1EA3i v\u00E0o bi\u1EC3u t\u01B0\u1EE3ng " + names +
-                               L" \u1EDF khay h\u1EC7 th\u1ED1ng (System Tray) v\u00E0 ch\u1ECDn Tho\u00E1t.");
-                        MessageBoxW(hwnd, info.c_str(), msgTitle, MB_OK | MB_ICONINFORMATION);
+                        std::wstring info = win_l10n::ReplacePlaceholders(
+                            win_l10n::TrKey(
+                                uiLang,
+                                L"Kh\u00F4ng th\u1EC3 t\u1EF1 \u0111\u1ED9ng \u0111\u00F3ng {0}. Vui l\u00F2ng nh\u1EA5p chu\u1ED9t ph\u1EA3i v\u00E0o bi\u1EC3u t\u01B0\u1EE3ng {1} \u1EDF khay h\u1EC7 th\u1ED1ng (System Tray) v\u00E0 ch\u1ECDn Tho\u00E1t.",
+                                L"Could not close {0} automatically. Please right-click the {1} icon in the System Tray and choose Exit."
+                            ),
+                            names,
+                            names
+                        );
+                        MessageBoxW(hwnd, info.c_str(), msgTitle, MB_OK | MB_ICONINFORMATION | rtlMsgFlags);
                     }
                     if (st->onActivateProfiles) st->onActivateProfiles(true);
                 }
@@ -2611,27 +4509,37 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
             if (st->hTestEdit) SetFocus(st->hTestEdit);
             break;
         }
+        case HitRegion::BtnTypingAdvanced:
+            ShowTypingAdvancedMenu(hwnd, st->prefs);
+            if (st->hTestEdit) SetFocus(st->hTestEdit);
+            break;
         case HitRegion::CardTelex:
             st->prefs.isVni = false;
             SaveVieLotusPrefs(st->prefs, true);
-            if (st->onActivateProfiles) st->onActivateProfiles(true);
             st->lastImRevision = LoadInputMethodRevision();
-            st->hasLastObservedTsf = true;
+            if (st->onActivateProfiles && !IsSenBoardTsfProfileActive()) st->onActivateProfiles(true);
+            st->hasLastObservedTsf = IsSenBoardTsfProfileActive();
             st->lastObservedTsfIsVni = false;
             UpdateTestEditCueBanner(st);
             InvalidateRect(hwnd, nullptr, FALSE);
-            if (st->hTestEdit) SetFocus(st->hTestEdit);
+            if (st->hTestEdit) {
+                if (GetFocus() == st->hTestEdit) SetFocus(hwnd);
+                SetFocus(st->hTestEdit);
+            }
             break;
         case HitRegion::CardVni:
             st->prefs.isVni = true;
             SaveVieLotusPrefs(st->prefs, true);
-            if (st->onActivateProfiles) st->onActivateProfiles(true);
             st->lastImRevision = LoadInputMethodRevision();
-            st->hasLastObservedTsf = true;
+            if (st->onActivateProfiles && !IsSenBoardTsfProfileActive()) st->onActivateProfiles(true);
+            st->hasLastObservedTsf = IsSenBoardTsfProfileActive();
             st->lastObservedTsfIsVni = true;
             UpdateTestEditCueBanner(st);
             InvalidateRect(hwnd, nullptr, FALSE);
-            if (st->hTestEdit) SetFocus(st->hTestEdit);
+            if (st->hTestEdit) {
+                if (GetFocus() == st->hTestEdit) SetFocus(hwnd);
+                SetFocus(st->hTestEdit);
+            }
             break;
         case HitRegion::BarSenFlex:
             st->prefs.senFlex = !st->prefs.senFlex;
@@ -2644,7 +4552,7 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
             InvalidateRect(hwnd, nullptr, FALSE);
             break;
         case HitRegion::BtnMacroManage:
-            OpenMacroJsonInNotepad(hwnd);
+            ShowMacroManageMenu(hwnd, st->prefs);
             break;
         case HitRegion::TileDevMode:
             st->prefs.developerMode = !st->prefs.developerMode;
@@ -2652,11 +4560,17 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
             InvalidateRect(hwnd, nullptr, FALSE);
             break;
         case HitRegion::ChipQuickTelex:
+            if (!vielotus_tsf_guard::ShouldShowVietnameseQuickConsonantsTile(NormalizeTypingLanguage(st->prefs.typingLanguage))) {
+                break;
+            }
             st->prefs.quickTelex = !st->prefs.quickTelex;
             SaveVieLotusPrefs(st->prefs, true);
             InvalidateRect(hwnd, nullptr, FALSE);
             break;
         case HitRegion::ChipRelaxedCoda:
+            if (!vielotus_tsf_guard::ShouldShowVietnameseQuickConsonantsTile(NormalizeTypingLanguage(st->prefs.typingLanguage))) {
+                break;
+            }
             st->prefs.relaxedCoda = !st->prefs.relaxedCoda;
             SaveVieLotusPrefs(st->prefs, true);
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -2672,55 +4586,219 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
             }
             InvalidateRect(hwnd, nullptr, FALSE);
             break;
+        case HitRegion::TileSmartBilingual:
+            st->prefs.smartBilingual = !st->prefs.smartBilingual;
+            SaveVieLotusPrefs(st->prefs, true);
+            st->lastImRevision = LoadInputMethodRevision();
+            InvalidateRect(hwnd, nullptr, FALSE);
+            if (st->hTestEdit) {
+                if (GetFocus() == st->hTestEdit) SetFocus(hwnd);
+                SetFocus(st->hTestEdit);
+            }
+            break;
+        case HitRegion::TileHideUnderline:
+            st->prefs.hideUnderline = !st->prefs.hideUnderline;
+            SaveVieLotusPrefs(st->prefs, true);
+            st->lastImRevision = LoadInputMethodRevision();
+            InvalidateRect(hwnd, nullptr, FALSE);
+            if (st->hTestEdit) {
+                if (GetFocus() == st->hTestEdit) SetFocus(hwnd);
+                SetFocus(st->hTestEdit);
+            }
+            break;
+        case HitRegion::TileToggleHotkey:
+            st->prefs.toggleHotkeyMode = (st->prefs.toggleHotkeyMode == 0u) ? 1u : 0u;
+            SaveVieLotusPrefs(st->prefs, true);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            if (st->hTestEdit) {
+                if (GetFocus() == st->hTestEdit) SetFocus(hwnd);
+                SetFocus(st->hTestEdit);
+            }
+            break;
+        case HitRegion::TilePerAppLanguage:
+            st->prefs.perAppLanguageMemory = !st->prefs.perAppLanguageMemory;
+            SaveVieLotusPrefs(st->prefs, true);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            if (st->hTestEdit) {
+                if (GetFocus() == st->hTestEdit) SetFocus(hwnd);
+                SetFocus(st->hTestEdit);
+            }
+            break;
+        case HitRegion::PillActiveLanguage: {
+            if (HMENU hMenu = CreatePopupMenu()) {
+                const uint32_t activeLang = NormalizeTypingLanguage(st->prefs.typingLanguage);
+                const uint32_t mask = NormalizeEnabledLanguagesMask(st->prefs.enabledLanguagesMask) | (1u << activeLang);
+                for (uint32_t i = 0u; i < 8u; ++i) {
+                    if ((mask & (1u << i)) == 0u) continue;
+                    AppendMenuW(
+                        hMenu,
+                        MF_STRING | (i == activeLang ? (MF_CHECKED | MFT_RADIOCHECK) : MF_UNCHECKED),
+                        100u + i,
+                        win_l10n::TypingLanguageNativeName(i)
+                    );
+                }
+                POINT ptScreen{ static_cast<LONG>(166.0f * st->dpiScale), static_cast<LONG>(76.0f * st->dpiScale) };
+                ClientToScreen(hwnd, &ptScreen);
+                const UINT rtlMenuFlag = win_l10n::IsRtlUiLanguage(win_l10n::ResolveUiLanguage(st->prefs.uiLanguage)) ? TPM_LAYOUTRTL : 0u;
+                UINT cmd = static_cast<UINT>(TrackPopupMenuEx(hMenu, TPM_NONOTIFY | TPM_RETURNCMD | rtlMenuFlag, ptScreen.x, ptScreen.y, hwnd, nullptr));
+                DestroyMenu(hMenu);
+                if (cmd >= 100u && cmd <= 107u) {
+                    st->prefs.typingLanguage = cmd - 100u;
+                    st->prefs.vietnameseEnabled = (st->prefs.typingLanguage == 0u);
+                    st->prefs.enabledLanguagesMask = mask | (1u << st->prefs.typingLanguage);
+                    if (!vielotus_tsf_guard::ShouldShowVietnameseQuickConsonantsTile(st->prefs.typingLanguage) &&
+                        (st->hoveredRegion == HitRegion::ChipQuickTelex || st->hoveredRegion == HitRegion::ChipRelaxedCoda)) {
+                        st->hoveredRegion = HitRegion::None;
+                    }
+                    SaveVieLotusPrefs(st->prefs, true);
+                    st->lastImRevision = LoadInputMethodRevision();
+                    if (st->onActivateProfiles && !IsSenBoardTsfProfileActive()) st->onActivateProfiles(true);
+                    UpdateTestEditCueBanner(st);
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+            }
+            if (st->hTestEdit) {
+                if (GetFocus() == st->hTestEdit) {
+                    SetFocus(hwnd);
+                }
+                SetFocus(st->hTestEdit);
+            }
+            break;
+        }
+        case HitRegion::BtnManageLanguages: {
+            if (HMENU hMenu = CreatePopupMenu()) {
+                const uint32_t activeLang = NormalizeTypingLanguage(st->prefs.typingLanguage);
+                const uint32_t mask = NormalizeEnabledLanguagesMask(st->prefs.enabledLanguagesMask) | (1u << activeLang);
+                for (uint32_t i = 0u; i < 8u; ++i) {
+                    AppendMenuW(
+                        hMenu,
+                        MF_STRING | ((mask & (1u << i)) != 0u ? MF_CHECKED : MF_UNCHECKED),
+                        200u + i,
+                        win_l10n::TypingLanguageNativeName(i)
+                    );
+                }
+                POINT ptScreen{ static_cast<LONG>(514.0f * st->dpiScale), static_cast<LONG>(76.0f * st->dpiScale) };
+                ClientToScreen(hwnd, &ptScreen);
+                const UINT rtlMenuFlag = win_l10n::IsRtlUiLanguage(win_l10n::ResolveUiLanguage(st->prefs.uiLanguage)) ? TPM_LAYOUTRTL : 0u;
+                UINT cmd = static_cast<UINT>(TrackPopupMenuEx(hMenu, TPM_NONOTIFY | TPM_RETURNCMD | rtlMenuFlag, ptScreen.x, ptScreen.y, hwnd, nullptr));
+                DestroyMenu(hMenu);
+                if (cmd >= 200u && cmd <= 207u) {
+                    const uint32_t bit = (1u << (cmd - 200u));
+                    uint32_t nextMask = (mask & bit) ? (mask & ~bit) : (mask | bit);
+                    if (nextMask != 0u) {
+                        st->prefs.enabledLanguagesMask = nextMask;
+                        if ((nextMask & (1u << st->prefs.typingLanguage)) == 0u) {
+                            st->prefs.typingLanguage = CycleNextEnabledLanguage(st->prefs.typingLanguage, nextMask);
+                            st->prefs.vietnameseEnabled = (st->prefs.typingLanguage == 0u);
+                        }
+                        SaveVieLotusPrefs(st->prefs, true);
+                        st->lastImRevision = LoadInputMethodRevision();
+                        UpdateTestEditCueBanner(st);
+                        InvalidateRect(hwnd, nullptr, FALSE);
+                    }
+                }
+            }
+            if (st->hTestEdit) {
+                if (GetFocus() == st->hTestEdit) {
+                    SetFocus(hwnd);
+                }
+                SetFocus(st->hTestEdit);
+            }
+            break;
+        }
+        case HitRegion::BtnClipboardConvert: {
+            const uint32_t activeLang = NormalizeTypingLanguage(st->prefs.typingLanguage);
+            const uint32_t clipMask = vielotus_win::WindowsNativeEngine::supportedClipboardModes(
+                static_cast<vielotus_win::TypingLanguage>(activeLang)
+            );
+            if (clipMask != 0u) {
+                if (HMENU hMenu = CreatePopupMenu()) {
+                    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
+                    bool hasUniGroup = false;
+                    auto addClip = [&](uint32_t bit, UINT cmdId, const wchar_t *label) {
+                        if ((clipMask & (1u << bit)) != 0u) {
+                            AppendMenuW(hMenu, MF_STRING, cmdId, label);
+                            return true;
+                        }
+                        return false;
+                    };
+                    hasUniGroup |= addClip(0u, 301u, win_l10n::StrClipboardNfdMenu(uiLang));
+                    hasUniGroup |= addClip(3u, 304u, win_l10n::StrClipboardStripDiacriticsMenu(uiLang));
+                    hasUniGroup |= addClip(4u, 305u, win_l10n::StrClipboardUppercaseMenu(uiLang));
+                    hasUniGroup |= addClip(5u, 306u, win_l10n::StrClipboardLowercaseMenu(uiLang));
+                    hasUniGroup |= addClip(6u, 307u, win_l10n::StrClipboardTitleCaseMenu(uiLang));
+                    const uint32_t legacyMask = (1u << 1) | (1u << 2) | (1u << 7) | (1u << 8);
+                    if ((clipMask & legacyMask) != 0u) {
+                        if (hasUniGroup) AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
+                        addClip(1u, 302u, win_l10n::StrClipboardTcvn3Menu(uiLang));
+                        addClip(2u, 303u, win_l10n::StrClipboardVniMenu(uiLang));
+                        addClip(7u, 308u, win_l10n::StrClipboardToTcvn3Menu(uiLang));
+                        addClip(8u, 309u, win_l10n::StrClipboardToVniMenu(uiLang));
+                    }
+                    POINT ptScreen{ static_cast<LONG>(374.0f * st->dpiScale), static_cast<LONG>(76.0f * st->dpiScale) };
+                    ClientToScreen(hwnd, &ptScreen);
+                    const UINT rtlMenuFlag = win_l10n::IsRtlUiLanguage(uiLang) ? TPM_LAYOUTRTL : 0u;
+                    UINT cmd = static_cast<UINT>(TrackPopupMenuEx(hMenu, TPM_NONOTIFY | TPM_RETURNCMD | rtlMenuFlag, ptScreen.x, ptScreen.y, hwnd, nullptr));
+                    DestroyMenu(hMenu);
+                    if (cmd >= 301u && cmd <= 309u) {
+                        ConvertWindowsClipboardCharset(hwnd, cmd - 301u, activeLang);
+                    }
+                }
+            }
+            if (st->hTestEdit) SetFocus(st->hTestEdit);
+            break;
+        }
+        case HitRegion::CardGlobalLatinMode:
+            if (NormalizeTypingLanguage(st->prefs.typingLanguage) != 6u) {
+                st->prefs.latinAutoAccent = !st->prefs.latinAutoAccent;
+                SaveVieLotusPrefs(st->prefs, true);
+                st->lastImRevision = LoadInputMethodRevision();
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            if (st->hTestEdit) {
+                if (GetFocus() == st->hTestEdit) {
+                    SetFocus(hwnd);
+                }
+                SetFocus(st->hTestEdit);
+            }
+            break;
         case HitRegion::BtnClearTestEdit:
             if (st->hTestEdit) {
                 SetWindowTextW(st->hTestEdit, L"");
                 SetFocus(st->hTestEdit);
             }
             break;
-        case HitRegion::RowZalo:
-            ShellExecuteW(hwnd, L"open", L"https://zalo.me/g/6wwyvywyvhsb0n6rwkze", nullptr, nullptr, SW_SHOWNORMAL);
-            break;
-        case HitRegion::RowGitHub:
-        case HitRegion::FooterGitHub:
-            ShellExecuteW(hwnd, L"open", L"https://github.com/stevedat/VieLotus-IM", nullptr, nullptr, SW_SHOWNORMAL);
+        case HitRegion::RowWebsite:
+            ShellExecuteW(hwnd, L"open", L"https://senboard.app", nullptr, nullptr, SW_SHOWNORMAL);
             break;
         case HitRegion::FooterLanguage: {
             if (HMENU hLangMenu = CreatePopupMenu()) {
-                const bool isEn = win_l10n::ResolveWindowsIsEnglish(st->prefs.uiLanguage);
+                const win_l10n::UiLang resolved = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
                 const uint32_t cur = win_l10n::NormalizeUiLanguagePref(st->prefs.uiLanguage);
-                AppendMenuW(
-                    hLangMenu,
-                    MF_STRING | (cur == 0u ? (MF_CHECKED | MFT_RADIOCHECK) : MF_UNCHECKED),
-                    1u,
-                    win_l10n::Tr(isEn, L"T\u1EF1 \u0111\u1ED9ng (Theo Windows)", L"Auto (System)")
-                );
-                AppendMenuW(
-                    hLangMenu,
-                    MF_STRING | (cur == 1u ? (MF_CHECKED | MFT_RADIOCHECK) : MF_UNCHECKED),
-                    2u,
-                    L"Ti\u1EBFng Vi\u1EC7t"
-                );
-                AppendMenuW(
-                    hLangMenu,
-                    MF_STRING | (cur == 2u ? (MF_CHECKED | MFT_RADIOCHECK) : MF_UNCHECKED),
-                    3u,
-                    L"English"
-                );
+                for (uint32_t opt = 0u; opt <= win_l10n::kMaxUiLanguagePref; ++opt) {
+                    AppendMenuW(
+                        hLangMenu,
+                        MF_STRING | (cur == opt ? (MF_CHECKED | MFT_RADIOCHECK) : MF_UNCHECKED),
+                        opt + 1u,
+                        win_l10n::LanguageOptionTitle(opt, resolved)
+                    );
+                }
                 POINT ptScreen{
-                    static_cast<LONG>(438.0f * st->dpiScale),
-                    static_cast<LONG>(390.0f * st->dpiScale)
+                    static_cast<LONG>(500.0f * st->dpiScale),
+                    static_cast<LONG>(462.0f * st->dpiScale)
                 };
                 ClientToScreen(hwnd, &ptScreen);
+                const UINT rtlMenuFlag = win_l10n::IsRtlUiLanguage(resolved) ? TPM_LAYOUTRTL : 0u;
                 UINT cmd = static_cast<UINT>(TrackPopupMenuEx(
                     hLangMenu,
-                    TPM_NONOTIFY | TPM_RETURNCMD | TPM_CENTERALIGN | TPM_BOTTOMALIGN,
+                    TPM_NONOTIFY | TPM_RETURNCMD | TPM_CENTERALIGN | TPM_BOTTOMALIGN | rtlMenuFlag,
                     ptScreen.x, ptScreen.y, hwnd, nullptr
                 ));
                 DestroyMenu(hLangMenu);
-                if (cmd >= 1u && cmd <= 3u) {
+                if (cmd >= 1u && cmd <= (win_l10n::kMaxUiLanguagePref + 1u)) {
                     st->prefs.uiLanguage = cmd - 1u;
                     SaveVieLotusPrefs(st->prefs, true);
+                    SyncMainSettingsRtlAndTitle(hwnd, st);
                     UpdateTestEditCueBanner(st);
                     InvalidateRect(hwnd, nullptr, FALSE);
                 }
@@ -2751,6 +4829,7 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
     case WM_DESTROY:
         KillTimer(hwnd, kTimerIdSyncPrefs);
         if (st) {
+            if (st->updateCancel) st->updateCancel->store(true);
             StopSettingsProfileNotifySink(st);
             StopSettingsWakePipeServer(st);
             delete st->pAppIcon;
@@ -2766,9 +4845,80 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
     }
 
     return DefWindowProcW(hwnd, msg, wParam, lParam);
+    } catch (...) {
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
 }
 
 } // namespace
+
+bool ConvertWindowsClipboardCharset(HWND hwndOwner, uint32_t charsetMode, uint32_t typingLanguage) {
+    const auto lang = static_cast<vielotus_win::TypingLanguage>(NormalizeTypingLanguage(typingLanguage));
+    const auto mode = static_cast<vielotus_win::ClipboardCharsetMode>(charsetMode);
+    if ((vielotus_win::WindowsNativeEngine::supportedClipboardModes(lang) & (1u << charsetMode)) == 0u) {
+        return false;
+    }
+    if (!OpenClipboard(hwndOwner)) return false;
+    bool changed = false;
+    try {
+        HANDLE hData = GetClipboardData(CF_UNICODETEXT);
+        if (hData) {
+            const WCHAR *pWide = static_cast<const WCHAR *>(GlobalLock(hData));
+            if (pWide) {
+                const SIZE_T maxUnits = GlobalSize(hData) / sizeof(WCHAR);
+                size_t wideLen = 0u;
+                while (wideLen < maxUnits && pWide[wideLen] != L'\0') {
+                    ++wideLen;
+                    if (wideLen > vielotus_tsf_guard::kMaxClipboardConvertWideChars) {
+                        break;
+                    }
+                }
+                std::string utf8In;
+                if (vielotus_tsf_guard::IsClipboardConvertSizeSafe(wideLen)) {
+                    const int wideLenInt = static_cast<int>(wideLen);
+                    int needed = WideCharToMultiByte(CP_UTF8, 0, pWide, wideLenInt, nullptr, 0, nullptr, nullptr);
+                    if (needed > 0) {
+                        utf8In.resize(static_cast<size_t>(needed));
+                        WideCharToMultiByte(CP_UTF8, 0, pWide, wideLenInt, &utf8In[0], needed, nullptr, nullptr);
+                    }
+                }
+                GlobalUnlock(hData);
+                if (!utf8In.empty()) {
+                    std::vector<char> outBuf(utf8In.size() * 4u + 64u, '\0');
+                    int32_t outLen = 0;
+                    if (vielotus_win::WindowsNativeEngine::convertClipboardUtf8(
+                            utf8In.c_str(), mode, lang, outBuf.data(), static_cast<int32_t>(outBuf.size()), &outLen) &&
+                        outLen > 0) {
+                        int wideOutLen = MultiByteToWideChar(CP_UTF8, 0, outBuf.data(), outLen, nullptr, 0);
+                        if (wideOutLen > 0) {
+                            HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, static_cast<size_t>(wideOutLen + 1) * sizeof(WCHAR));
+                            if (hMem) {
+                                WCHAR *pDst = static_cast<WCHAR *>(GlobalLock(hMem));
+                                if (pDst) {
+                                    MultiByteToWideChar(CP_UTF8, 0, outBuf.data(), outLen, pDst, wideOutLen);
+                                    pDst[wideOutLen] = L'\0';
+                                    GlobalUnlock(hMem);
+                                    EmptyClipboard();
+                                    if (SetClipboardData(CF_UNICODETEXT, hMem)) {
+                                        changed = true;
+                                    } else {
+                                        GlobalFree(hMem);
+                                    }
+                                } else {
+                                    GlobalFree(hMem);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } catch (...) {
+        changed = false;
+    }
+    CloseClipboard();
+    return changed;
+}
 
 void SyncStartWithWindowsRegistry(bool enable) {
     (void)enable;
@@ -2789,11 +4939,21 @@ void SyncStartWithWindowsRegistry(bool enable) {
 
 void BringSettingsWindowToFront(HWND hwnd) {
     if (!hwnd || !IsWindow(hwnd)) return;
+    HWND hFg = GetForegroundWindow();
+    const DWORD curTid = GetCurrentThreadId();
+    const DWORD fgTid = (hFg && IsWindow(hFg)) ? GetWindowThreadProcessId(hFg, nullptr) : 0;
+    const bool attached = (fgTid != 0 && fgTid != curTid) ? (AttachThreadInput(fgTid, curTid, TRUE) != FALSE) : false;
+
     ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOWNORMAL);
-    BringWindowToTop(hwnd);
     SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
     SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    BringWindowToTop(hwnd);
     SetForegroundWindow(hwnd);
+    SetActiveWindow(hwnd);
+
+    if (attached) {
+        AttachThreadInput(fgTid, curTid, FALSE);
+    }
 }
 
 bool WakeExistingSettingsWindow() {
@@ -2837,10 +4997,10 @@ void ShowVieLotusFeedbackDialog(HINSTANCE hInstance, HWND hwndParent, const VieL
     }
 
     HDC hdc = GetDC(nullptr);
-    int dpiY = GetDeviceCaps(hdc, LOGPIXELSY);
+    int dpiY = hdc ? GetDeviceCaps(hdc, LOGPIXELSY) : 96;
     int screenW = GetSystemMetrics(SM_CXSCREEN);
     int screenH = GetSystemMetrics(SM_CYSCREEN);
-    ReleaseDC(nullptr, hdc);
+    if (hdc) ReleaseDC(nullptr, hdc);
 
     int clientW = MulDiv(640, dpiY, 96);
     int clientH = MulDiv(468, dpiY, 96);
@@ -2862,14 +5022,17 @@ void ShowVieLotusFeedbackDialog(HINSTANCE hInstance, HWND hwndParent, const VieL
         EnableWindow(hwndParent, FALSE);
     }
 
-    const bool isEn = win_l10n::ResolveWindowsIsEnglish(prefs.uiLanguage);
+    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(prefs.uiLanguage);
+    if (win_l10n::IsRtlUiLanguage(uiLang)) {
+        dwExStyle |= WS_EX_LAYOUTRTL;
+    }
     HWND hwndFb = CreateWindowExW(
         dwExStyle,
         kFeedbackWndClassName,
-        win_l10n::Tr(
-            isEn,
-            L"G\u00F3p \u00FD & B\u00E1o l\u1ED7i \u2014 SenBoard (VieLotus Engine)",
-            L"Feedback & Bugs \u2014 SenBoard (VieLotus Engine)"
+        win_l10n::TrKey(
+            uiLang,
+            L"G\u00F3p \u00FD & B\u00E1o l\u1ED7i \u2014 SenBoard",
+            L"Feedback & Bugs \u2014 SenBoard"
         ),
         dwStyle,
         posX, posY, wndW, wndH,
@@ -2936,23 +5099,32 @@ void ShowVieLotusSettingsDialog(
     RegisterClassExW(&wc);
 
     HDC hdc = GetDC(nullptr);
-    int dpiY = GetDeviceCaps(hdc, LOGPIXELSY);
+    int dpiY = hdc ? GetDeviceCaps(hdc, LOGPIXELSY) : 96;
     int screenW = GetSystemMetrics(SM_CXSCREEN);
     int screenH = GetSystemMetrics(SM_CYSCREEN);
-    ReleaseDC(nullptr, hdc);
+    if (hdc) ReleaseDC(nullptr, hdc);
 
     int clientW = MulDiv(680, dpiY, 96);
-    int clientH = MulDiv(424, dpiY, 96);
+    int clientH = MulDiv(568, dpiY, 96);
 
+    VieLotusWindowsPrefs initPrefs{};
+    LoadVieLotusPrefs(initPrefs);
+    const win_l10n::UiLang initLang = win_l10n::ResolveUiLanguage(initPrefs.uiLanguage);
     DWORD dwStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN | WS_VISIBLE;
-    DWORD dwExStyle = WS_EX_APPWINDOW;
+    DWORD dwExStyle = WS_EX_APPWINDOW | (win_l10n::IsRtlUiLanguage(initLang) ? static_cast<DWORD>(WS_EX_LAYOUTRTL) : 0u);
     RECT rcWnd = { 0, 0, clientW, clientH };
     AdjustWindowRectEx(&rcWnd, dwStyle, FALSE, dwExStyle);
 
     int wndW = rcWnd.right - rcWnd.left;
     int wndH = rcWnd.bottom - rcWnd.top;
-    int posX = (screenW > wndW) ? ((screenW - wndW) / 2) : 100;
-    int posY = (screenH > wndH) ? ((screenH - wndH) / 2) : 100;
+    RECT rcWork = { 0, 0, screenW, screenH };
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &rcWork, 0);
+    int workW = rcWork.right - rcWork.left;
+    int workH = rcWork.bottom - rcWork.top;
+    int posX = rcWork.left + ((workW > wndW) ? ((workW - wndW) / 2) : 0);
+    int posY = rcWork.top + ((workH > wndH) ? ((workH - wndH) / 2) : 0);
+    if (posX < rcWork.left) posX = rcWork.left;
+    if (posY < rcWork.top) posY = rcWork.top;
 
     SettingsDialogInitParams initParams{};
     initParams.onActivateProfiles = onActivateProfiles;
@@ -2960,7 +5132,7 @@ void ShowVieLotusSettingsDialog(
     HWND hwnd = CreateWindowExW(
         dwExStyle,
         kSettingsWndClassName,
-        L"SenBoard (Powered by VieLotus Engine)",
+        L"SenBoard",
         dwStyle,
         posX, posY, wndW, wndH,
         hwndParent, nullptr, appInst, &initParams
@@ -2976,6 +5148,7 @@ void ShowVieLotusSettingsDialog(
         }
     }
 
+    UnregisterClassW(kSettingsWndClassName, appInst);
     if (hClassIconBig) DestroyIcon(hClassIconBig);
     if (hClassIconSm) DestroyIcon(hClassIconSm);
 

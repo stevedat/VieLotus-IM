@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 2.1.2)'
+        description: 'Release version (e.g. 2.1.3)'
         required: false
         default: ''
 
@@ -34,7 +34,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.2}"
+            VERSION="${VERSION:-2.1.3}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -88,7 +88,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.2}"
+            VERSION="${VERSION:-2.1.3}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -171,7 +171,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Sources/VieLotusIM/Info.plist)"
-            VERSION="${VERSION:-2.1.2}"
+            VERSION="${VERSION:-2.1.3}"
             TAG="v${VERSION}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -339,13 +339,11 @@ jobs:
 
           ## What's New in {os.environ["TAG"]}
 
-          - **Multi-Layout & CJK Hardware Keyboard Support (macOS, Windows & Linux):**
-            - **macOS (`VieLotusIM`):** Preserves native hardware keyboard layouts (Japanese JIS, German QWERTZ, French AZERTY, UK ISO, Dvorak, Colemak) instead of unconditionally overriding to `com.apple.keylayout.ABC` (still protects against legacy `com.apple.keylayout.Vietnamese`), enables `TICapsLockLanguageSwitchCapable`, uses layout-aware Command shortcuts (`charactersIgnoringModifiers`), and commits cleanly on JIS Eisu/Kana, dead keys, and non-ASCII European letters.
-            - **Windows TSF:** Translates keystrokes with the thread's real keyboard layout (only falling back to `00000409` on legacy `KBDVNTC`), preserves existing non-Vietnamese `HKCU\Keyboard Layout\Preload\1` and physical substitute KLIDs (JIS `00000411`, Korean `00000412`, DE/FR/UK/Dvorak/US-Intl + native `AltGr`), and ends composition cleanly on CJK IME virtual keys.
-            - **Linux (IBus & Fcitx5):** Switches IBus descriptor to `<layout>default</layout>`, stops hijacking standard European/US-Intl X11 dead keys (`0xFE50..0xFE55`) and EU single-key letters (`é/è/à/ù/ç/ä/ö/ü/ß/ñ`) while keeping full `xkb:vn` support, commits cleanly on JIS/Korean X11 switch keysyms (`0xFF21..0xFF3F`), and detects the system XKB layout for fresh Fcitx5/GNOME/IBus profiles.
-          - **Debian / Ubuntu Multi-DE Install & Activation Hardening:**
-            - Strict GNOME detection excluding Xubuntu/Lubuntu/Kubuntu/Ubuntu-MATE/Ubuntu-Cinnamon/Budgie, consistent IBus vs Fcitx5 backend selection, X11 `GTK_IM_MODULE`/`QT_IM_MODULE`/`XMODIFIERS` + `im-config` sync, KDE Plasma 5 Wayland support, session D-Bus guard for `fcitx5-remote`, zombie-safe `/proc/<pid>/status` checks, unsplit GTK/Qt frontend `Recommends`, and automatic source-build fallback in `install.sh` when `glibc < 2.39` (Debian 12 / Ubuntu 22.04).
-          - **Built on v2.1.1 Pure Vietnamese Core Parity:** Carries forward `docs/PURE_VIETNAMESE_CORE_SPEC.md` + 111 shared Swift/C++20 conformance vectors, unlocked macOS Smart Bilingual toggle (default On), and per-focus Chromium `Direct → Marked Text` fallback on Google Docs.
+          - **Full Desktop Feature Parity Across macOS, Windows & Linux:**
+            - **Advanced Vietnamese Settings (macOS, Windows & Linux):** Modern (`oà, uý`) vs Traditional (`òa, úy`) orthography toggle plus **Extended Telex** (`w → ư` after consonants, e.g. `tw → tư`, `trwongf → trường`, `ddwocj/ddwjoc → được`, `ww` cancels) across all three desktop shells.
+            - **8 Offline Typing Languages (VI / EN / ES / PT / FR / DE / ID / IT):** Powered by the MIT/DFSG-clean UTF-8 NFC `global-latin-autocorrect` lexicon (`2,008` curated pairs) natively in macOS (`DesktopLatinAutoAccentLexicon` + `LanguageSwitchHUD` + per-app memory + `⌃⇧L` / `⌃⌥Space`), Windows TSF, and Linux `libvielotus0` (Debian/Ubuntu enabled by default), with per-language text shortcuts and single-Backspace undo.
+            - **15 UI Languages + Arabic RTL & Portable Sync:** Full 15-language Settings UI across macOS, Windows (with native Arabic RTL layout & 100%-complete `WinL10nCatalog.h`), and Linux, plus offline `.senviet.json` portable macro/quick-phrase sync and SHA-256 verified on-demand desktop updater.
+          - **Built on v2.1.2 Multi-Layout / CJK & Debian Multi-DE Hardening:** Carries forward full JIS/Korean/Chinese/European hardware keyboard preservation across macOS, Windows TSF & Linux IBus/Fcitx5, Debian/Ubuntu multi-DE activation hardening, and `docs/PURE_VIETNAMESE_CORE_SPEC.md` (111 shared Swift/C++20 conformance vectors).
           - Homebrew Tap (macOS): `brew install --cask stevedat/tap/vielotusim` (or `brew upgrade --cask vielotusim`).
 
           ## Swift CLI regression benchmark

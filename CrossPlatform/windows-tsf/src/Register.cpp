@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
 // Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 #include "Register.h"
+#include "BrokerContract.h"
 #include "TsfGameGuardLogic.h"
+#include <sddl.h>
 #include <strsafe.h>
 #include <string>
 #include <vector>
@@ -40,16 +42,16 @@ static const WCHAR c_szSubKeyPrefix[] = L"CLSID\\";
 static const WCHAR c_szInprocServer32[] = L"InprocServer32";
 static const WCHAR c_szThreadingModel[] = L"ThreadingModel";
 static const WCHAR c_szApartment[] = L"Apartment";
-static const WCHAR c_szDesc[] = L"SenBoard (Powered by VieLotus Engine) Text Input Processor";
-static const WCHAR c_szProfileDesc[] = L"Ti\u1EBFng Vi\u1EC7t (SenBoard - Telex)";
-static const WCHAR c_szProfileVniDesc[] = L"Ti\u1EBFng Vi\u1EC7t (SenBoard - VNI)";
+static const WCHAR c_szDesc[] = L"SenBoard Text Input Processor";
+static const WCHAR c_szProfileDesc[] = L"SenBoard";
 
-// Legacy LayoutOrTip strings (98DC, 98DD, 0409 English duplicates, and raw 042A:00000409 / 042A:0000042A layouts)
+// Legacy LayoutOrTip strings (98DC, 98DD, retired dual-profile VNI 8E2A7B45, 0409 English duplicates, and raw 042A layouts)
 static const LPCWSTR kLegacyLayoutOrTipStringsToUninstall[] = {
     L"042A:{C7B08E9D-4762-4C97-8B1F-522197A598DC}{8E2A7B44-5A1F-4B82-9B7C-123456789ABC}",
     L"042A:{C7B08E9D-4762-4C97-8B1F-522197A598DC}{8E2A7B45-5A1F-4B82-9B7C-123456789ABC}",
     L"042A:{C7B08E9D-4762-4C97-8B1F-522197A598DD}{8E2A7B44-5A1F-4B82-9B7C-123456789ABC}",
     L"042A:{C7B08E9D-4762-4C97-8B1F-522197A598DD}{8E2A7B45-5A1F-4B82-9B7C-123456789ABC}",
+    L"042A:{C7B08E9D-4762-4C97-8B1F-522197A598DE}{8E2A7B45-5A1F-4B82-9B7C-123456789ABC}",
     L"0409:{C7B08E9D-4762-4C97-8B1F-522197A598DC}{8E2A7B44-5A1F-4B82-9B7C-123456789ABC}",
     L"0409:{C7B08E9D-4762-4C97-8B1F-522197A598DC}{8E2A7B45-5A1F-4B82-9B7C-123456789ABC}",
     L"0409:{C7B08E9D-4762-4C97-8B1F-522197A598DD}{8E2A7B44-5A1F-4B82-9B7C-123456789ABC}",
@@ -181,6 +183,117 @@ static bool RegisterComServerForView(const WCHAR *szCLSID, const WCHAR *dllPath,
     return true;
 }
 
+static void WriteSddlSecurityDescriptorRegValue(HKEY hKey, LPCWSTR valueName, LPCWSTR sddl) {
+    if (!hKey || !valueName || !sddl) return;
+    PSECURITY_DESCRIPTOR pSd = nullptr;
+    ULONG sdSize = 0;
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &pSd, &sdSize) &&
+        pSd != nullptr && sdSize > 0) {
+        RegSetValueExW(
+            hKey,
+            valueName,
+            0,
+            REG_BINARY,
+            reinterpret_cast<const BYTE *>(pSd),
+            static_cast<DWORD>(sdSize)
+        );
+    }
+    if (pSd) {
+        LocalFree(pSd);
+    }
+}
+
+static void RegisterSettingsBrokerComServer(const std::wstring &settingsExePath) {
+    if (settingsExePath.empty()) return;
+    const DWORD attrs = GetFileAttributesW(settingsExePath.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        return;
+    }
+
+    const std::wstring localServerCmd = L"\"" + settingsExePath + L"\" --com-server";
+    WCHAR szClsidKey[MAX_PATH] = {};
+    WCHAR szLocalServerKey[MAX_PATH] = {};
+    WCHAR szAppIdKey[MAX_PATH] = {};
+    StringCchPrintfW(szClsidKey, MAX_PATH, L"SOFTWARE\\Classes\\CLSID\\%s", vielotus_broker::kClsidSenBoardSettingsBrokerStr);
+    StringCchPrintfW(szLocalServerKey, MAX_PATH, L"SOFTWARE\\Classes\\CLSID\\%s\\LocalServer32", vielotus_broker::kClsidSenBoardSettingsBrokerStr);
+    StringCchPrintfW(szAppIdKey, MAX_PATH, L"SOFTWARE\\Classes\\AppID\\%s", vielotus_broker::kClsidSenBoardSettingsBrokerStr);
+    static const WCHAR kAppIdExeKey[] = L"SOFTWARE\\Classes\\AppID\\VieLotusSettings.exe";
+
+    for (REGSAM view : { static_cast<REGSAM>(KEY_WOW64_64KEY), static_cast<REGSAM>(KEY_WOW64_32KEY) }) {
+        HKEY hClsid = nullptr;
+        if (RegCreateKeyExW(
+                HKEY_LOCAL_MACHINE, szClsidKey, 0, nullptr, REG_OPTION_NON_VOLATILE,
+                KEY_WRITE | view, nullptr, &hClsid, nullptr) == ERROR_SUCCESS && hClsid) {
+            RegSetValueExW(
+                hClsid, nullptr, 0, REG_SZ,
+                reinterpret_cast<const BYTE *>(vielotus_broker::kSenBoardBrokerDesc),
+                static_cast<DWORD>((wcslen(vielotus_broker::kSenBoardBrokerDesc) + 1) * sizeof(WCHAR))
+            );
+            RegSetValueExW(
+                hClsid, L"AppID", 0, REG_SZ,
+                reinterpret_cast<const BYTE *>(vielotus_broker::kClsidSenBoardSettingsBrokerStr),
+                static_cast<DWORD>((wcslen(vielotus_broker::kClsidSenBoardSettingsBrokerStr) + 1) * sizeof(WCHAR))
+            );
+            RegCloseKey(hClsid);
+        }
+
+        HKEY hLocal = nullptr;
+        if (RegCreateKeyExW(
+                HKEY_LOCAL_MACHINE, szLocalServerKey, 0, nullptr, REG_OPTION_NON_VOLATILE,
+                KEY_WRITE | view, nullptr, &hLocal, nullptr) == ERROR_SUCCESS && hLocal) {
+            RegSetValueExW(
+                hLocal, nullptr, 0, REG_SZ,
+                reinterpret_cast<const BYTE *>(localServerCmd.c_str()),
+                static_cast<DWORD>((localServerCmd.size() + 1) * sizeof(WCHAR))
+            );
+            RegCloseKey(hLocal);
+        }
+
+        HKEY hAppId = nullptr;
+        if (RegCreateKeyExW(
+                HKEY_LOCAL_MACHINE, szAppIdKey, 0, nullptr, REG_OPTION_NON_VOLATILE,
+                KEY_WRITE | view, nullptr, &hAppId, nullptr) == ERROR_SUCCESS && hAppId) {
+            RegSetValueExW(
+                hAppId, nullptr, 0, REG_SZ,
+                reinterpret_cast<const BYTE *>(vielotus_broker::kSenBoardBrokerDesc),
+                static_cast<DWORD>((wcslen(vielotus_broker::kSenBoardBrokerDesc) + 1) * sizeof(WCHAR))
+            );
+            WriteSddlSecurityDescriptorRegValue(hAppId, L"LaunchPermission", vielotus_broker::kSenBoardBrokerLaunchSddl);
+            WriteSddlSecurityDescriptorRegValue(hAppId, L"AccessPermission", vielotus_broker::kSenBoardBrokerAccessSddl);
+            RegCloseKey(hAppId);
+        }
+
+        HKEY hAppIdExe = nullptr;
+        if (RegCreateKeyExW(
+                HKEY_LOCAL_MACHINE, kAppIdExeKey, 0, nullptr, REG_OPTION_NON_VOLATILE,
+                KEY_WRITE | view, nullptr, &hAppIdExe, nullptr) == ERROR_SUCCESS && hAppIdExe) {
+            RegSetValueExW(
+                hAppIdExe, L"AppID", 0, REG_SZ,
+                reinterpret_cast<const BYTE *>(vielotus_broker::kClsidSenBoardSettingsBrokerStr),
+                static_cast<DWORD>((wcslen(vielotus_broker::kClsidSenBoardSettingsBrokerStr) + 1) * sizeof(WCHAR))
+            );
+            RegCloseKey(hAppIdExe);
+        }
+    }
+}
+
+static void UnregisterSettingsBrokerComServer() {
+    WCHAR szClsidKey[MAX_PATH] = {};
+    WCHAR szLocalServerKey[MAX_PATH] = {};
+    WCHAR szAppIdKey[MAX_PATH] = {};
+    StringCchPrintfW(szClsidKey, MAX_PATH, L"SOFTWARE\\Classes\\CLSID\\%s", vielotus_broker::kClsidSenBoardSettingsBrokerStr);
+    StringCchPrintfW(szLocalServerKey, MAX_PATH, L"SOFTWARE\\Classes\\CLSID\\%s\\LocalServer32", vielotus_broker::kClsidSenBoardSettingsBrokerStr);
+    StringCchPrintfW(szAppIdKey, MAX_PATH, L"SOFTWARE\\Classes\\AppID\\%s", vielotus_broker::kClsidSenBoardSettingsBrokerStr);
+    static const WCHAR kAppIdExeKey[] = L"SOFTWARE\\Classes\\AppID\\VieLotusSettings.exe";
+
+    for (REGSAM view : { static_cast<REGSAM>(KEY_WOW64_64KEY), static_cast<REGSAM>(KEY_WOW64_32KEY) }) {
+        RegDeleteKeyExW(HKEY_LOCAL_MACHINE, szLocalServerKey, view, 0);
+        RegDeleteKeyExW(HKEY_LOCAL_MACHINE, szClsidKey, view, 0);
+        RegDeleteKeyExW(HKEY_LOCAL_MACHINE, szAppIdKey, view, 0);
+        RegDeleteKeyExW(HKEY_LOCAL_MACHINE, kAppIdExeKey, view, 0);
+    }
+}
+
 HRESULT RegisterServer() {
     WCHAR szCLSID[CLSID_STRLEN + 1];
     if (!CLSIDToString(CLSID_VieLotusTIP, szCLSID)) {
@@ -198,18 +311,27 @@ HRESULT RegisterServer() {
     }
     // Also register the sibling 32-bit (x86) TIP DLL under WOW6432Node so 32-bit apps
     // (e.g. 32-bit Zalo PC, Steam, legacy Win32 apps) can load VieLotusTIP32.dll in-process.
+    // Note: HKLM\SOFTWARE\Microsoft\CTF\TIP is a WOW64 Shared registry key on Windows,
+    // so only SOFTWARE\Classes\CLSID\{CLSID} needs separate 64-bit and 32-bit views.
     std::wstring dllDir(szFilePath);
     size_t slashPos = dllDir.find_last_of(L"\\/");
     if (slashPos != std::wstring::npos) {
-        std::wstring dll32Path = dllDir.substr(0, slashPos + 1) + L"VieLotusTIP32.dll";
+        const std::wstring baseDir = dllDir.substr(0, slashPos + 1);
+        const std::wstring dll32Path = baseDir + L"VieLotusTIP32.dll";
         DWORD attrs32 = GetFileAttributesW(dll32Path.c_str());
         if (attrs32 != INVALID_FILE_ATTRIBUTES && !(attrs32 & FILE_ATTRIBUTE_DIRECTORY)) {
             RegisterComServerForView(szCLSID, dll32Path.c_str(), KEY_WOW64_32KEY);
         }
+        RegisterSettingsBrokerComServer(baseDir + L"VieLotusSettings.exe");
     }
 #else
     if (!RegisterComServerForView(szCLSID, szFilePath, KEY_WOW64_32KEY)) {
         return E_FAIL;
+    }
+    std::wstring dllDir(szFilePath);
+    size_t slashPos = dllDir.find_last_of(L"\\/");
+    if (slashPos != std::wstring::npos) {
+        RegisterSettingsBrokerComServer(dllDir.substr(0, slashPos + 1) + L"VieLotusSettings.exe");
     }
 #endif
 
@@ -246,6 +368,7 @@ HRESULT UnregisterServer() {
         RegDeleteKeyExW(HKEY_LOCAL_MACHINE, szInprocKey, view, 0);
         RegDeleteKeyExW(HKEY_LOCAL_MACHINE, szRootKey, view, 0);
     }
+    UnregisterSettingsBrokerComServer();
 
     return S_OK;
 }
@@ -304,13 +427,14 @@ static void CleanupLegacyClsid98DC() {
         pCategoryMgr->Release();
     }
 
-    // Remove legacy 0409 (English) profiles from current CLSID if previously registered
+    // Remove legacy 0409 (English) profiles and retired dual-profile VNI GUID from current CLSID
     ITfInputProcessorProfiles *pCurProfiles = nullptr;
     if (SUCCEEDED(CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr, CLSCTX_INPROC_SERVER, IID_ITfInputProcessorProfiles, reinterpret_cast<void **>(&pCurProfiles))) && pCurProfiles) {
         ITfInputProcessorProfileMgr *pCurMgr = nullptr;
         if (SUCCEEDED(pCurProfiles->QueryInterface(IID_ITfInputProcessorProfileMgr, reinterpret_cast<void **>(&pCurMgr))) && pCurMgr) {
             pCurMgr->UnregisterProfile(CLSID_VieLotusTIP, EN_US_LANGID, GUID_VieLotusProfile, 0);
             pCurMgr->UnregisterProfile(CLSID_VieLotusTIP, EN_US_LANGID, GUID_VieLotusProfileVNI, 0);
+            pCurMgr->UnregisterProfile(CLSID_VieLotusTIP, VI_LANGID, GUID_VieLotusProfileVNI, 0);
             pCurMgr->Release();
         }
         pCurProfiles->Release();
@@ -331,9 +455,6 @@ static void CleanupLegacyClsid98DC() {
 HRESULT RegisterProfiles() {
     CleanupLegacyClsid98DC();
 
-    bool preferVni = false;
-    LoadPersistedVniPreference(preferVni);
-
     WCHAR szFilePath[MAX_PATH] = {0};
     GetModuleFileNameW(g_hInst, szFilePath, MAX_PATH);
     ULONG cchFile = static_cast<ULONG>(wcslen(szFilePath));
@@ -353,25 +474,15 @@ HRESULT RegisterProfiles() {
                 cchFile,
                 0
             );
-            pProfiles->AddLanguageProfile(
-                CLSID_VieLotusTIP,
-                VI_LANGID,
-                GUID_VieLotusProfileVNI,
-                c_szProfileVniDesc,
-                static_cast<ULONG>(wcslen(c_szProfileVniDesc)),
-                szFilePath,
-                cchFile,
-                0
-            );
             pProfiles->EnableLanguageProfile(CLSID_VieLotusTIP, VI_LANGID, GUID_VieLotusProfile, TRUE);
-            pProfiles->EnableLanguageProfile(CLSID_VieLotusTIP, VI_LANGID, GUID_VieLotusProfileVNI, TRUE);
-            pProfiles->EnableLanguageProfileByDefault(CLSID_VieLotusTIP, VI_LANGID, GUID_VieLotusProfile, preferVni ? FALSE : TRUE);
-            pProfiles->EnableLanguageProfileByDefault(CLSID_VieLotusTIP, VI_LANGID, GUID_VieLotusProfileVNI, preferVni ? TRUE : FALSE);
+            pProfiles->EnableLanguageProfileByDefault(CLSID_VieLotusTIP, VI_LANGID, GUID_VieLotusProfile, TRUE);
         }
 
         ITfInputProcessorProfileMgr *pProfileMgr = nullptr;
         if (SUCCEEDED(pProfiles->QueryInterface(IID_ITfInputProcessorProfileMgr, reinterpret_cast<void **>(&pProfileMgr))) && pProfileMgr) {
             HKL hklSubstitute = ResolveUserSubstituteHklForVi();
+            pProfileMgr->UnregisterProfile(CLSID_VieLotusTIP, VI_LANGID, GUID_VieLotusProfileVNI, 0);
+            pProfileMgr->UnregisterProfile(CLSID_VieLotusTIP, EN_US_LANGID, GUID_VieLotusProfileVNI, 0);
             pProfileMgr->RegisterProfile(
                 CLSID_VieLotusTIP,
                 VI_LANGID,
@@ -383,21 +494,7 @@ HRESULT RegisterProfiles() {
                 0,
                 hklSubstitute,
                 0,
-                preferVni ? FALSE : TRUE,
-                0
-            );
-            pProfileMgr->RegisterProfile(
-                CLSID_VieLotusTIP,
-                VI_LANGID,
-                GUID_VieLotusProfileVNI,
-                c_szProfileVniDesc,
-                static_cast<ULONG>(wcslen(c_szProfileVniDesc)),
-                szFilePath,
-                cchFile,
-                0,
-                hklSubstitute,
-                0,
-                preferVni ? TRUE : FALSE,
+                TRUE,
                 0
             );
             pProfileMgr->Release();
@@ -408,8 +505,8 @@ HRESULT RegisterProfiles() {
     return hr;
 }
 
-static void EnsureVietnameseUserProfileLanguage(bool preferVni) {
-    LPCWSTR preferredTipString = preferVni ? kTipVniLayoutString : kTipTelexLayoutString;
+static void EnsureVietnameseUserProfileLanguage() {
+    LPCWSTR preferredTipString = kTipTelexLayoutString;
 
     HKEY hUserProfile = nullptr;
     if (RegCreateKeyExW(
@@ -514,8 +611,7 @@ static void EnsureVietnameseUserProfileLanguage(bool preferVni) {
         for (LPCWSTR tip : kLegacyLayoutOrTipStringsToUninstall) {
             RegDeleteValueW(hViKey, tip);
         }
-        WriteRegDwordLocal(hViKey, kTipTelexLayoutString, preferVni ? 2u : 1u);
-        WriteRegDwordLocal(hViKey, kTipVniLayoutString, preferVni ? 1u : 2u);
+        WriteRegDwordLocal(hViKey, kTipTelexLayoutString, 1u);
         RegCloseKey(hViKey);
     }
 
@@ -588,17 +684,12 @@ static void EnsureVietnameseUserProfileLanguage(bool preferVni) {
 HRESULT ActivateUserProfiles(bool forceLangListSync) {
     CleanupLegacyClsid98DC();
 
-    VieLotusWindowsPrefs prefs{};
-    LoadVieLotusPrefs(prefs);
-
-    bool preferVni = prefs.isVni;
-    const GUID &preferredGuid = preferVni ? GUID_VieLotusProfileVNI : GUID_VieLotusProfile;
-    const GUID &otherGuid = preferVni ? GUID_VieLotusProfile : GUID_VieLotusProfileVNI;
-    LPCWSTR preferredTipString = preferVni ? kTipVniLayoutString : kTipTelexLayoutString;
-    LPCWSTR otherTipString = preferVni ? kTipTelexLayoutString : kTipVniLayoutString;
+    const GUID &preferredGuid = GUID_VieLotusProfile;
+    LPCWSTR preferredTipString = kTipTelexLayoutString;
 
     (void)forceLangListSync;
-    EnsureVietnameseUserProfileLanguage(preferVni);
+    EnsurePrefsRegistryAppContainerReadable();
+    EnsureVietnameseUserProfileLanguage();
 
     HMODULE hInputDll = LoadLibraryExW(L"input.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (hInputDll) {
@@ -611,7 +702,6 @@ HRESULT ActivateUserProfiles(bool forceLangListSync) {
             for (LPCWSTR tip : kLegacyLayoutOrTipStringsToUninstall) {
                 pfnInstallLayoutOrTipUserReg(nullptr, nullptr, nullptr, tip, ILOT_UNINSTALL);
             }
-            pfnInstallLayoutOrTipUserReg(nullptr, nullptr, nullptr, otherTipString, 0);
             pfnInstallLayoutOrTipUserReg(nullptr, nullptr, nullptr, preferredTipString, 0);
         }
         FARPROC rawInstall = GetProcAddress(hInputDll, "InstallLayoutOrTip");
@@ -620,7 +710,6 @@ HRESULT ActivateUserProfiles(bool forceLangListSync) {
             for (LPCWSTR tip : kLegacyLayoutOrTipStringsToUninstall) {
                 pfnInstallLayoutOrTip(tip, ILOT_UNINSTALL);
             }
-            pfnInstallLayoutOrTip(otherTipString, 0);
             pfnInstallLayoutOrTip(preferredTipString, 0);
         }
         FARPROC rawSetDef = GetProcAddress(hInputDll, "SetDefaultLayoutOrTip");
@@ -631,6 +720,10 @@ HRESULT ActivateUserProfiles(bool forceLangListSync) {
         }
         FreeLibrary(hInputDll);
     }
+
+    // Re-assert User Profile vi-VN & InputMethodOverride after input.dll ILOT_UNINSTALL sweeps
+    // so Windows 10/11 reliably restores SenBoard as the active input method across reboots.
+    EnsureVietnameseUserProfileLanguage();
 
     HKL hklViUs = LoadKeyboardLayoutW(L"0000042a", KLF_SUBSTITUTE_OK | KLF_ACTIVATE | KLF_SETFORPROCESS);
     if (!hklViUs) {
@@ -643,10 +736,10 @@ HRESULT ActivateUserProfiles(bool forceLangListSync) {
         ITfInputProcessorProfileMgr *pProfileMgr = nullptr;
         pProfiles->QueryInterface(IID_ITfInputProcessorProfileMgr, reinterpret_cast<void **>(&pProfileMgr));
 
-        pProfiles->EnableLanguageProfile(CLSID_VieLotusTIP, VI_LANGID, GUID_VieLotusProfile, TRUE);
-        pProfiles->EnableLanguageProfile(CLSID_VieLotusTIP, VI_LANGID, GUID_VieLotusProfileVNI, TRUE);
+        pProfiles->EnableLanguageProfile(CLSID_VieLotusTIP, VI_LANGID, GUID_VieLotusProfileVNI, FALSE);
+        pProfiles->EnableLanguageProfileByDefault(CLSID_VieLotusTIP, VI_LANGID, GUID_VieLotusProfileVNI, FALSE);
+        pProfiles->EnableLanguageProfile(CLSID_VieLotusTIP, VI_LANGID, preferredGuid, TRUE);
         pProfiles->EnableLanguageProfileByDefault(CLSID_VieLotusTIP, VI_LANGID, preferredGuid, TRUE);
-        pProfiles->EnableLanguageProfileByDefault(CLSID_VieLotusTIP, VI_LANGID, otherGuid, FALSE);
         pProfiles->SetDefaultLanguageProfile(VI_LANGID, CLSID_VieLotusTIP, preferredGuid);
         pProfiles->ChangeCurrentLanguage(VI_LANGID);
         pProfiles->ActivateLanguageProfile(CLSID_VieLotusTIP, VI_LANGID, preferredGuid);
@@ -762,6 +855,22 @@ HRESULT RegisterCategories() {
             pCategoryMgr->RegisterCategory(CLSID_VieLotusTIP, cat, CLSID_VieLotusTIP);
         }
         pCategoryMgr->Release();
+    }
+    static const CLSID kClsidDisplayAttrMgr = {
+        0x3ce74de4, 0x53d3, 0x4d74, { 0x8b, 0x83, 0x43, 0x1b, 0x38, 0x28, 0xba, 0x53 }
+    };
+    static const IID kIidDisplayAttrMgr = {
+        0x8ded7393, 0x5db1, 0x475c, { 0x9e, 0x71, 0xa3, 0x91, 0x11, 0xb0, 0xff, 0x67 }
+    };
+    ITfDisplayAttributeMgr *pDisplayAttrMgr = nullptr;
+    if (SUCCEEDED(CoCreateInstance(
+            kClsidDisplayAttrMgr,
+            nullptr,
+            CLSCTX_INPROC_SERVER,
+            kIidDisplayAttrMgr,
+            reinterpret_cast<void **>(&pDisplayAttrMgr))) && pDisplayAttrMgr) {
+        pDisplayAttrMgr->OnUpdateInfo();
+        pDisplayAttrMgr->Release();
     }
     return hr;
 }

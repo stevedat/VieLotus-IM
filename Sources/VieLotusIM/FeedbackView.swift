@@ -30,7 +30,7 @@ enum VieLotusFeedbackKind: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .wordBug:
-            return L10n.tr("Lỗi gõ từ / Song ngữ", "Word / Bilingual Bug")
+            return L10n.tr("Lỗi gõ từ / Đa ngôn ngữ", "Typing / Language Bug")
         case .appCompat:
             return L10n.tr("Tương thích App / Web", "App / Web Compatibility")
         case .featureRequest:
@@ -40,23 +40,23 @@ enum VieLotusFeedbackKind: String, CaseIterable, Identifiable {
         }
     }
 
-    func localizedTitle(_ isEnglish: Bool) -> String {
+    func localizedTitle(_ language: ResolvedUILanguage) -> String {
         switch self {
         case .wordBug:
-            return isEnglish ? "Word / Bilingual Bug" : "Lỗi gõ từ / Song ngữ"
+            return L10n.tr("Lỗi gõ từ / Đa ngôn ngữ", "Typing / Language Bug", language: language)
         case .appCompat:
-            return isEnglish ? "App / Web Compatibility" : "Tương thích App / Web"
+            return L10n.tr("Tương thích App / Web", "App / Web Compatibility", language: language)
         case .featureRequest:
-            return isEnglish ? "Feature Request" : "Đề xuất tính năng"
+            return L10n.tr("Đề xuất tính năng", "Feature Request", language: language)
         case .general:
-            return isEnglish ? "General Feedback" : "Góp ý chung"
+            return L10n.tr("Góp ý chung", "General Feedback", language: language)
         }
     }
 
-    var githubLabelPrefix: String {
+    var reportLabelPrefix: String {
         switch self {
         case .wordBug:
-            return "[Word/Bilingual Bug]"
+            return "[Typing/Language Bug]"
         case .appCompat:
             return "[App/Web Compat]"
         case .featureRequest:
@@ -69,6 +69,7 @@ enum VieLotusFeedbackKind: String, CaseIterable, Identifiable {
 
 struct FeedbackSheetView: View {
     @ObservedObject var prefs: Preferences
+    @Environment(\.colorScheme) private var colorScheme
     let onClose: () -> Void
 
     @State private var selectedKind: VieLotusFeedbackKind = .wordBug
@@ -82,28 +83,35 @@ struct FeedbackSheetView: View {
     @State private var showDiagnosticPreview: Bool = false
     @State private var statusBanner: String? = nil
 
-    static let githubIssuesNewURL = "https://github.com/stevedat/VieLotus-IM/issues/new"
-    static let communityZaloURL = "https://zalo.me/g/6wwyvywyvhsb0n6rwkze"
-    static let supportEmail = "eduflows.app@gmail.com"
+    static let feedbackPortalURL = "https://senboard.app/feedback"
+    static let supportPortalURL = "https://senboard.app/support"
+    static let supportEmail = "support@youpersona.com"
+
+    private var brandAccent: Color {
+        colorScheme == .dark
+            ? Color(red: 0.463, green: 0.875, blue: 0.722)
+            : Color(red: 0.043, green: 0.302, blue: 0.263)
+    }
 
     private var inputMethodTitle: String {
         prefs.inputMethod == .vni ? "VNI" : "Telex"
     }
 
     private var systemBadgeText: String {
-        "SenBoard (VieLotus Engine) v\(AppInfo.appVersion) (\(AppInfo.buildNumber)) • macOS \(AppInfo.osVersionString) • \(AppInfo.architecture) • \(inputMethodTitle)"
+        "SenBoard v\(AppInfo.appVersion) (\(AppInfo.buildNumber)) • macOS \(AppInfo.osVersionString) • \(AppInfo.architecture) • \(prefs.desktopTypingLanguage.shortBadge) (\(inputMethodTitle))"
     }
 
     private var imeDiagnosticBlock: String {
         let tis = InputSourceDoctor.inspect()
         let overrides = prefs.appModeOverrides
         var lines: [String] = []
+        lines.append("- **Ngôn ngữ gõ (Typing Language):** `\(prefs.desktopTypingLanguage.rawValue)` (autoAccent=`\(prefs.latinAutoAccentEnabled)`, ring=`\(prefs.enabledDesktopLanguages.map(\.rawValue).joined(separator: ","))`)")
         lines.append("- **Kiểu gõ (Input Method):** `\(inputMethodTitle)` (`\(prefs.grammarProfile.rawValue)`)")
         lines.append("- **Song ngữ thông minh (Smart Bilingual):** `\(prefs.smartBilingual ? "On / Bật" : "Off / Tắt")`")
         lines.append("- **Chính tả chuẩn mới (oà, uý):** `\(prefs.modernOrthography ? "On / Bật" : "Off / Tắt")`")
         lines.append("- **Tối ưu Terminal Direct:** `\(prefs.terminalDirectMode ? "On / Bật" : "Off / Tắt")`")
         lines.append("- **Chế độ hiển thị (Presentation Mode):** `\(prefs.presentationModePreference.rawValue)`")
-        lines.append("- **Trạng thái TIS Input Source:** `\(tis.localizedSummaryTitle(isEnglish: prefs.isEnglishUI)) (conflict=\(tis.hasAnyInputConflict))`")
+        lines.append("- **Trạng thái TIS Input Source:** `\(tis.localizedSummaryTitle(language: prefs.resolvedUILanguage)) (conflict=\(tis.hasAnyInputConflict))`")
         lines.append("- **Số lượng cụm gõ tắt (Macros):** `\(MacroEngine.shared.getMacroEntries().count)`")
         if overrides.isEmpty {
             lines.append("- **Tuỳ chỉnh theo ứng dụng (App Overrides):** `\(prefs.tr("Mặc định tự động", "Automatic")) (0 overrides)`")
@@ -126,18 +134,21 @@ struct FeedbackSheetView: View {
 
         let headerTopic: String
         if !trimmedKeys.isEmpty {
-            headerTopic = prefs.tr(
-                "Gõ `\(trimmedKeys)` ra `\(trimmedActual.isEmpty ? "?" : trimmedActual)` (mong muốn `\(trimmedExpected.isEmpty ? "?" : trimmedExpected)`)",
-                "Typed `\(trimmedKeys)` -> `\(trimmedActual.isEmpty ? "?" : trimmedActual)` (expected `\(trimmedExpected.isEmpty ? "?" : trimmedExpected)`)"
+            headerTopic = prefs.fmt(
+                "Gõ `%@` ra `%@` (mong muốn `%@`)",
+                "Typed `%@` -> `%@` (expected `%@`)",
+                trimmedKeys,
+                trimmedActual.isEmpty ? "?" : trimmedActual,
+                trimmedExpected.isEmpty ? "?" : trimmedExpected
             )
         } else if !trimmedTopic.isEmpty {
             headerTopic = trimmedTopic
         } else {
-            headerTopic = selectedKind.localizedTitle(prefs.isEnglishUI)
+            headerTopic = selectedKind.localizedTitle(prefs.resolvedUILanguage)
         }
 
         var lines: [String] = []
-        lines.append("### \(selectedKind.githubLabelPrefix) \(headerTopic)")
+        lines.append("### \(selectedKind.reportLabelPrefix) \(headerTopic)")
         lines.append("")
 
         if !trimmedKeys.isEmpty || !trimmedActual.isEmpty || !trimmedExpected.isEmpty {
@@ -181,9 +192,12 @@ struct FeedbackSheetView: View {
 
         let summary: String
         if !trimmedKeys.isEmpty {
-            summary = prefs.tr(
-                "Gõ \"\(trimmedKeys)\" ra \"\(trimmedActual.isEmpty ? "?" : trimmedActual)\" (mong muốn \"\(trimmedExpected.isEmpty ? "?" : trimmedExpected)\")",
-                "Typed \"\(trimmedKeys)\" -> \"\(trimmedActual.isEmpty ? "?" : trimmedActual)\" (expected \"\(trimmedExpected.isEmpty ? "?" : trimmedExpected)\")"
+            summary = prefs.fmt(
+                "Gõ \"%@\" ra \"%@\" (mong muốn \"%@\")",
+                "Typed \"%@\" -> \"%@\" (expected \"%@\")",
+                trimmedKeys,
+                trimmedActual.isEmpty ? "?" : trimmedActual,
+                trimmedExpected.isEmpty ? "?" : trimmedExpected
             )
         } else if !trimmedTopic.isEmpty {
             summary = trimmedTopic
@@ -191,9 +205,9 @@ struct FeedbackSheetView: View {
             let firstLine = trimmedMsg.components(separatedBy: .newlines).first ?? trimmedMsg
             summary = String(firstLine.prefix(64))
         } else {
-            summary = selectedKind.localizedTitle(prefs.isEnglishUI)
+            summary = selectedKind.localizedTitle(prefs.resolvedUILanguage)
         }
-        return "\(selectedKind.githubLabelPrefix) \(summary) (v\(AppInfo.appVersion))"
+        return "\(selectedKind.reportLabelPrefix) \(summary) (v\(AppInfo.appVersion))"
     }
 
     var body: some View {
@@ -202,14 +216,14 @@ struct FeedbackSheetView: View {
             HStack(spacing: 10) {
                 Image(systemName: "bubble.left.and.text.bubble.right.fill")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.indigo)
+                    .foregroundStyle(brandAccent)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(prefs.tr("Góp ý & Báo lỗi nhanh", "Quick Feedback & Bug Report"))
                         .font(.system(size: 16, weight: .semibold))
                     Text(prefs.tr(
-                        "Báo lỗi gõ từ song ngữ, tương thích ứng dụng hoặc đề xuất tính năng mới.",
-                        "Report bilingual typing issues, app compatibility bugs, or suggest new features."
+                        "Báo lỗi gõ đa ngôn ngữ, tương thích ứng dụng hoặc đề xuất tính năng mới.",
+                        "Report multilingual typing issues, app compatibility bugs, or suggest features."
                     ))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
@@ -258,7 +272,7 @@ struct FeedbackSheetView: View {
                             HStack(spacing: 5) {
                                 Image(systemName: kind.iconName)
                                     .font(.system(size: 11))
-                                Text(kind.localizedTitle(prefs.isEnglishUI))
+                                Text(kind.localizedTitle(prefs.resolvedUILanguage))
                                     .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
                                     .lineLimit(1)
                             }
@@ -266,26 +280,26 @@ struct FeedbackSheetView: View {
                             .padding(.vertical, 6)
                             .background(
                                 RoundedRectangle(cornerRadius: 7)
-                                    .fill(isSelected ? Color.indigo.opacity(0.16) : Color(NSColor.controlBackgroundColor))
+                                    .fill(isSelected ? brandAccent.opacity(0.16) : Color(NSColor.controlBackgroundColor))
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 7)
-                                    .stroke(isSelected ? Color.indigo.opacity(0.55) : Color.primary.opacity(0.08), lineWidth: 1)
+                                    .stroke(isSelected ? brandAccent.opacity(0.55) : Color.primary.opacity(0.08), lineWidth: 1)
                             )
-                            .foregroundStyle(isSelected ? Color.indigo : Color.primary)
+                            .foregroundStyle(isSelected ? brandAccent : Color.primary)
                         }
                         .buttonStyle(.plain)
                     }
                 }
             }
 
-            // Structured Word Report Row (for Word / Bilingual or App Compat bugs)
+            // Structured Word Report Row
             if selectedKind == .wordBug || selectedKind == .appCompat {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(prefs.tr("Phím đã gõ (Tuỳ chọn)", "Typed Keys (Optional)"))
                             .font(.system(size: 11, weight: .medium))
-                        TextField(prefs.tr("VD: just, cos...", "e.g. just, cos..."), text: $typedKeys)
+                        TextField(prefs.tr("VD: just, manana, truong...", "e.g. just, manana, truong..."), text: $typedKeys)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 12, design: .monospaced))
                     }
@@ -301,7 +315,7 @@ struct FeedbackSheetView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(prefs.tr("Mong muốn đúng", "Expected Output"))
                             .font(.system(size: 11, weight: .medium))
-                        TextField(prefs.tr("VD: just...", "e.g. just..."), text: $expectedOutput)
+                        TextField(prefs.tr("VD: just, mañana...", "e.g. just, mañana..."), text: $expectedOutput)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 12, design: .monospaced))
                     }
@@ -313,7 +327,7 @@ struct FeedbackSheetView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(prefs.tr("Ứng dụng / Trang web hoặc Chủ đề (Tuỳ chọn)", "App / Website or Topic (Optional)"))
                         .font(.system(size: 11.5, weight: .medium))
-                    TextField(prefs.tr("VD: Safari, Zalo, Chrome, Ghostty, VS Code...", "e.g. Safari, Chrome, Ghostty, VS Code..."), text: $appOrTopic)
+                    TextField(prefs.tr("VD: Safari, Chrome, Ghostty, VS Code, Slack...", "e.g. Safari, Chrome, Ghostty, VS Code, Slack..."), text: $appOrTopic)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 12))
                 }
@@ -371,7 +385,7 @@ struct FeedbackSheetView: View {
                     }
                     .buttonStyle(.plain)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.indigo)
+                    .foregroundStyle(brandAccent)
                 }
 
                 if showDiagnosticPreview {
@@ -410,7 +424,7 @@ struct FeedbackSheetView: View {
 
             Divider()
 
-            // Action Buttons (Copy, Zalo Community, Email, GitHub 1-Click)
+            // Action Buttons
             HStack(spacing: 8) {
                 Button {
                     copyReportToClipboard()
@@ -420,21 +434,6 @@ struct FeedbackSheetView: View {
                     )
                 } label: {
                     Label(prefs.tr("Sao chép", "Copy"), systemImage: "doc.on.doc")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.regular)
-
-                Button {
-                    copyReportToClipboard()
-                    statusBanner = prefs.tr(
-                        "Đã chép báo cáo vào Clipboard! Hãy nhấn ⌘V (Dán) vào nhóm Zalo Hỗ trợ.",
-                        "Copied report to Clipboard! Paste (⌘V) it into the Zalo support group."
-                    )
-                    if let url = URL(string: Self.communityZaloURL) {
-                        NSWorkspace.shared.open(url)
-                    }
-                } label: {
-                    Label(prefs.tr("Chép & Mở Zalo", "Copy & Open Zalo"), systemImage: "bubble.left.and.bubble.right.fill")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.regular)
@@ -457,33 +456,49 @@ struct FeedbackSheetView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.regular)
 
+                Button {
+                    if let url = URL(string: Self.supportPortalURL) {
+                        NSWorkspace.shared.open(url)
+                    }
+                } label: {
+                    Label(prefs.tr("Hỗ trợ", "Support"), systemImage: "questionmark.circle")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
+
                 Spacer()
 
                 Button {
                     copyReportToClipboard()
-                    var comps = URLComponents(string: Self.githubIssuesNewURL)
-                    comps?.queryItems = [
-                        URLQueryItem(name: "title", value: compiledIssueTitle),
-                        URLQueryItem(name: "body", value: compiledMarkdownReport)
-                    ]
-                    if let url = comps?.url {
-                        NSWorkspace.shared.open(url)
-                    }
+                    let url = AppInfo.feedbackURL(
+                        platform: "macos",
+                        inputMethod: inputMethodTitle,
+                        smartBilingual: prefs.smartBilingual,
+                        typedKeys: typedKeys,
+                        actualOutput: actualOutput,
+                        expectedOutput: expectedOutput,
+                        targetApp: appOrTopic,
+                        kind: selectedKind.rawValue,
+                        message: message,
+                        email: contactEmail
+                    )
+                    NSWorkspace.shared.open(url)
                     statusBanner = prefs.tr(
-                        "Đã mở GitHub Issues (điền sẵn thông số) và sao chép dự phòng vào Clipboard!",
-                        "Opened GitHub Issues with prefilled report and copied a backup to Clipboard!"
+                        "Đã mở senboard.app/feedback và sao chép báo cáo vào Clipboard (⌘V để dán)!",
+                        "Opened senboard.app/feedback and copied report to Clipboard (⌘V to paste)!"
                     )
                 } label: {
-                    Label(prefs.tr("Gửi lên GitHub Issues", "Submit to GitHub Issues"), systemImage: "paperplane.fill")
+                    Label(prefs.tr("Gửi qua senboard.app", "Submit on senboard.app"), systemImage: "paperplane.fill")
                         .font(.system(size: 12, weight: .semibold))
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.indigo)
+                .tint(brandAccent)
                 .controlSize(.regular)
             }
         }
         .padding(18)
         .frame(width: 660)
+        .environment(\.layoutDirection, prefs.resolvedUILanguage.isRTL ? .rightToLeft : .leftToRight)
     }
 
     private func copyReportToClipboard() {

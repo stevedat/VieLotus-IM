@@ -22,12 +22,13 @@ Comment:
 Files: Sources/VieLotusCoreWindows/lexicon/*
        Sources/VieLotusCoreWindows/prebuilt/VieLotusLexicon/WindowsNativeLexiconGenerated.inc
        Sources/VieLotusCoreWindows/scripts/generate_lexicon_hashes.py
+       Sources/VieLotusCore/Resources/global-latin-autocorrect.txt
        scripts/audit_telex_lexicon.py
 Copyright: 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 License: Expat
 Comment:
  Canonical UTF-8 (Unicode NFC) plaintext lexicon wordlists
- (00_initial_onsets.txt through 11_extended_english_escapes.txt documented in
+ (00_initial_onsets.txt through 12_global_latin_autocorrect.txt documented in
  Sources/VieLotusCoreWindows/lexicon/README.md), deterministic offline 64-bit
  FNV-1a build-time table generator (scripts/generate_lexicon_hashes.py),
  reference generated header (prebuilt/.../WindowsNativeLexiconGenerated.inc),

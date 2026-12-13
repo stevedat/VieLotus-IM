@@ -19,11 +19,11 @@ final class VieLotusIMAppDelegate: NSObject, NSApplicationDelegate {
         let connectionName = Bundle.main.infoDictionary?["InputMethodConnectionName"] as? String ?? "org.vielotus.inputmethod.VieLotusIM_Connection"
         let bundleID = Bundle.main.bundleIdentifier ?? "org.vielotus.inputmethod.VieLotusIM"
         server = IMKServer(name: connectionName, bundleIdentifier: bundleID)
-        NSLog("VieLotusIM (Sen Việt): InputMethodKit server started synchronously with connection: \(connectionName), bundleID: \(bundleID)")
+        NSLog("SenBoard (VieLotusIM): InputMethodKit server started synchronously with connection: \(connectionName), bundleID: \(bundleID)")
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSLog("VieLotusIM (Sen Việt): Application finished launching and ready for input")
+        NSLog("SenBoard (VieLotusIM): Application finished launching and ready for input")
 
         // Pre-warm NaturalLanguage recognizer & bilingual lookup tables off the main thread
         SmartBilingualDetector.warmUpModelsAsync()
@@ -41,7 +41,7 @@ final class VieLotusIMAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        NSLog("VieLotusIM (Sen Việt): InputMethodKit server terminating")
+        NSLog("SenBoard (VieLotusIM): InputMethodKit server terminating")
         memoryPressureSource?.cancel()
         memoryPressureSource = nil
         CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)

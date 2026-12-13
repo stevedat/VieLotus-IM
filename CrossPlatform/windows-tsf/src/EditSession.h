@@ -15,9 +15,16 @@ public:
         bool bKeepComposition = false,
         ITfComposition **ppComposition = nullptr,
         ITfContext **ppCompositionContext = nullptr,
-        ITfCompositionSink *pCompositionSink = nullptr
+        ITfCompositionSink *pCompositionSink = nullptr,
+        bool bAutoGuardInputScope = false,
+        TfGuidAtom displayAttrAtom = TF_INVALID_GUIDATOM,
+        const bool *pOwnerActive = nullptr,
+        bool bAllowClearSelectionRetry = false,
+        bool bIsCuasTransitory = false
     );
     virtual ~CEditSession();
+
+    void DisableClearSelectionRetry() { m_bAllowClearSelectionRetry = false; }
 
     // IUnknown
     STDMETHODIMP QueryInterface(REFIID riid, void **ppvObj) override;
@@ -32,6 +39,15 @@ public:
     HRESULT GetSetTextHr() const { return m_hrSetText; }
     bool WasExecuted() const { return m_executed; }
     bool WasDeleteRefused() const { return m_deleteRefused; }
+    bool WasInputScopeMatched() const { return m_inputScopeMatched; }
+    int32_t GetFirstInputScope() const { return m_firstInputScope; }
+    bool GetEffectiveKeepComposition() const { return m_effectiveKeepComposition; }
+    bool WasWin32EditPath() const { return m_usedWin32EditPath; }
+    HRESULT GetShiftHr() const { return m_hrShift; }
+    HRESULT GetStartCompHr() const { return m_hrStartComp; }
+    bool WasDisplayAttrApplied() const { return m_displayAttrApplied; }
+    HRESULT GetDisplayAttrHr() const { return m_hrDisplayAttr; }
+    bool ClearedSelectionPendingRetry() const { return m_clearedSelectionPendingRetry; }
 
 private:
     std::atomic<LONG> m_cRef{1};
@@ -40,12 +56,26 @@ private:
     std::wstring m_insertText;
     bool m_bCommit;
     bool m_bKeepComposition{false};
+    bool m_bAutoGuardInputScope{false};
+    bool m_bAllowClearSelectionRetry{false};
+    bool m_bIsCuasTransitory{false};
+    TfGuidAtom m_displayAttrAtom{TF_INVALID_GUIDATOM};
     ITfComposition **m_ppComposition{nullptr};
     ITfContext **m_ppCompositionContext{nullptr};
     ITfCompositionSink *m_pCompositionSink{nullptr};
+    const bool *m_pOwnerActive{nullptr};
     LONG m_actualShifted{0};
     bool m_wasEmpty{true};
     HRESULT m_hrSetText{S_OK};
     bool m_executed{false};
     bool m_deleteRefused{false};
+    bool m_inputScopeMatched{false};
+    int32_t m_firstInputScope{-1};
+    bool m_effectiveKeepComposition{false};
+    bool m_usedWin32EditPath{false};
+    HRESULT m_hrShift{S_OK};
+    HRESULT m_hrStartComp{S_OK};
+    bool m_displayAttrApplied{false};
+    HRESULT m_hrDisplayAttr{S_OK};
+    bool m_clearedSelectionPendingRetry{false};
 };

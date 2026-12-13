@@ -16,7 +16,8 @@ internal final class InputGrammarParser: Sendable {
         relaxedCoda: Bool = false,
         genZMode: Bool = false,
         simpleTelex: Bool = true,
-        smartBilingualEnabled: Bool = true
+        smartBilingualEnabled: Bool = true,
+        extendedTelexW: Bool = false
     ) -> (intent: SyllableIntent, rendered: String) {
         guard !chars.isEmpty else {
             return (SyllableIntent(), "")
@@ -61,7 +62,8 @@ internal final class InputGrammarParser: Sendable {
             relaxedCoda: relaxedCoda,
             genZMode: genZMode,
             simpleTelex: simpleTelex,
-            smartBilingualEnabled: smartBilingualEnabled
+            smartBilingualEnabled: smartBilingualEnabled,
+            extendedTelexW: extendedTelexW
         )
         
         if genZMode, let first = lowerRaw.first, (first == "f" || first == "j" || first == "z" || lowerRaw.hasPrefix("dz")),
@@ -90,7 +92,8 @@ internal final class InputGrammarParser: Sendable {
         relaxedCoda: Bool,
         genZMode: Bool = false,
         simpleTelex: Bool = true,
-        smartBilingualEnabled: Bool = true
+        smartBilingualEnabled: Bool = true,
+        extendedTelexW: Bool = false
     ) -> (intent: SyllableIntent, rendered: String) {
         if smartBilingualEnabled && VietnameseEngine.isPostCodaEnglishDoubleVowelEscape(chars) {
             return (SyllableIntent(rawChars: chars), String(chars.dropLast()))
@@ -130,7 +133,8 @@ internal final class InputGrammarParser: Sendable {
                     relaxedCoda: relaxedCoda,
                     genZMode: genZMode,
                     simpleTelex: simpleTelex,
-                    smartBilingualEnabled: smartBilingualEnabled
+                    smartBilingualEnabled: smartBilingualEnabled,
+                    extendedTelexW: extendedTelexW
                 )
                 if VietnameseSyllableDictionary.shared.isValidSyllable(candidate.rendered) ||
                    VietnameseSyllableDictionary.shared.isPlausibleInProgressVietnamese(candidate.rendered) ||
@@ -247,6 +251,11 @@ internal final class InputGrammarParser: Sendable {
             while idx < n {
                 let ch = lowerChars[idx]
                 if ch == "w" {
+                    if extendedTelexW && VietnameseEngine.isValidExtendedTelexWOnset(onset) {
+                        // In Extended Telex mode, consonant + 'w' produces vowel 'ư' directly in Section 3
+                        // (with 'ww' cancelling back to literal 'w'), rather than pre-vowel horn modifier.
+                        break
+                    }
                     if idx + 1 < n && lowerChars[idx + 1] == "w" {
                         // "ww" cancellation
                         idx += 2
@@ -290,6 +299,7 @@ internal final class InputGrammarParser: Sendable {
         var toneEscapeLocked = (onset == "dd")
         var cancelledToneKey: Character? = nil
         var hornCancelled = false
+        var uHornFromExtendedW = false
         var circumflexCancelledKey: Character? = nil
         var circumflexCancelled = false
         var strokeDCancelled = (onset == "dd")
@@ -327,6 +337,15 @@ internal final class InputGrammarParser: Sendable {
             
             // Post-coda / non-adjacent circumflex modifier (e.g. nhana -> nhân, nhanas -> nhấn, nhansa -> nhấn, theme -> thêm, trongo -> trông)
             if (ch == "a" || ch == "e" || ch == "o") && !nucleusAndCodaChars.isEmpty {
+                // Extended Telex: collapse redundant 'u' between synthetic 'ư' and 'o' (ddwuocj -> được, ddwjuoc -> được, trwuongf -> trường, trwfuong -> trường)
+                if ch == "o" && uHornFromExtendedW && nucleusAndCodaChars.count >= 2 &&
+                   nucleusAndCodaChars[nucleusAndCodaChars.count - 2] == "ư" &&
+                   nucleusAndCodaChars[nucleusAndCodaChars.count - 1] == "u" {
+                    nucleusAndCodaChars[nucleusAndCodaChars.count - 1] = "ơ"
+                    uHornFromExtendedW = false
+                    idx += 1
+                    continue
+                }
                 if circumflexCancelledKey == ch {
                     let activeTone = trailingToneFound != .none ? trailingToneFound : tone
                     if let lockedStem = VietnameseEngine.shouldLockPostCodaOverflow(
@@ -910,6 +929,20 @@ internal final class InputGrammarParser: Sendable {
                         } else {
                             nucleusAndCodaChars.append("ư")
                         }
+                    } else if extendedTelexW && nucleusAndCodaChars.isEmpty && !onset.isEmpty &&
+                              !toneEscapeActive && postStrokeTail.isEmpty &&
+                              VietnameseEngine.isValidExtendedTelexWOnset(onset) {
+                        if idx + 1 < n && lowerChars[idx + 1] == "w" {
+                            nucleusAndCodaChars.append("w")
+                            hornCancelled = true
+                            toneEscapeActive = true
+                            toneEscapeLocked = true
+                            idx += 2
+                            continue
+                        }
+                        nucleusAndCodaChars.append("ư")
+                        uHornFromExtendedW = true
+                        intent.hasHornModifier = true
                     } else {
                         let hasVowelsAlready = nucleusAndCodaChars.contains { isVowelChar($0) }
                         let restAfterW = lowerChars[(idx + 1)...]
@@ -1210,7 +1243,10 @@ internal final class InputGrammarParser: Sendable {
             }
             
             let activeTone = trailingToneFound != .none ? trailingToneFound : tone
-            if
+            let allowPendingUAfterExtendedW = uHornFromExtendedW && ch == "u" &&
+                nucleusAndCodaChars.last == "ư" &&
+                (idx + 1 == n || lowerChars[idx + 1] == "o")
+            if !allowPendingUAfterExtendedW,
                let lockedStem = VietnameseEngine.shouldLockPostCodaOverflow(
                 stemChars: Array(onset) + nucleusAndCodaChars,
                 tone: activeTone,
