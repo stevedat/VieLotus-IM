@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Headless DEP-8 autopkgtest for vielotus-settings CLI and Fcitx5 profile hygiene."""
 
+import glob
 import os
 import subprocess
 import sys
@@ -242,35 +243,43 @@ def main():
             "    st = json.load(sf)\n"
             "cmd = sys.argv[1] if len(sys.argv) > 1 else ''\n"
             "if cmd == 'get' and len(sys.argv) >= 4:\n"
-            "    k = sys.argv[3]\n"
+            "    sc, k = sys.argv[2], sys.argv[3]\n"
+            "    sk = f'{sc}:{k}'\n"
             "    fg = st.get('fail_get', {})\n"
-            "    if isinstance(fg, dict) and k in fg:\n"
-            "        sys.stderr.write(fg[k] + '\\n')\n"
+            "    if isinstance(fg, dict) and (sk in fg or k in fg):\n"
+            "        sys.stderr.write((fg.get(sk) or fg.get(k)) + '\\n')\n"
             "        sys.exit(1)\n"
-            "    if isinstance(fg, list) and k in fg:\n"
+            "    if isinstance(fg, list) and (sk in fg or k in fg):\n"
             "        sys.stderr.write(f'mock get error for {k}\\n')\n"
             "        sys.exit(1)\n"
-            "    if k in st:\n"
+            "    if sk in st:\n"
+            "        print(st[sk])\n"
+            "    elif k in st:\n"
             "        print(st[k])\n"
             "    else:\n"
             "        sys.stderr.write(f'No such key \"{k}\"\\n')\n"
             "        sys.exit(1)\n"
             "elif cmd == 'set' and len(sys.argv) >= 5:\n"
-            "    k, v = sys.argv[3], sys.argv[4]\n"
+            "    sc, k, v = sys.argv[2], sys.argv[3], sys.argv[4]\n"
+            "    sk = f'{sc}:{k}'\n"
+            "    log_k = k if sc == 'org.gnome.desktop.input-sources' else sk\n"
             "    counts = st.setdefault('_set_counts', {})\n"
             "    counts[k] = counts.get(k, 0) + 1\n"
             "    with open(st_path, 'w', encoding='utf-8') as sf:\n"
             "        json.dump(st, sf)\n"
             "    with open(log_path, 'a', encoding='utf-8') as lf:\n"
-            "        lf.write(json.dumps(['gsettings', 'set', k, v]) + '\\n')\n"
-            "    if k in st.get('fail_set', []):\n"
+            "        lf.write(json.dumps(['gsettings', 'set', log_k, v]) + '\\n')\n"
+            "    if k in st.get('fail_set', []) or sk in st.get('fail_set', []):\n"
             "        sys.stderr.write(f'mock set error for {k}\\n')\n"
             "        sys.exit(1)\n"
             "    if st.get('fail_set_nth', {}).get(k) == counts[k]:\n"
             "        sys.stderr.write(f'mock nth set error for {k} #{counts[k]}\\n')\n"
             "        sys.exit(1)\n"
-            "    st[k] = v\n"
-            "    if k == 'sources' and isinstance(st.get('on_set_sources'), dict):\n"
+            "    if sc == 'org.gnome.desktop.input-sources':\n"
+            "        st[k] = v\n"
+            "    else:\n"
+            "        st[sk] = v\n"
+            "    if sc == 'org.gnome.desktop.input-sources' and k == 'sources' and isinstance(st.get('on_set_sources'), dict):\n"
             "        for mk, mv in st['on_set_sources'].items():\n"
             "            st[mk] = mv\n"
             "    with open(st_path, 'w', encoding='utf-8') as sf:\n"
@@ -598,6 +607,254 @@ def main():
     assert len(src_sets_9p2) == 2 and st_9p2["sources"] == orig_sources_9m, f"9p-2 sources mismatch: {src_sets_9p2} {st_9p2}"
     assert ["gsettings", "set", "mru-sources", "@a(ss) []"] in log_9p2, f"9p-2 missing mru-sources call: {log_9p2}"
     assert ["gsettings", "set", "current", "uint32 2"] in log_9p2, f"9p-2 missing current call: {log_9p2}"
+
+    # 10. Multi-DE Debian/Ubuntu activation & hygiene (Xubuntu/XFCE, Lubuntu/LXQt, Kubuntu/KDE, Cinnamon, MATE, Budgie)
+    de_mock_bin = os.path.join(tmp_root, "de-mock-bin")
+    os.makedirs(de_mock_bin, exist_ok=True)
+    imcfg_log_path = os.path.join(tmp_root, "im_config_calls.log")
+    login_log_path = os.path.join(tmp_root, "login_start_calls.log")
+    kwin_log_path = os.path.join(tmp_root, "kwin_calls.log")
+
+    imcfg_mock = os.path.join(de_mock_bin, "im-config")
+    with open(imcfg_mock, "w", encoding="utf-8") as f:
+        f.write(
+            "#!/usr/bin/python3\n"
+            "import json, os, sys\n"
+            f"log_path = {imcfg_log_path!r}\n"
+            "with open(log_path, 'a', encoding='utf-8') as lf:\n"
+            "    lf.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            "if len(sys.argv) >= 3 and sys.argv[1] == '-n':\n"
+            "    with open(os.path.join(os.environ['HOME'], '.xinputrc'), 'w', encoding='utf-8') as xf:\n"
+            "        xf.write(f'run_im {sys.argv[2]}\\n')\n"
+        )
+    os.chmod(imcfg_mock, 0o755)
+
+    # 10a. Xubuntu (XFCE + DESKTOP_SESSION=xubuntu) with active IBus session & missing GNOME schema:
+    #      must NOT misdetect "ubuntu" as GNOME, must NOT create fcitx5/profile, MUST update ibus preload-engines & im-config -n ibus
+    xub_home = os.path.join(tmp_root, "xubuntu-ibus-home")
+    xub_cfg = os.path.join(xub_home, ".config")
+    os.makedirs(xub_cfg, exist_ok=True)
+    xub_env = {
+        "PATH": de_mock_bin + ":" + mock_bin + ":" + env["PATH"],
+        "HOME": xub_home,
+        "XDG_CONFIG_HOME": xub_cfg,
+        "XDG_CURRENT_DESKTOP": "XFCE",
+        "DESKTOP_SESSION": "xubuntu",
+        "XDG_SESSION_TYPE": "x11",
+        "DISPLAY": ":99",
+        "GTK_IM_MODULE": "ibus",
+        "XMODIFIERS": "@im=ibus",
+        "LC_ALL": "C.UTF-8",
+    }
+    write_gs({
+        "fail_get": {"org.gnome.desktop.input-sources:sources": "No such schema \"org.gnome.desktop.input-sources\""},
+        "org.freedesktop.ibus.general:preload-engines": "['xkb:us::eng']",
+    })
+    clear_gs_log()
+    open(imcfg_log_path, "w", encoding="utf-8").close()
+    run_settings(script, ["--activate"], xub_env)
+    st_10a = read_gs()
+    log_10a = read_gs_log()
+    assert st_10a["org.freedesktop.ibus.general:preload-engines"] == "['xkb:us::eng', 'vielotus']", f"10a preload-engines mismatch: {st_10a}"
+    assert not any(c[:3] == ["gsettings", "set", "sources"] for c in log_10a), f"10a mutated GNOME sources on Xubuntu: {log_10a}"
+    assert not os.path.exists(os.path.join(xub_cfg, "fcitx5", "profile")), "10a created orphan fcitx5/profile while IBus is active"
+    with open(imcfg_log_path, "r", encoding="utf-8") as lf:
+        im_calls_10a = [json.loads(ln) for ln in lf if ln.strip()]
+    assert ["-n", "ibus"] in im_calls_10a, f"10a expected im-config -n ibus on X11 Xubuntu: {im_calls_10a}"
+
+    # 10b. Ubuntu Cinnamon, Ubuntu MATE, Ubuntu Budgie, Lubuntu with missing GNOME schema:
+    #      none may crash on missing org.gnome.desktop.input-sources or touch GNOME sources
+    for de_label, xdg_de, ds_de in (
+        ("cinnamon", "X-Cinnamon", "ubuntucinnamon"),
+        ("mate", "MATE", "ubuntu-mate"),
+        ("budgie", "Budgie:GNOME", "budgie-desktop"),
+        ("lubuntu", "LXQt", "Lubuntu"),
+    ):
+        d_home = os.path.join(tmp_root, f"de-{de_label}-home")
+        d_cfg = os.path.join(d_home, ".config")
+        os.makedirs(d_cfg, exist_ok=True)
+        d_env = {
+            "PATH": de_mock_bin + ":" + mock_bin + ":" + env["PATH"],
+            "HOME": d_home,
+            "XDG_CONFIG_HOME": d_cfg,
+            "XDG_CURRENT_DESKTOP": xdg_de,
+            "DESKTOP_SESSION": ds_de,
+            "XDG_SESSION_TYPE": "x11",
+            "DISPLAY": ":99",
+            "GTK_IM_MODULE": "ibus",
+            "LC_ALL": "C.UTF-8",
+        }
+        write_gs({
+            "fail_get": {"org.gnome.desktop.input-sources:sources": "No such schema \"org.gnome.desktop.input-sources\""},
+            "org.freedesktop.ibus.general:preload-engines": "['xkb:us::eng']",
+        })
+        clear_gs_log()
+        run_settings(script, ["--activate"], d_env)
+        assert not any(c[:3] == ["gsettings", "set", "sources"] for c in read_gs_log()), (
+            f"10b ({de_label}) unexpectedly wrote GNOME sources: {read_gs_log()}"
+        )
+
+    # 10c. GNOME registry cache idempotency: '<symbol>tex</symbol>' must NOT be treated as stale;
+    #      stale pre-2.1 registry (old emoji without <symbol>tex</symbol>) MUST be refreshed
+    gnome_cache_dir = os.path.join(gnome_home, ".cache", "ibus", "bus")
+    os.makedirs(gnome_cache_dir, exist_ok=True)
+    reg_file = os.path.join(gnome_cache_dir, "registry.cache")
+    with open(reg_file, "wb") as rf:
+        rf.write(b"<component><name>vielotus</name><symbol>tex</symbol></component>")
+    write_gs({
+        "sources": "[('xkb', 'us'), ('ibus', 'vielotus')]",
+        "mru-sources": "[('xkb', 'us')]",
+        "current": "uint32 0",
+    })
+    clear_gs_log()
+    run_settings(script, ["--activate"], gnome_env)
+    assert os.path.exists(reg_file), "10c deleted valid <symbol>tex</symbol> IBus registry cache"
+    assert read_gs_log() == [], f"10c triggered spurious GNOME rebind on valid cache: {read_gs_log()}"
+
+    with open(reg_file, "wb") as rf:
+        rf.write(b"<component><name>vielotus</name><symbol>\xf0\x9f\x87\xbb\xf0\x9f\x87\xb3 tex</symbol></component>")
+    clear_gs_log()
+    run_settings(script, ["--activate"], gnome_env)
+    assert not os.path.exists(reg_file), "10c failed to purge stale emoji IBus registry cache"
+    assert any(c[:3] == ["gsettings", "set", "sources"] for c in read_gs_log()), "10c did not rebind GNOME sources after purging stale cache"
+
+    # 10d. --login-start skips GNOME (ubuntu:GNOME) but runs on Xubuntu (DESKTOP_SESSION=xubuntu) & Lubuntu
+    ibus_daemon_mock = os.path.join(de_mock_bin, "ibus-daemon")
+    with open(ibus_daemon_mock, "w", encoding="utf-8") as f:
+        f.write(
+            "#!/usr/bin/python3\n"
+            "import json, os, sys\n"
+            f"with open({login_log_path!r}, 'a', encoding='utf-8') as lf:\n"
+            "    lf.write(json.dumps([os.environ.get('DESKTOP_SESSION', ''), sys.argv[1:]]) + '\\n')\n"
+        )
+    os.chmod(ibus_daemon_mock, 0o755)
+    for ds_val, xdg_val, should_launch in (
+        ("ubuntu", "ubuntu:GNOME", False),
+        ("xubuntu", "XFCE", True),
+        ("Lubuntu", "LXQt", True),
+    ):
+        ls_home = os.path.join(tmp_root, f"login-{ds_val}")
+        ls_cfg = os.path.join(ls_home, ".config")
+        os.makedirs(os.path.join(ls_cfg, "vielotus"), exist_ok=True)
+        with open(os.path.join(ls_cfg, "vielotus", "config.env"), "w", encoding="utf-8") as cf:
+            cf.write('AUTOSTART="true"\n')
+        open(login_log_path, "w", encoding="utf-8").close()
+        ls_env = {
+            "PATH": de_mock_bin + ":" + env["PATH"],
+            "HOME": ls_home,
+            "XDG_CONFIG_HOME": ls_cfg,
+            "XDG_CURRENT_DESKTOP": xdg_val,
+            "DESKTOP_SESSION": ds_val,
+            "LC_ALL": "C.UTF-8",
+        }
+        run_settings(script, ["--login-start"], ls_env)
+        import time as _time
+        if should_launch:
+            for _ in range(40):
+                if os.path.exists(login_log_path) and os.path.getsize(login_log_path) > 0:
+                    break
+                _time.sleep(0.05)
+        else:
+            _time.sleep(0.25)
+        with open(login_log_path, "r", encoding="utf-8") as lf:
+            launched = [json.loads(ln) for ln in lf if ln.strip()]
+        if should_launch:
+            assert launched and launched[0][0] == ds_val, f"10d ({ds_val}) expected --login-start to launch daemon, got: {launched}"
+        else:
+            assert not launched, f"10d ({ds_val}) unexpectedly launched daemon on GNOME: {launched}"
+
+    # 10e. --doctor on Debian/Ubuntu KDE X11 must suggest apt (never pacman -S fcitx5-im)
+    apt_mock = os.path.join(de_mock_bin, "apt-get")
+    with open(apt_mock, "w", encoding="utf-8") as f:
+        f.write("#!/bin/sh\nexit 0\n")
+    os.chmod(apt_mock, 0o755)
+    doc_kde_env = {
+        "PATH": de_mock_bin + ":" + env["PATH"],
+        "HOME": xub_home,
+        "XDG_CONFIG_HOME": xub_cfg,
+        "XDG_CURRENT_DESKTOP": "KDE",
+        "DESKTOP_SESSION": "kubuntu",
+        "XDG_SESSION_TYPE": "x11",
+        "DISPLAY": ":99",
+        "LC_ALL": "C.UTF-8",
+    }
+    doc_kde_out = run_settings(script, ["--doctor"], doc_kde_env)
+    assert "pacman -S fcitx5-im" not in doc_kde_out, f"10e leaked Arch pacman hint on Debian/Ubuntu KDE:\n{doc_kde_out}"
+
+    # 10f. When Fcitx5 plugin is installed on host: verify XFCE/LXQt X11 env vars (GTK+QT+XMODIFIERS + im-config)
+    #      and KDE Plasma 5 Wayland (kwriteconfig5 sets VirtualKeyboardEnabled=true + dbus-send reconfigure)
+    has_fcitx5_plugin = any(
+        glob.glob(p) for p in ("/usr/lib/fcitx5/vielotus.so", "/usr/lib64/fcitx5/vielotus.so", "/usr/lib/*-linux-*/fcitx5/vielotus.so")
+    )
+    if has_fcitx5_plugin:
+        fc_bin = os.path.join(tmp_root, "fc-mock-bin")
+        os.makedirs(fc_bin, exist_ok=True)
+        for tool_name in ("fcitx5", "fcitx5-remote", "kreadconfig5"):
+            tp = os.path.join(fc_bin, tool_name)
+            with open(tp, "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\nexit 0\n")
+            os.chmod(tp, 0o755)
+        for tool_name in ("kwriteconfig5", "dbus-send"):
+            tp = os.path.join(fc_bin, tool_name)
+            with open(tp, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/usr/bin/python3\n"
+                    "import json, sys\n"
+                    f"with open({kwin_log_path!r}, 'a', encoding='utf-8') as lf:\n"
+                    f"    lf.write(json.dumps([{tool_name!r}] + sys.argv[1:]) + '\\n')\n"
+                )
+            os.chmod(tp, 0o755)
+
+        xfce_fc_home = os.path.join(tmp_root, "xfce-fcitx-home")
+        xfce_fc_cfg = os.path.join(xfce_fc_home, ".config")
+        os.makedirs(xfce_fc_cfg, exist_ok=True)
+        open(imcfg_log_path, "w", encoding="utf-8").close()
+        xfce_fc_env = {
+            "PATH": fc_bin + ":" + de_mock_bin + ":" + env["PATH"],
+            "HOME": xfce_fc_home,
+            "XDG_CONFIG_HOME": xfce_fc_cfg,
+            "XDG_CURRENT_DESKTOP": "XFCE",
+            "DESKTOP_SESSION": "xubuntu",
+            "XDG_SESSION_TYPE": "x11",
+            "DISPLAY": ":99",
+            "LC_ALL": "C.UTF-8",
+        }
+        run_settings(script, ["--activate"], xfce_fc_env)
+        envd_xfce = os.path.join(xfce_fc_cfg, "environment.d", "fcitx5-vielotus.conf")
+        assert os.path.isfile(envd_xfce), "10f XFCE X11 did not write environment.d/fcitx5-vielotus.conf"
+        envd_txt = open(envd_xfce, "r", encoding="utf-8").read().splitlines()
+        assert "GTK_IM_MODULE=fcitx" in envd_txt and "QT_IM_MODULE=fcitx" in envd_txt and "XMODIFIERS=@im=fcitx" in envd_txt, (
+            f"10f XFCE X11 missing GTK/QT/XMODIFIERS in environment.d: {envd_txt}"
+        )
+        with open(imcfg_log_path, "r", encoding="utf-8") as lf:
+            im_calls_10f = [json.loads(ln) for ln in lf if ln.strip()]
+        assert ["-n", "fcitx5"] in im_calls_10f, f"10f XFCE X11 expected im-config -n fcitx5: {im_calls_10f}"
+
+        # KDE Plasma 5 Wayland check (if fcitx5 desktop file exists on host)
+        if os.path.isfile("/usr/share/applications/fcitx5-wayland-launcher.desktop") or os.path.isfile("/usr/share/applications/org.fcitx.Fcitx5.desktop"):
+            kde5_home = os.path.join(tmp_root, "kde5-wl-home")
+            kde5_cfg = os.path.join(kde5_home, ".config")
+            os.makedirs(kde5_cfg, exist_ok=True)
+            open(kwin_log_path, "w", encoding="utf-8").close()
+            kde5_env = {
+                "PATH": fc_bin + ":" + de_mock_bin + ":" + env["PATH"],
+                "HOME": kde5_home,
+                "XDG_CONFIG_HOME": kde5_cfg,
+                "XDG_CURRENT_DESKTOP": "KDE",
+                "DESKTOP_SESSION": "kubuntu",
+                "XDG_SESSION_TYPE": "wayland",
+                "WAYLAND_DISPLAY": "wayland-0",
+                "LC_ALL": "C.UTF-8",
+            }
+            run_settings(script, ["--activate"], kde5_env)
+            envd_kde5 = open(os.path.join(kde5_cfg, "environment.d", "fcitx5-vielotus.conf"), "r", encoding="utf-8").read().splitlines()
+            assert "XMODIFIERS=@im=fcitx" in envd_kde5 and "QT_IM_MODULE=fcitx" not in envd_kde5 and "GTK_IM_MODULE=fcitx" not in envd_kde5, (
+                f"10f KDE5 Wayland polluted environment.d: {envd_kde5}"
+            )
+            with open(kwin_log_path, "r", encoding="utf-8") as lf:
+                kw_calls = [json.loads(ln) for ln in lf if ln.strip()]
+            assert any(c[0] == "kwriteconfig5" and "VirtualKeyboardEnabled" in c for c in kw_calls), f"10f KDE5 missing VirtualKeyboardEnabled: {kw_calls}"
+            assert any(c[0] == "dbus-send" and "org.kde.KWin.reconfigure" in c for c in kw_calls), f"10f KDE5 missing KWin reconfigure: {kw_calls}"
 
     print("settings-cli: PASS")
 

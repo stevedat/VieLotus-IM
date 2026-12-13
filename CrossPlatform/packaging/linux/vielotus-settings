@@ -15,6 +15,7 @@ if [ "$(id -u 2>/dev/null || echo 1000)" = "0" ] && [ -n "${SUDO_USER:-}" ] && [
         [ -n "${DISPLAY:-}" ] && EXEC_ENV+=("DISPLAY=${DISPLAY}")
         [ -n "${WAYLAND_DISPLAY:-}" ] && EXEC_ENV+=("WAYLAND_DISPLAY=${WAYLAND_DISPLAY}")
         [ -n "${XDG_CURRENT_DESKTOP:-}" ] && EXEC_ENV+=("XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP}")
+        [ -n "${DESKTOP_SESSION:-}" ] && EXEC_ENV+=("DESKTOP_SESSION=${DESKTOP_SESSION}")
         [ -n "${XDG_SESSION_TYPE:-}" ] && EXEC_ENV+=("XDG_SESSION_TYPE=${XDG_SESSION_TYPE}")
         if command -v sudo >/dev/null 2>&1; then
             exec sudo -u "${SUDO_USER}" env "${EXEC_ENV[@]}" "$0" "$@"
@@ -363,7 +364,30 @@ has_fcitx5_vielotus_plugin() {
 }
 
 is_gnome_desktop() {
-    printf '%s' "${XDG_CURRENT_DESKTOP:-}:${DESKTOP_SESSION:-}" | grep -qi "gnome"
+    _xdg_lc="$(printf '%s' "${XDG_CURRENT_DESKTOP:-}" | tr '[:upper:]' '[:lower:]')"
+    _ds_raw="$(printf '%s' "${DESKTOP_SESSION:-}" | tr '[:upper:]' '[:lower:]')"
+    _ds_lc="${_ds_raw##*/}"
+    # Exclude explicit non-GNOME desktops (including Budgie:GNOME and Ubuntu flavors like Xubuntu/Lubuntu/Kubuntu)
+    if printf '%s:%s' "${_xdg_lc}" "${_ds_lc}" | grep -Eqi '(^|:)(kde|plasma|kubuntu|xfce|xubuntu|lxqt|lubuntu|lxde|x-cinnamon|cinnamon|ubuntucinnamon|mate|ubuntu-mate|budgie|budgie-desktop|hyprland|sway|cosmic|i3|openbox|awesome|bspwm|niri|river|wayfire|pantheon|enlightenment|deepin|dde)($|:)'; then
+        return 1
+    fi
+    if printf '%s' "${_xdg_lc}" | grep -Eqi '(^|:)gnome(-classic|-flashback|-wayland|-xorg)?($|:)'; then
+        return 0
+    fi
+    if [ -z "${_xdg_lc}" ]; then
+        case "${_ds_lc}" in
+            gnome|gnome-*|ubuntu|ubuntu-wayland|ubuntu-xorg|pop|pop-*) return 0 ;;
+        esac
+    fi
+    return 1
+}
+
+is_fcitx5_primary_desktop() {
+    is_gnome_desktop && return 1
+    if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}${SWAYSOCK:-}" ]; then
+        return 0
+    fi
+    printf '%s:%s' "${XDG_CURRENT_DESKTOP:-}" "${DESKTOP_SESSION:-}" | grep -Eqi 'kde|plasma|kubuntu|hyprland|sway|lxqt|lubuntu|cosmic|niri|river|wayfire'
 }
 
 is_non_gnome_fcitx_desktop() {
@@ -374,7 +398,38 @@ is_non_gnome_fcitx_desktop() {
     if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}${SWAYSOCK:-}${I3SOCK:-}" ]; then
         return 0
     fi
-    printf '%s' "${XDG_CURRENT_DESKTOP:-}:${DESKTOP_SESSION:-}" | grep -Eqi 'kde|plasma|hyprland|sway|xfce|lxqt|lxde|cinnamon|mate|budgie|cosmic|i3|openbox|awesome|bspwm|niri|river|wayfire'
+    printf '%s:%s' "${XDG_CURRENT_DESKTOP:-}" "${DESKTOP_SESSION:-}" | grep -Eqi 'kde|plasma|kubuntu|hyprland|sway|xfce|xubuntu|lxqt|lubuntu|lxde|cinnamon|mate|budgie|cosmic|i3|openbox|awesome|bspwm|niri|river|wayfire'
+}
+
+is_x11_session() {
+    if [ "${XDG_SESSION_TYPE:-}" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        return 1
+    fi
+    [ "${XDG_SESSION_TYPE:-}" = "x11" ] || [ -n "${DISPLAY:-}" ]
+}
+
+has_session_dbus() {
+    if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+        case "${DBUS_SESSION_BUS_ADDRESS}" in
+            unix:path=*)
+                _dbus_sock="${DBUS_SESSION_BUS_ADDRESS#unix:path=}"
+                _dbus_sock="${_dbus_sock%%,*}"
+                [ -S "${_dbus_sock}" ] && return 0 || return 1
+                ;;
+            *) return 0 ;;
+        esac
+    fi
+    [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "${XDG_RUNTIME_DIR}/bus" ]
+}
+
+is_ibus_active_session() {
+    if pgrep -x fcitx5 >/dev/null 2>&1 || [ "${XMODIFIERS:-}" = "@im=fcitx" ] || [ "${GTK_IM_MODULE:-}" = "fcitx" ] || [ "${QT_IM_MODULE:-}" = "fcitx" ]; then
+        return 1
+    fi
+    if pgrep -x ibus-daemon >/dev/null 2>&1 || [ "${XMODIFIERS:-}" = "@im=ibus" ] || [ "${GTK_IM_MODULE:-}" = "ibus" ] || [ "${QT_IM_MODULE:-}" = "ibus" ]; then
+        return 0
+    fi
+    return 1
 }
 
 should_manage_fcitx5_profile() {
@@ -383,10 +438,37 @@ should_manage_fcitx5_profile() {
     if pgrep -x fcitx5 >/dev/null 2>&1 || [ "${XMODIFIERS:-}" = "@im=fcitx" ] || [ "${GTK_IM_MODULE:-}" = "fcitx" ] || [ "${QT_IM_MODULE:-}" = "fcitx" ]; then
         return 0
     fi
-    if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && is_non_gnome_fcitx_desktop; then
+    if [ "${VIELOTUS_BOOTSTRAP_FCITX5:-0}" = "1" ] && ! is_gnome_desktop; then
         return 0
     fi
+    if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && is_non_gnome_fcitx_desktop; then
+        if is_fcitx5_primary_desktop; then
+            return 0
+        fi
+        if ! is_ibus_active_session; then
+            return 0
+        fi
+    fi
     return 1
+}
+
+sync_im_config_x11() {
+    TARGET_IM_CFG="$1"
+    FORCE_IM_CFG="${2:-0}"
+    is_gnome_desktop && return 0
+    is_x11_session || return 0
+    command -v im-config >/dev/null 2>&1 || return 0
+    XINPUTRC_FILE="${HOME_DIR}/.xinputrc"
+    CUR_IM_CFG=""
+    if [ -f "${XINPUTRC_FILE}" ]; then
+        CUR_IM_CFG="$(awk '$1 == "run_im" { print tolower($2); exit }' "${XINPUTRC_FILE}" 2>/dev/null || true)"
+    fi
+    if [ "${CUR_IM_CFG}" = "${TARGET_IM_CFG}" ]; then
+        return 0
+    fi
+    if [ "${FORCE_IM_CFG}" = "1" ] || [ -z "${CUR_IM_CFG}" ] || [ "${CUR_IM_CFG}" = "default" ] || [ "${CUR_IM_CFG}" = "auto" ] || [ "${CUR_IM_CFG}" = "none" ]; then
+        im-config -n "${TARGET_IM_CFG}" >/dev/null 2>&1 || true
+    fi
 }
 
 write_fcitx5_addon_config() {
@@ -479,8 +561,8 @@ CHK_PYEOF
         if [ "${NEED_PROFILE_WRITE}" = "1" ]; then
             if pgrep -x fcitx5 >/dev/null 2>&1; then
                 FCITX_WAS_STOPPED_FOR_PROFILE=1
-                if command -v fcitx5-remote >/dev/null 2>&1; then
-                    fcitx5-remote -e >/dev/null 2>&1 || true
+                if has_session_dbus && command -v fcitx5-remote >/dev/null 2>&1; then
+                    ( fcitx5-remote -e ) >/dev/null 2>&1 || true
                 fi
                 for _w in 1 2 3 4 5 6; do
                     pgrep -x fcitx5 >/dev/null 2>&1 || break
@@ -687,8 +769,8 @@ FCITX_CFG_PYEOF
 }
 
 reload_running_fcitx5_config() {
-    if pgrep -x fcitx5 >/dev/null 2>&1 && command -v fcitx5-remote >/dev/null 2>&1; then
-        fcitx5-remote -r >/dev/null 2>&1 || true
+    if has_session_dbus && pgrep -x fcitx5 >/dev/null 2>&1 && command -v fcitx5-remote >/dev/null 2>&1; then
+        ( fcitx5-remote -r ) >/dev/null 2>&1 || true
     fi
 }
 
@@ -705,10 +787,10 @@ ensure_fcitx5_session_ready() {
     SHOULD_DRIVE_FCITX5=0
     if [ "${FCITX_WAS_STOPPED_FOR_PROFILE:-0}" = "1" ] || pgrep -x fcitx5 >/dev/null 2>&1 || [ "${XMODIFIERS:-}" = "@im=fcitx" ] || [ "${GTK_IM_MODULE:-}" = "fcitx" ] || [ "${QT_IM_MODULE:-}" = "fcitx" ]; then
         SHOULD_DRIVE_FCITX5=1
+    elif [ "${ACTIVATE_NOW}" = "1" ] && [ "${VIELOTUS_BOOTSTRAP_FCITX5:-0}" = "1" ] && ! is_gnome_desktop; then
+        SHOULD_DRIVE_FCITX5=1
     elif [ "${ACTIVATE_NOW}" = "1" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && is_non_gnome_fcitx_desktop; then
-        if printf '%s' "${XDG_CURRENT_DESKTOP:-}:${DESKTOP_SESSION:-}" | grep -Eqi 'kde|plasma|hyprland|sway|lxqt|cosmic|niri|river|wayfire' || [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}${SWAYSOCK:-}" ]; then
-            SHOULD_DRIVE_FCITX5=1
-        elif ! pgrep -x ibus-daemon >/dev/null 2>&1; then
+        if is_fcitx5_primary_desktop || ! is_ibus_active_session; then
             SHOULD_DRIVE_FCITX5=1
         fi
     fi
@@ -716,24 +798,41 @@ ensure_fcitx5_session_ready() {
     [ "${SHOULD_DRIVE_FCITX5}" = "1" ] || return 0
 
     IS_KDE_WAYLAND=0
-    if printf '%s' "${XDG_CURRENT_DESKTOP:-}:${DESKTOP_SESSION:-}" | grep -Eqi 'kde|plasma'; then
+    if printf '%s:%s' "${XDG_CURRENT_DESKTOP:-}" "${DESKTOP_SESSION:-}" | grep -Eqi 'kde|plasma|kubuntu'; then
         if [ "${XDG_SESSION_TYPE:-}" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
             IS_KDE_WAYLAND=1
         fi
     fi
 
     # Persist environment.d Fcitx5 hints for non-GNOME sessions (without overriding custom user files).
-    # On KDE Plasma Wayland, NEVER set QT_IM_MODULE=fcitx globally so native Qt6/GTK4 apps use
-    # KWin's Wayland text-input-v3 protocol; only XMODIFIERS=@im=fcitx is needed for XWayland.
+    # - KDE Plasma Wayland: NEVER set QT_IM_MODULE/GTK_IM_MODULE so native Wayland apps use KWin text-input-v3;
+    #   only XMODIFIERS=@im=fcitx is needed for XWayland.
+    # - X11 (XFCE, KDE X11, LXQt, Cinnamon, MATE, etc.): set GTK_IM_MODULE, QT_IM_MODULE, XMODIFIERS AND sync im-config.
+    # - Other Wayland compositors (Sway, Hyprland, COSMIC): set XMODIFIERS + QT_IM_MODULE.
     if [ "${ACTIVATE_NOW}" = "1" ] && ! is_gnome_desktop; then
         mkdir -p "${CONFIG_ROOT}/environment.d" 2>/dev/null || true
         ENVD_FILE="${CONFIG_ROOT}/environment.d/fcitx5-vielotus.conf"
         if [ "${IS_KDE_WAYLAND}" = "1" ]; then
-            if [ -f "${ENVD_FILE}" ] && grep -q "^QT_IM_MODULE=fcitx" "${ENVD_FILE}" 2>/dev/null; then
+            if [ -f "${ENVD_FILE}" ] && grep -Eq "^(QT_IM_MODULE|GTK_IM_MODULE)=fcitx" "${ENVD_FILE}" 2>/dev/null; then
                 printf 'XMODIFIERS=@im=fcitx\n' > "${ENVD_FILE}" 2>/dev/null || true
             elif ! grep -rq "^XMODIFIERS=" "${CONFIG_ROOT}/environment.d" 2>/dev/null; then
                 printf 'XMODIFIERS=@im=fcitx\n' > "${ENVD_FILE}" 2>/dev/null || true
             fi
+        elif is_x11_session; then
+            if [ -f "${ENVD_FILE}" ] && ! grep -q "^GTK_IM_MODULE=" "${ENVD_FILE}" 2>/dev/null; then
+                cat <<'ENVD_X11_EOF' > "${ENVD_FILE}" 2>/dev/null || true
+GTK_IM_MODULE=fcitx
+QT_IM_MODULE=fcitx
+XMODIFIERS=@im=fcitx
+ENVD_X11_EOF
+            elif ! grep -rq "^XMODIFIERS=" "${CONFIG_ROOT}/environment.d" 2>/dev/null; then
+                cat <<'ENVD_X11_EOF' > "${ENVD_FILE}" 2>/dev/null || true
+GTK_IM_MODULE=fcitx
+QT_IM_MODULE=fcitx
+XMODIFIERS=@im=fcitx
+ENVD_X11_EOF
+            fi
+            sync_im_config_x11 "fcitx5" "${SWITCH_NOW}"
         elif ! grep -rq "^XMODIFIERS=" "${CONFIG_ROOT}/environment.d" 2>/dev/null; then
             cat <<'ENVD_EOF' > "${ENVD_FILE}" 2>/dev/null || true
 XMODIFIERS=@im=fcitx
@@ -773,9 +872,23 @@ ENVD_EOF
                     fi
                 elif command -v kwriteconfig5 >/dev/null 2>&1; then
                     CUR_KWIN_IM="$(kreadconfig5 --file kwinrc --group Wayland --key InputMethod 2>/dev/null || true)"
+                    CUR_KWIN_VK="$(kreadconfig5 --file kwinrc --group Wayland --key VirtualKeyboardEnabled 2>/dev/null || true)"
                     if [ -z "${CUR_KWIN_IM}" ] || [ ! -f "${CUR_KWIN_IM}" ]; then
                         kwriteconfig5 --file kwinrc --group Wayland --key InputMethod "${FCITX_KWIN_DESKTOP}" >/dev/null 2>&1 || true
-                        command -v qdbus >/dev/null 2>&1 && qdbus org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+                        KWIN_CHANGED=1
+                    fi
+                    if [ "${CUR_KWIN_VK}" = "false" ] || [ -z "${CUR_KWIN_VK}" ]; then
+                        kwriteconfig5 --file kwinrc --group Wayland --key VirtualKeyboardEnabled true >/dev/null 2>&1 || true
+                        KWIN_CHANGED=1
+                    fi
+                    if [ "${KWIN_CHANGED}" = "1" ] || ! pgrep -x fcitx5 >/dev/null 2>&1; then
+                        if command -v qdbus-qt5 >/dev/null 2>&1; then
+                            qdbus-qt5 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+                        elif command -v qdbus >/dev/null 2>&1; then
+                            qdbus org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+                        elif command -v dbus-send >/dev/null 2>&1; then
+                            dbus-send --session --type=method_call --dest=org.kde.KWin /KWin org.kde.KWin.reconfigure >/dev/null 2>&1 || true
+                        fi
                     fi
                 elif command -v python3 >/dev/null 2>&1; then
                     KWINRC_PATH="${CONFIG_ROOT}/kwinrc"
@@ -884,28 +997,28 @@ KWIN_PYEOF
 
     # On KDE Wayland, give KWin / fcitx5-wayland-launcher up to ~1.8s to spawn fcitx5 with WAYLAND_SOCKET
     # before falling back to fcitx5 -d (prevents "Fcitx should be launched by KWin under KDE Wayland" race).
-    if [ "${IS_KDE_WAYLAND}" = "1" ] && [ -n "${WAYLAND_DISPLAY:-}" ] && ! pgrep -x fcitx5 >/dev/null 2>&1; then
+    if has_session_dbus && [ "${IS_KDE_WAYLAND}" = "1" ] && [ -n "${WAYLAND_DISPLAY:-}" ] && ! pgrep -x fcitx5 >/dev/null 2>&1; then
         for _kw in 1 2 3 4 5 6 7 8 9 10 11 12; do
             pgrep -x fcitx5 >/dev/null 2>&1 && break
             sleep 0.15
         done
     fi
 
-    # Start fcitx5 daemon in live graphical desktop if still not running
-    if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && ! pgrep -x fcitx5 >/dev/null 2>&1; then
-        fcitx5 -d >/dev/null 2>&1 || true
+    # Start fcitx5 daemon in live graphical desktop (with usable session D-Bus) if still not running
+    if has_session_dbus && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && ! pgrep -x fcitx5 >/dev/null 2>&1; then
+        ( fcitx5 -d ) </dev/null >/dev/null 2>&1 || true
         if command -v fcitx5-remote >/dev/null 2>&1; then
             for _rw in 1 2 3 4 5 6 7 8 9 10; do
-                fcitx5-remote >/dev/null 2>&1 && break
+                ( fcitx5-remote ) >/dev/null 2>&1 && break
                 sleep 0.12
             done
         fi
     fi
 
-    if pgrep -x fcitx5 >/dev/null 2>&1 && command -v fcitx5-remote >/dev/null 2>&1; then
-        fcitx5-remote -r >/dev/null 2>&1 || true
+    if has_session_dbus && pgrep -x fcitx5 >/dev/null 2>&1 && command -v fcitx5-remote >/dev/null 2>&1; then
+        ( fcitx5-remote -r ) >/dev/null 2>&1 || true
         if [ "${SWITCH_NOW}" = "1" ]; then
-            fcitx5-remote -s "${FCITX_IM_TARGET}" >/dev/null 2>&1 || true
+            ( fcitx5-remote -s "${FCITX_IM_TARGET}" ) >/dev/null 2>&1 || true
         fi
     fi
 }
@@ -929,13 +1042,23 @@ discover_live_ibus_address() {
 reload_live_ibus_if_needed() {
     IBUS_WAS_RELOADED=0
     command -v ibus >/dev/null 2>&1 || return 0
-    rm -f "${HOME_DIR}/.cache/ibus/bus/registry"* 2>/dev/null || true
-    ibus write-cache >/dev/null 2>&1 || true
+    _ibus_reg_present=0
+    for _rf in "${HOME_DIR}/.cache/ibus/bus/registry"*; do
+        if [ -f "${_rf}" ]; then
+            _ibus_reg_present=1
+            break
+        fi
+    done
+    if [ "${_ibus_reg_present}" = "0" ]; then
+        ibus write-cache >/dev/null 2>&1 || true
+    fi
     pgrep -x ibus-daemon >/dev/null 2>&1 || return 0
     discover_live_ibus_address
     if ibus list-engine 2>/dev/null | grep -q "vielotus"; then
         return 0
     fi
+    rm -f "${HOME_DIR}/.cache/ibus/bus/registry"* 2>/dev/null || true
+    ibus write-cache >/dev/null 2>&1 || true
     # Live ibus-daemon has not loaded /usr/share/ibus/component/vielotus.xml into RAM yet.
     # Reload cleanly via user systemd unit (if active) or direct IBus D-Bus restart.
     if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet org.freedesktop.IBus.session.GNOME.service 2>/dev/null; then
@@ -977,8 +1100,28 @@ force_rebind = sys.argv[3] == "1"
 set_default = len(sys.argv) > 4 and sys.argv[4] == "1"
 
 SCHEMA = "org.gnome.desktop.input-sources"
-desk_env = (os.environ.get("XDG_CURRENT_DESKTOP", "") + " " + os.environ.get("DESKTOP_SESSION", "")).lower()
-is_gnome_session = ("gnome" in desk_env) or ("ubuntu" in desk_env)
+_xdg_raw = os.environ.get("XDG_CURRENT_DESKTOP", "").strip().lower()
+_ds_raw = os.path.basename(os.environ.get("DESKTOP_SESSION", "").strip().lower())
+_xdg_tokens = [t.strip() for t in _xdg_raw.split(":") if t.strip()]
+_non_gnome_tokens = {
+    "kde", "plasma", "kubuntu", "xfce", "xubuntu", "lxqt", "lubuntu", "lxde",
+    "x-cinnamon", "cinnamon", "ubuntucinnamon", "mate", "ubuntu-mate",
+    "budgie", "budgie-desktop", "hyprland", "sway", "cosmic", "i3",
+    "openbox", "awesome", "bspwm", "niri", "river", "wayfire",
+    "pantheon", "enlightenment", "deepin", "dde",
+}
+is_explicit_non_gnome = any(t in _non_gnome_tokens for t in _xdg_tokens) or (_ds_raw in _non_gnome_tokens)
+if is_explicit_non_gnome:
+    sys.exit(0)
+is_gnome_session = any(
+    t in ("gnome", "gnome-classic", "gnome-flashback", "gnome-wayland", "gnome-xorg")
+    for t in _xdg_tokens
+) or (
+    not _xdg_tokens and (
+        _ds_raw in ("gnome", "ubuntu", "ubuntu-wayland", "ubuntu-xorg", "pop")
+        or _ds_raw.startswith(("gnome-", "pop-"))
+    )
+)
 
 def fail(msg):
     sys.stderr.write(f"Error: {msg}\n")
@@ -1076,7 +1219,7 @@ mru_ok, mru = parse_sources_strict(orig_mru_raw) if mru_rc == 0 else (False, Non
 cur_rc, orig_current_raw, cur_err = get_raw("current")
 cur_valid = (cur_rc == 0 and bool(re.fullmatch(r"uint32 \d+", orig_current_raw)))
 
-# Ensure user IBus component cache has the latest '🇻🇳 tex' / '🇻🇳 vni' symbols
+# Ensure user IBus component cache has the latest 'tex' / 'vni' symbols
 ibus_cache_dir = os.path.expanduser("~/.cache/ibus/bus")
 cache_refreshed = False
 if os.path.isdir(ibus_cache_dir):
@@ -1084,7 +1227,7 @@ if os.path.isdir(ibus_cache_dir):
         try:
             with open(reg_file, "rb") as rf:
                 data = rf.read()
-            if b"vielotus" in data and b"\xf0\x9f\x87\xbb\xf0\x9f\x87\xb3 tex" not in data:
+            if b"vielotus" in data and b"<symbol>tex</symbol>" not in data:
                 os.unlink(reg_file)
                 cache_refreshed = True
         except Exception:
@@ -1200,6 +1343,71 @@ if target_tuple in new_sources:
 PYEOF
 }
 
+sync_non_gnome_ibus_session() {
+    TARGET_ENGINE_ID="${1:-vielotus}"
+    SET_DEFAULT_IBUS="${2:-0}"
+    is_gnome_desktop && return 0
+    command -v ibus >/dev/null 2>&1 || return 0
+    if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && ! pgrep -x ibus-daemon >/dev/null 2>&1; then
+        return 0
+    fi
+    if is_fcitx5_primary_desktop && ! is_ibus_active_session; then
+        return 0
+    fi
+
+    if is_x11_session; then
+        sync_im_config_x11 "ibus" "${SET_DEFAULT_IBUS}"
+        if has_session_dbus && command -v ibus-daemon >/dev/null 2>&1 && ! pgrep -x ibus-daemon >/dev/null 2>&1 && ! pgrep -x fcitx5 >/dev/null 2>&1; then
+            nohup ibus-daemon -drx </dev/null >/dev/null 2>&1 &
+            for _iw in 1 2 3 4 5 6 7 8; do
+                pgrep -x ibus-daemon >/dev/null 2>&1 && break
+                sleep 0.12
+            done
+            discover_live_ibus_address
+        fi
+    fi
+
+    if command -v gsettings >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+        python3 - "${TARGET_ENGINE_ID}" <<'IBUS_PRELOAD_PYEOF' 2>/dev/null || true
+import ast, subprocess, sys
+
+engine_id = sys.argv[1]
+schema = "org.freedesktop.ibus.general"
+key = "preload-engines"
+
+res = subprocess.run(["gsettings", "get", schema, key], capture_output=True, text=True, timeout=5)
+if res.returncode != 0:
+    sys.exit(0)
+raw = res.stdout.strip()
+if raw.startswith("@as "):
+    raw = raw[len("@as "):].strip()
+if not raw or raw == "[]":
+    engines = []
+else:
+    try:
+        parsed = ast.literal_eval(raw)
+    except Exception:
+        sys.exit(0)
+    if not isinstance(parsed, list) or not all(isinstance(x, str) for x in parsed):
+        sys.exit(0)
+    engines = list(parsed)
+
+if engine_id in engines:
+    sys.exit(0)
+
+if not engines:
+    engines = ["xkb:us::eng"]
+engines.append(engine_id)
+
+def esc_gv(val):
+    return val.replace("\\", "\\\\").replace("'", "\\'")
+
+formatted = "[" + ", ".join(f"'{esc_gv(e)}'" for e in engines) + "]"
+subprocess.run(["gsettings", "set", schema, key, formatted], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+IBUS_PRELOAD_PYEOF
+    fi
+}
+
 save_and_apply() {
     MODE="${1:-$INPUT_METHOD}"
     ACTIVATE_SOURCES="${2:-0}"
@@ -1243,10 +1451,17 @@ save_and_apply() {
     fi
     ensure_fcitx5_session_ready "${FCITX_IM_ID}" "1" "${SET_DEFAULT_ARG}" || true
 
-    # 2. Ensure live ibus-daemon has loaded vielotus.xml before binding GNOME Input Sources
+    # 2. Ensure live ibus-daemon has loaded vielotus.xml before binding GNOME / non-GNOME IBus engines
     REBIND_FLAG="${FORCE_REBIND_ARG}"
+    IBUS_MANAGED=0
     if command -v ibus >/dev/null 2>&1; then
-        if is_gnome_desktop || pgrep -x ibus-daemon >/dev/null 2>&1 || ! has_fcitx5_vielotus_plugin; then
+        if is_gnome_desktop || pgrep -x ibus-daemon >/dev/null 2>&1 || [ "${FCITX5_MANAGED:-0}" != "1" ]; then
+            if ! is_gnome_desktop && [ "${FCITX5_MANAGED:-0}" != "1" ]; then
+                sync_non_gnome_ibus_session "${ENGINE_ID}" "${SET_DEFAULT_ARG}"
+                if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || pgrep -x ibus-daemon >/dev/null 2>&1; then
+                    IBUS_MANAGED=1
+                fi
+            fi
             reload_live_ibus_if_needed
             if [ "${IBUS_WAS_RELOADED:-0}" = "1" ]; then
                 REBIND_FLAG="1"
@@ -1378,8 +1593,39 @@ ibus_bin = find_first([
     "/usr/lib64/ibus/ibus-engine-vielotus",
 ])
 
-is_kde = any(k in desktop.upper() for k in ("KDE", "PLASMA"))
-is_gnome = "GNOME" in desktop.upper()
+_xdg_doc = os.environ.get("XDG_CURRENT_DESKTOP", "").strip().lower()
+_ds_doc = os.path.basename(os.environ.get("DESKTOP_SESSION", "").strip().lower())
+_xdg_doc_tokens = [t.strip() for t in _xdg_doc.split(":") if t.strip()]
+_non_gnome_doc_tokens = {
+    "kde", "plasma", "kubuntu", "xfce", "xubuntu", "lxqt", "lubuntu", "lxde",
+    "x-cinnamon", "cinnamon", "ubuntucinnamon", "mate", "ubuntu-mate",
+    "budgie", "budgie-desktop", "hyprland", "sway", "cosmic", "i3",
+    "openbox", "awesome", "bspwm", "niri", "river", "wayfire",
+    "pantheon", "enlightenment", "deepin", "dde",
+}
+is_kde = any(k in (_xdg_doc + ":" + _ds_doc) for k in ("kde", "plasma", "kubuntu"))
+is_gnome = (
+    not (any(t in _non_gnome_doc_tokens for t in _xdg_doc_tokens) or (_ds_doc in _non_gnome_doc_tokens))
+    and (
+        any(t in ("gnome", "gnome-classic", "gnome-flashback", "gnome-wayland", "gnome-xorg") for t in _xdg_doc_tokens)
+        or (not _xdg_doc_tokens and (_ds_doc in ("gnome", "ubuntu", "ubuntu-wayland", "ubuntu-xorg", "pop") or _ds_doc.startswith(("gnome-", "pop-"))))
+    )
+)
+is_deb_family = distro_id in ("debian", "ubuntu", "linuxmint", "pop", "zorin", "raspbian", "elementary", "kali", "neon", "mx", "lmde") or bool(shutil.which("apt-get"))
+is_rpm_family = (not is_deb_family) and (distro_id in ("fedora", "rhel", "centos", "rocky", "almalinux") or bool(shutil.which("dnf")))
+is_suse_family = (not is_deb_family and not is_rpm_family) and (distro_id.startswith("opensuse") or bool(shutil.which("zypper")))
+if is_deb_family:
+    fcitx_pkg_hint = "sudo apt install fcitx5 fcitx5-config-qt fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 fcitx5-frontend-qt5 fcitx5-frontend-qt6 im-config"
+    ibus_pkg_hint = "sudo apt install ibus ibus-gtk3 ibus-gtk4 im-config"
+elif is_rpm_family:
+    fcitx_pkg_hint = "sudo dnf install fcitx5 fcitx5-configtool fcitx5-gtk fcitx5-qt"
+    ibus_pkg_hint = "sudo dnf install ibus"
+elif is_suse_family:
+    fcitx_pkg_hint = "sudo zypper install fcitx5 fcitx5-configtool"
+    ibus_pkg_hint = "sudo zypper install ibus"
+else:
+    fcitx_pkg_hint = "sudo pacman -S fcitx5-im fcitx5-configtool"
+    ibus_pkg_hint = "sudo pacman -S ibus"
 
 if is_kde and session_type == "wayland" and qt_im.strip().lower() == "fcitx":
     warnings += 1
@@ -1562,7 +1808,7 @@ if ibus_up and ibus_cli:
 
 # GNOME Input Sources check (warns if raw XKB 'vn' layout is active instead of IBus 'vielotus')
 gsettings_bin = shutil.which("gsettings")
-if gsettings_bin and ("gnome" in desktop.lower() or "ubuntu" in desktop.lower()):
+if gsettings_bin and is_gnome:
     try:
         import ast
         src_raw = subprocess.check_output([gsettings_bin, "get", "org.gnome.desktop.input-sources", "sources"], stderr=subprocess.DEVNULL, timeout=3).decode("utf-8", errors="replace").strip()
@@ -1580,7 +1826,21 @@ if gsettings_bin and ("gnome" in desktop.lower() or "ubuntu" in desktop.lower())
             active_id = mru_list[0][1] if (mru_list and mru_list[0][0] == "ibus") else "vielotus"
             print(f"• Nguồn gõ GNOME đang bật  : ✓ Đã đăng ký VieLotus ({active_id})")
             if ("xkb", "vn") in src_list:
-                print("  ℹ Lưu ý: Danh sách bàn phím còn mục tĩnh 'Vietnamese (vi)' — trên thanh trên cùng hãy chọn '🇻🇳 tex', không chọn 'vi'.")
+                print("  ℹ Lưu ý: Danh sách bàn phím còn mục tĩnh 'Vietnamese (vi)' — trên thanh trên cùng hãy chọn 'tex', không chọn 'vi'.")
+    except Exception:
+        pass
+elif gsettings_bin and ibus_up and not is_gnome:
+    try:
+        import ast
+        pre_raw = subprocess.check_output([gsettings_bin, "get", "org.freedesktop.ibus.general", "preload-engines"], stderr=subprocess.DEVNULL, timeout=3).decode("utf-8", errors="replace").strip()
+        if pre_raw.startswith("@as "):
+            pre_raw = pre_raw[len("@as "):]
+        pre_list = list(ast.literal_eval(pre_raw)) if pre_raw else []
+        if any(e in ("vielotus", "vielotus-vni") for e in pre_list):
+            print("• Nguồn gõ IBus (Non-GNOME): ✓ Đã đăng ký VieLotus trong org.freedesktop.ibus.general preload-engines")
+        else:
+            warnings += 1
+            print("• Nguồn gõ IBus (Non-GNOME): ⚠ Chưa có VieLotus trong IBus preload-engines — chạy 'vielotus-settings --activate' hoặc mở 'ibus-setup'")
     except Exception:
         pass
 
@@ -1747,14 +2007,25 @@ if os.path.isfile(xinputrc_path):
         pass
 
 if fcitx_up or is_kde:
-    fcitx_gtk = find_first(["/usr/lib/*/gtk-*/**/im-fcitx5.so", "/usr/lib/gtk-*/**/im-fcitx5.so"])
-    fcitx_qt = find_first(["/usr/lib/*/qt*/plugins/platforminputcontexts/libfcitx5platforminputcontextplugin.so", "/usr/lib/qt*/plugins/platforminputcontexts/libfcitx5platforminputcontextplugin.so"])
-    if not fcitx_gtk and not fcitx_qt and session_type == "x11":
+    fcitx_gtk = find_first(["/usr/lib/*/gtk-*/**/im-fcitx5.so", "/usr/lib/gtk-*/**/im-fcitx5.so", "/usr/lib64/gtk-*/**/im-fcitx5.so"])
+    fcitx_qt = find_first(["/usr/lib/*/qt*/plugins/platforminputcontexts/libfcitx5platforminputcontextplugin.so", "/usr/lib/qt*/plugins/platforminputcontexts/libfcitx5platforminputcontextplugin.so", "/usr/lib64/qt*/plugins/platforminputcontexts/libfcitx5platforminputcontextplugin.so"])
+    if session_type == "x11":
+        missing_fc = []
+        if not fcitx_gtk:
+            missing_fc.append("GTK (fcitx5-frontend-gtk3/gtk4)")
+        if not fcitx_qt:
+            missing_fc.append("Qt (fcitx5-frontend-qt5/qt6)")
+        if missing_fc:
+            warnings += 1
+            print(f"• Frontend Fcitx5 GTK/Qt   : ⚠ Thiếu module {', '.join(missing_fc)} trên X11 — chạy: {fcitx_pkg_hint}")
+if ibus_up and not is_gnome and session_type == "x11":
+    ibus_gtk = find_first(["/usr/lib/*/gtk-*/**/im-ibus.so", "/usr/lib/gtk-*/**/im-ibus.so", "/usr/lib64/gtk-*/**/im-ibus.so"])
+    if not ibus_gtk:
         warnings += 1
-        print("• Frontend Fcitx5 GTK/Qt   : ⚠ Chưa thấy module im-fcitx5 cho GTK/Qt (ứng dụng Qt/GTK trên X11 có thể không gọi được Fcitx5)")
+        print(f"• Frontend IBus GTK (X11)  : ⚠ Thiếu module im-ibus cho GTK3/GTK4 — chạy: {ibus_pkg_hint}")
 
 competing_imes = []
-if gsettings_bin and ("gnome" in desktop.lower() or "ubuntu" in desktop.lower()):
+if gsettings_bin and is_gnome:
     try:
         import ast as _ast
         _src_raw = subprocess.check_output([gsettings_bin, "get", "org.gnome.desktop.input-sources", "sources"], stderr=subprocess.DEVNULL, timeout=2).decode("utf-8", errors="replace").strip()
@@ -1785,21 +2056,25 @@ print("----------------------------------------------------------------------")
 if errors == 0 and warnings == 0:
     print("✓ Kết luận: Hệ thống VieLotus hoạt động hoàn hảo (0 lỗi, 0 cảnh báo).")
     if is_gnome:
-        print("  ℹ Lưu ý GNOME Wayland: Nếu vừa mới cài mà thanh trên cùng chưa hiện '🇻🇳 tex' hoặc Settings hiện chữ 'vielotus', hãy Log Out & Log In 1 lần.")
+        print("  ℹ Lưu ý GNOME Wayland: Nếu vừa mới cài mà thanh trên cùng chưa hiện 'tex' hoặc Settings hiện chữ 'vielotus', hãy Log Out & Log In 1 lần.")
     elif is_kde:
         print("  ℹ Lưu ý KDE Wayland: Nếu ứng dụng mở sẵn trước khi cài chưa nhận gõ tiếng Việt, hãy mở lại ứng dụng đó (hoặc Log Out & Log In 1 lần).")
+    elif session_type == "x11":
+        print("  ℹ Lưu ý X11 (XFCE/Cinnamon/MATE/LXQt): Nếu vừa đổi bộ gõ qua im-config/environment.d, hãy Log Out & Log In 1 lần để mọi ứng dụng nhận biến IM mới.")
 elif errors == 0:
     print(f"• Kết luận: Hoạt động ổn định ({warnings} lưu ý nhỏ). Gợi ý: bấm 'Tự sửa & Kích hoạt' hoặc Log Out & Log In 1 lần.")
     if is_kde and not fcitx_so:
-        print("  ℹ Gợi ý KDE Plasma: Cài đặt gói 'fcitx5-im' ('sudo pacman -S fcitx5-im fcitx5-configtool') và cài plugin Fcitx5 của VieLotus.")
+        print(f"  ℹ Gợi ý KDE Plasma: Cài Fcitx5 ('{fcitx_pkg_hint}') và cài gói plugin fcitx5-vielotus.")
     elif is_gnome and not ibus_bin:
-        print("  ℹ Gợi ý GNOME: Cài đặt gói 'ibus' và cài engine IBus của VieLotus.")
+        print(f"  ℹ Gợi ý GNOME: Cài IBus ('{ibus_pkg_hint}') và cài gói engine ibus-vielotus.")
 else:
     print(f"✗ Kết luận: Phát hiện {errors} lỗi cần xử lý. Gợi ý: cài đặt lại gói hoặc chạy 'vielotus-settings --activate'.")
     if is_kde:
-        print("  ℹ Hướng dẫn KDE Plasma (Wayland): Cài 'sudo pacman -S fcitx5-im fcitx5-configtool', sau đó chọn Fcitx 5 trong KDE System Settings → Virtual Keyboard.")
+        print(f"  ℹ Hướng dẫn KDE Plasma: Cài '{fcitx_pkg_hint}', sau đó chọn Fcitx 5 trong KDE System Settings → Virtual Keyboard (Wayland) hoặc im-config (X11).")
     elif is_gnome:
-        print("  ℹ Hướng dẫn GNOME Wayland: Cài 'ibus', sau đó chạy 'vielotus-settings --activate' và Log Out / Log In 1 lần.")
+        print(f"  ℹ Hướng dẫn GNOME: Cài '{ibus_pkg_hint}', sau đó chạy 'vielotus-settings --activate' và Log Out / Log In 1 lần.")
+    else:
+        print(f"  ℹ Hướng dẫn {desktop}: Cài '{fcitx_pkg_hint}' (Fcitx5) hoặc '{ibus_pkg_hint}' (IBus), rồi chạy 'vielotus-settings --activate'.")
 DOC_PYEOF
     else
         echo "✦ === Chẩn đoán Môi trường VieLotus ==="
@@ -5994,9 +6269,33 @@ def save_app_rules():
     atomic_write_text(typing_modes_path, "".join(lines))
     notify_running_engines()
 
+def is_gnome_desktop_env():
+    xdg_raw = os.environ.get("XDG_CURRENT_DESKTOP", "").strip().lower()
+    ds_raw = os.path.basename(os.environ.get("DESKTOP_SESSION", "").strip().lower())
+    xdg_tokens = [t.strip() for t in xdg_raw.split(":") if t.strip()]
+    non_gnome = {
+        "kde", "plasma", "kubuntu", "xfce", "xubuntu", "lxqt", "lubuntu", "lxde",
+        "x-cinnamon", "cinnamon", "ubuntucinnamon", "mate", "ubuntu-mate",
+        "budgie", "budgie-desktop", "hyprland", "sway", "cosmic", "i3",
+        "openbox", "awesome", "bspwm", "niri", "river", "wayfire",
+        "pantheon", "enlightenment", "deepin", "dde",
+    }
+    if any(t in non_gnome for t in xdg_tokens) or (ds_raw in non_gnome):
+        return False
+    if any(t in ("gnome", "gnome-classic", "gnome-flashback", "gnome-wayland", "gnome-xorg") for t in xdg_tokens):
+        return True
+    return not xdg_tokens and (
+        ds_raw in ("gnome", "ubuntu", "ubuntu-wayland", "ubuntu-xorg", "pop")
+        or ds_raw.startswith(("gnome-", "pop-"))
+    )
+
 def open_system_keyboard_settings(*_):
     desk_env = (os.environ.get("XDG_CURRENT_DESKTOP", "") + " " + os.environ.get("DESKTOP_SESSION", "")).lower()
-    is_kde = "kde" in desk_env or "plasma" in desk_env
+    is_kde = "kde" in desk_env or "plasma" in desk_env or "kubuntu" in desk_env
+    is_xfce = "xfce" in desk_env or "xubuntu" in desk_env
+    is_cinnamon = "cinnamon" in desk_env
+    is_mate = "mate" in desk_env
+    is_lxqt = "lxqt" in desk_env or "lubuntu" in desk_env
     cmds = []
     if is_kde:
         cmds.extend([
@@ -6007,11 +6306,20 @@ def open_system_keyboard_settings(*_):
             ["fcitx5-configtool"],
             ["fcitx5-config-qt"],
         ])
+    elif is_xfce:
+        cmds.extend([["fcitx5-configtool"], ["ibus-setup"], ["xfce4-keyboard-settings"], ["im-config"]])
+    elif is_cinnamon:
+        cmds.extend([["fcitx5-configtool"], ["ibus-setup"], ["cinnamon-settings", "keyboard"], ["im-config"]])
+    elif is_mate:
+        cmds.extend([["fcitx5-configtool"], ["ibus-setup"], ["mate-keyboard-properties"], ["im-config"]])
+    elif is_lxqt:
+        cmds.extend([["fcitx5-configtool"], ["fcitx5-config-qt"], ["lxqt-config-input"], ["ibus-setup"], ["im-config"]])
     cmds.extend([
         ["gnome-control-center", "keyboard"],
         ["fcitx5-configtool"],
         ["fcitx5-config-qt"],
         ["ibus-setup"],
+        ["im-config"],
     ])
     for cmd in cmds:
         try:
@@ -6099,9 +6407,8 @@ def detect_linux_ime_status():
                     )
             except Exception:
                 pass
-        desk_env = (os.environ.get("XDG_CURRENT_DESKTOP", "") + " " + os.environ.get("DESKTOP_SESSION", "")).lower()
         gset_cli = shutil.which("gsettings")
-        if gset_cli and ("gnome" in desk_env or "ubuntu" in desk_env):
+        if gset_cli and is_gnome_desktop_env():
             try:
                 mru_raw = subprocess.check_output(
                     [gset_cli, "get", "org.gnome.desktop.input-sources", "mru-sources"],
@@ -6115,7 +6422,7 @@ def detect_linux_ime_status():
                     return (
                         "warn",
                         tr("Đang chọn bàn phím tĩnh 'Vietnamese (vi)'", "Static layout 'Vietnamese (vi)' active"),
-                        tr("Hãy chọn '🇻🇳 tex' trên thanh trên cùng để gõ dấu (không chọn 'vi')", "Pick '🇻🇳 tex' in the top bar for diacritics (not 'vi')"),
+                        tr("Hãy chọn 'tex' trên thanh trên cùng để gõ dấu (không chọn 'vi')", "Pick 'tex' in the top bar for diacritics (not 'vi')"),
                     )
             except Exception:
                 pass
@@ -7635,14 +7942,21 @@ def open_linux_sheet(*_, auto_close=False):
     note_card.get_style_context().add_class("bento-card-indigo")
     note_card.pack_start(make_icon_badge("ℹ", P["indigo"], "bento-icon-indigo"), False, False, 0)
     desk_env = (os.environ.get("XDG_CURRENT_DESKTOP", "") + " " + os.environ.get("DESKTOP_SESSION", "")).lower()
-    is_kde = "kde" in desk_env or "plasma" in desk_env
-    is_gnome = "gnome" in desk_env or "ubuntu" in desk_env
+    is_kde = "kde" in desk_env or "plasma" in desk_env or "kubuntu" in desk_env
+    is_gnome = is_gnome_desktop_env()
+    is_x11_de = any(k in desk_env for k in ("xfce", "xubuntu", "cinnamon", "mate", "lxqt", "lubuntu", "lxde", "budgie"))
+    if shutil.which("apt-get"):
+        kde_pkg_label = "fcitx5, fcitx5-config-qt, fcitx5-frontend-*"
+    elif shutil.which("dnf"):
+        kde_pkg_label = "fcitx5, fcitx5-configtool, fcitx5-gtk, fcitx5-qt"
+    else:
+        kde_pkg_label = "fcitx5-im"
     if is_kde:
         note_markup = tr(
-            "<b>Lưu ý trên KDE Plasma (Wayland):</b> Hệ thống sử dụng <b>Fcitx 5</b> làm bộ gõ chính. "
-            "Hãy đảm bảo đã cài gói <tt>fcitx5-im</tt>, sau đó vào <b>KDE System Settings → Virtual Keyboard</b> chọn <b>Fcitx 5</b>.",
-            "<b>KDE Plasma (Wayland) Note:</b> Your desktop uses <b>Fcitx 5</b> as its primary IME. "
-            "Ensure <tt>fcitx5-im</tt> is installed, then choose <b>Fcitx 5</b> under <b>KDE System Settings → Virtual Keyboard</b>."
+            f"<b>Lưu ý trên KDE Plasma:</b> Hệ thống sử dụng <b>Fcitx 5</b> làm bộ gõ chính. "
+            f"Hãy đảm bảo đã cài <tt>{kde_pkg_label}</tt>, sau đó chọn <b>Fcitx 5</b> trong <b>KDE System Settings → Virtual Keyboard</b> (Wayland) hoặc <tt>im-config</tt> (X11).",
+            f"<b>KDE Plasma Note:</b> Your desktop uses <b>Fcitx 5</b> as its primary IME. "
+            f"Ensure <tt>{kde_pkg_label}</tt> is installed, then choose <b>Fcitx 5</b> under <b>KDE System Settings → Virtual Keyboard</b> (Wayland) or <tt>im-config</tt> (X11)."
         )
     elif is_gnome:
         note_markup = tr(
@@ -7651,6 +7965,13 @@ def open_linux_sheet(*_, auto_close=False):
             "Trên phiên Wayland, nếu GNOME vẫn giữ bộ nhớ đệm cũ thì chỉ cần <b>Đăng xuất (Log Out) rồi Đăng nhập lại 1 lần</b>.",
             "<b>Ubuntu / GNOME First-Install Note:</b> If <b>tex / vni</b> is missing in the top bar or Settings only shows <tt>vielotus</tt>, "
             "click <b>Auto-Fix &amp; Enable</b> below. On Wayland, if GNOME caches old sources, <b>Log Out and Log Back In once</b>."
+        )
+    elif is_x11_de:
+        note_markup = tr(
+            "<b>Lưu ý trên XFCE / Cinnamon / MATE / LXQt:</b> VieLotus hỗ trợ cả <b>Fcitx 5</b> và <b>IBus</b>. "
+            "Bấm <b>「Tự sửa &amp; Kích hoạt」</b> để đồng bộ bộ gõ đang dùng và <tt>im-config</tt>; nếu vừa mới cài hoặc đổi khung bộ gõ trên X11, hãy <b>Đăng xuất rồi Đăng nhập lại 1 lần</b>.",
+            "<b>XFCE / Cinnamon / MATE / LXQt Note:</b> VieLotus supports both <b>Fcitx 5</b> and <b>IBus</b>. "
+            "Click <b>Auto-Fix &amp; Enable</b> to register the active framework and <tt>im-config</tt>; on X11, <b>Log Out and Log Back In once</b> after switching frameworks."
         )
     else:
         note_markup = tr(
@@ -7684,11 +8005,14 @@ def open_linux_sheet(*_, auto_close=False):
 
     xdg_cfg_ui = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     fcitx_running_ui = False
+    ibus_running_ui = False
     try:
         fcitx_running_ui = subprocess.call(["pgrep", "-x", "fcitx5"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+        ibus_running_ui = subprocess.call(["pgrep", "-x", "ibus-daemon"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
     except Exception:
         fcitx_running_ui = False
-    use_fcitx_ui = is_kde or (not is_gnome and (fcitx_running_ui or os.path.isfile(os.path.join(xdg_cfg_ui, "fcitx5", "profile"))))
+        ibus_running_ui = False
+    use_fcitx_ui = is_kde or (not is_gnome and (fcitx_running_ui or (not ibus_running_ui and os.path.isfile(os.path.join(xdg_cfg_ui, "fcitx5", "profile")))))
 
     zu_badge = Gtk.Label()
     zu_badge.set_xalign(0)
@@ -8641,18 +8965,26 @@ case "${1:-}" in
             echo "✅ Enabled VieLotus IME (${INPUT_METHOD})."
             if [ "${SET_DEF}" = "1" ] && [ "${FCITX5_MANAGED:-0}" = "1" ]; then
                 echo "ℹ Fcitx5/KDE: Set DefaultIM=vielotus-${INPUT_METHOD} with global input state (ActiveByDefault=True, ShareInputState=All)."
-            elif is_non_gnome_fcitx_desktop || [ -f "${CONFIG_ROOT}/fcitx5/profile" ]; then
-                echo "ℹ Fcitx5/KDE tip: run 'vielotus-settings --activate --set-default' to keep Vietnamese active globally across all apps."
+            elif [ "${FCITX5_MANAGED:-0}" = "1" ] || [ -f "${CONFIG_ROOT}/fcitx5/profile" ]; then
+                echo "ℹ Fcitx5 tip: run 'vielotus-settings --activate --set-default' to keep Vietnamese active globally across all apps."
             fi
-            echo "ℹ Ubuntu/GNOME (Wayland) note: if '🇻🇳 tex' is missing in the top bar or Settings shows 'vielotus', Log Out & Log Back In once."
+            if is_gnome_desktop; then
+                echo "ℹ GNOME (Wayland) note: if 'tex' is missing in the top bar or Settings shows 'vielotus', Log Out & Log Back In once."
+            elif is_x11_session; then
+                echo "ℹ X11 (XFCE/Cinnamon/MATE/LXQt/KDE X11) note: Log Out & Log Back In once if already-open apps do not pick up the IM environment."
+            fi
         else
             echo "✅ Đã kích hoạt bộ gõ VieLotus (${INPUT_METHOD}) theo yêu cầu."
             if [ "${SET_DEF}" = "1" ] && [ "${FCITX5_MANAGED:-0}" = "1" ]; then
                 echo "ℹ Fcitx5/KDE: Đã đặt mặc định và dùng chung toàn hệ thống (ActiveByDefault=True, ShareInputState=All)."
-            elif is_non_gnome_fcitx_desktop || [ -f "${CONFIG_ROOT}/fcitx5/profile" ]; then
-                echo "ℹ Mẹo Fcitx5/KDE: Chạy 'vielotus-settings --activate --set-default' để bật sẵn tiếng Việt và dùng chung cho mọi ứng dụng."
+            elif [ "${FCITX5_MANAGED:-0}" = "1" ] || [ -f "${CONFIG_ROOT}/fcitx5/profile" ]; then
+                echo "ℹ Mẹo Fcitx5: Chạy 'vielotus-settings --activate --set-default' để bật sẵn tiếng Việt và dùng chung cho mọi ứng dụng."
             fi
-            echo "ℹ Lưu ý Ubuntu/GNOME (Wayland): Nếu thanh trên cùng chưa hiện '🇻🇳 tex' hoặc Settings chỉ hiện chữ 'vielotus', hãy Đăng xuất (Log Out) & Đăng nhập lại 1 lần."
+            if is_gnome_desktop; then
+                echo "ℹ Lưu ý GNOME (Wayland): Nếu thanh trên cùng chưa hiện 'tex' hoặc Settings chỉ hiện chữ 'vielotus', hãy Đăng xuất (Log Out) & Đăng nhập lại 1 lần."
+            elif is_x11_session; then
+                echo "ℹ Lưu ý X11 (XFCE/Cinnamon/MATE/LXQt/KDE X11): Hãy Đăng xuất & Đăng nhập lại 1 lần nếu ứng dụng đang mở chưa nhận biến môi trường bộ gõ."
+            fi
         fi
         exit 0
         ;;
@@ -8702,19 +9034,17 @@ case "${1:-}" in
         if [ "${AUTOSTART}" != "true" ]; then
             exit 0
         fi
-        case "${XDG_CURRENT_DESKTOP:-}:${DESKTOP_SESSION:-}" in
-            *GNOME*|*gnome*|*ubuntu*|*Ubuntu*)
-                exit 0
-                ;;
-        esac
+        if is_gnome_desktop; then
+            exit 0
+        fi
+        # Respect already-running IM daemon to avoid dual-daemon conflicts
+        if pgrep -u "$(id -u)" -x fcitx5 >/dev/null 2>&1 || pgrep -u "$(id -u)" -x ibus-daemon >/dev/null 2>&1; then
+            exit 0
+        fi
         if has_fcitx5_vielotus_plugin && [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5/profile" ]; then
-            if ! pgrep -u "$(id -u)" -x fcitx5 >/dev/null 2>&1; then
-                nohup fcitx5 -d >/dev/null 2>&1 &
-            fi
+            nohup fcitx5 -d </dev/null >/dev/null 2>&1 &
         elif command -v ibus-daemon >/dev/null 2>&1; then
-            if ! pgrep -u "$(id -u)" -x ibus-daemon >/dev/null 2>&1; then
-                nohup ibus-daemon -drx >/dev/null 2>&1 &
-            fi
+            nohup ibus-daemon -drx </dev/null >/dev/null 2>&1 &
         fi
         exit 0
         ;;

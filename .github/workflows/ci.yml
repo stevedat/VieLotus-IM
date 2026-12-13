@@ -257,6 +257,10 @@ jobs:
           grep -q '^Icon=fcitx-vielotus$' /usr/share/fcitx5/inputmethod/vielotus-vni.conf
           test -s /usr/share/icons/hicolor/48x48/apps/fcitx-vielotus.png
           test -s /usr/share/fcitx5/vielotus/typing-modes.yml
+          FCITX_RECS="$(dpkg-deb -f "$FCITX_DEB" Recommends)"
+          for req_rec in im-config fcitx5-config-qt fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 fcitx5-frontend-qt5 fcitx5-frontend-qt6; do
+            printf '%s\n' "$FCITX_RECS" | grep -q "$req_rec"
+          done
           apt-get purge -y vielotus fcitx5-vielotus libvielotus0
           apt-get autoremove -y
 
@@ -270,6 +274,13 @@ jobs:
           test -x /usr/bin/vielotus-settings
           test -s /usr/share/icons/hicolor/48x48/apps/vielotus.png
           test -s /usr/share/ibus-vielotus/typing-modes.yml
+          IBUS_RECS="$(dpkg-deb -f "$IBUS_DEB" Recommends)"
+          for req_rec in im-config ibus-gtk3 ibus-gtk4; do
+            printf '%s\n' "$IBUS_RECS" | grep -q "$req_rec"
+          done
+          cmp -s scripts/install.sh scripts/install_linux.sh
+          cmp -s scripts/install.sh docs/install.sh
+          sh -n scripts/install.sh
           if [ -e /etc/fonts/conf.d/51-vielotus-vietnamese.conf ] || [ -e /etc/xdg/autostart/vielotus-onboard.desktop ]; then
             echo "::error::Forbidden fontconfig override or XDG autostart file installed"
             exit 1

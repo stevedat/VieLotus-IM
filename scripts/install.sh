@@ -295,6 +295,7 @@ has_host_ibus_libs() {
 
 verify_installed_elf_links() {
     FCITX5_ABI_MISMATCH="0"
+    CORE_ABI_MISMATCH="0"
     if ! command -v ldd >/dev/null 2>&1; then
         return 0
     fi
@@ -332,6 +333,7 @@ verify_installed_elf_links() {
         if [ -e "${core_bin}" ]; then
             LDD_CORE="$(LC_ALL=C ldd -r "${core_bin}" 2>&1 || true)"
             if printf '%s\n' "${LDD_CORE}" | grep -E -q 'not found|undefined symbol:'; then
+                CORE_ABI_MISMATCH="1"
                 echo "⚠️  Cảnh báo liên kết động tại ${core_bin}:"
                 printf '%s\n' "${LDD_CORE}" | grep -E 'not found|undefined symbol:' | head -n 4 || true
             fi
@@ -343,6 +345,7 @@ verify_installed_elf_links() {
             if [ -e "${ibus_bin}" ]; then
                 LDD_IBUS="$(LC_ALL=C ldd -r "${ibus_bin}" 2>&1 || true)"
                 if printf '%s\n' "${LDD_IBUS}" | grep -E -q 'not found|undefined symbol:'; then
+                    CORE_ABI_MISMATCH="1"
                     echo "⚠️  Cảnh báo liên kết động tại ${ibus_bin}:"
                     printf '%s\n' "${LDD_IBUS}" | grep -E 'not found|undefined symbol:' | head -n 4 || true
                 fi
@@ -400,7 +403,7 @@ install_staging_rootfs_with_manifest() {
 }
 
 refresh_settings_script_from_main() {
-    if [ "${VIELOTUS_VERSION_PINNED:-0}" = "1" ] || [ -n "${VIELOTUS_DEB_PATH:-}" ] || [ "${VIELOTUS_REQUIRE_SHA256:-0}" = "1" ]; then
+    if [ "${VIELOTUS_REFRESH_SETTINGS:-0}" != "1" ] || [ "${VIELOTUS_VERSION_PINNED:-0}" = "1" ] || [ -n "${VIELOTUS_DEB_PATH:-}" ] || [ "${VIELOTUS_REQUIRE_SHA256:-0}" = "1" ]; then
         return 0
     fi
     tmp_vs_dir="$(mktemp -d "${TMPDIR:-/tmp}/vielotus-vs.XXXXXXXX")"
@@ -656,8 +659,11 @@ for arg in "$@"; do
         --build-from-source)
             VIELOTUS_BUILD_FROM_SOURCE="1"
             ;;
+        --activate)
+            VIELOTUS_ACTIVATE="1"
+            ;;
         -h|--help)
-            echo "Cách dùng: install.sh [--uninstall] [--build-from-source]"
+            echo "Cách dùng: install.sh [--activate] [--build-from-source] [--uninstall]"
             exit 0
             ;;
     esac
@@ -781,21 +787,85 @@ REAL_DISPLAY="${DISPLAY:-}"
 if [ -z "${REAL_DISPLAY}" ] && [ -S /tmp/.X11-unix/X0 ]; then
     REAL_DISPLAY=":0"
 fi
-REAL_DESKTOP="${XDG_CURRENT_DESKTOP:-${DESKTOP_SESSION:-}}"
-if [ -z "${REAL_DESKTOP}" ] && command -v systemctl >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ] && [ "${REAL_USER}" != "root" ]; then
-    REAL_DESKTOP="$(systemctl --user -M "${REAL_USER}@" show-environment 2>/dev/null | sed -n 's/^XDG_CURRENT_DESKTOP=//p' | head -n 1 || true)"
+REAL_DESKTOP="${XDG_CURRENT_DESKTOP:-}"
+REAL_DESKTOP_SESSION="${DESKTOP_SESSION:-}"
+REAL_SESSION_TYPE="${XDG_SESSION_TYPE:-}"
+if command -v systemctl >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ] && [ "${REAL_USER}" != "root" ]; then
+    _USER_ENV="$(systemctl --user -M "${REAL_USER}@" show-environment 2>/dev/null || true)"
+    if [ -z "${REAL_DESKTOP}" ] && [ -n "${_USER_ENV}" ]; then
+        REAL_DESKTOP="$(printf '%s\n' "${_USER_ENV}" | sed -n 's/^XDG_CURRENT_DESKTOP=//p' | head -n 1 || true)"
+    fi
+    if [ -z "${REAL_DESKTOP_SESSION}" ] && [ -n "${_USER_ENV}" ]; then
+        REAL_DESKTOP_SESSION="$(printf '%s\n' "${_USER_ENV}" | sed -n 's/^DESKTOP_SESSION=//p' | head -n 1 || true)"
+    fi
+    if [ -z "${REAL_SESSION_TYPE}" ] && [ -n "${_USER_ENV}" ]; then
+        REAL_SESSION_TYPE="$(printf '%s\n' "${_USER_ENV}" | sed -n 's/^XDG_SESSION_TYPE=//p' | head -n 1 || true)"
+    fi
 fi
 if [ -z "${REAL_DESKTOP}" ] && command -v pgrep >/dev/null 2>&1; then
     if pgrep -x plasmashell >/dev/null 2>&1 || pgrep -x kwin_wayland >/dev/null 2>&1 || pgrep -x kwin_x11 >/dev/null 2>&1; then
         REAL_DESKTOP="KDE"
     elif pgrep -x gnome-shell >/dev/null 2>&1; then
         REAL_DESKTOP="GNOME"
+    elif pgrep -x xfce4-session >/dev/null 2>&1; then
+        REAL_DESKTOP="XFCE"
+    elif pgrep -x cinnamon >/dev/null 2>&1; then
+        REAL_DESKTOP="X-Cinnamon"
+    elif pgrep -x mate-session >/dev/null 2>&1; then
+        REAL_DESKTOP="MATE"
+    elif pgrep -x lxqt-session >/dev/null 2>&1; then
+        REAL_DESKTOP="LXQt"
+    elif pgrep -x budgie-wm >/dev/null 2>&1; then
+        REAL_DESKTOP="Budgie"
+    elif pgrep -x lxsession >/dev/null 2>&1; then
+        REAL_DESKTOP="LXDE"
     elif pgrep -x Hyprland >/dev/null 2>&1; then
         REAL_DESKTOP="Hyprland"
     elif pgrep -x sway >/dev/null 2>&1; then
         REAL_DESKTOP="sway"
     fi
 fi
+
+is_gnome_host() {
+    _xdg_h="$(printf '%s' "${REAL_DESKTOP}" | tr '[:upper:]' '[:lower:]')"
+    _ds_h="$(basename "${REAL_DESKTOP_SESSION:-}" | tr '[:upper:]' '[:lower:]')"
+    if printf '%s:%s' "${_xdg_h}" "${_ds_h}" | grep -Eqi '(^|:)(kde|plasma|kubuntu|xfce|xubuntu|lxqt|lubuntu|lxde|x-cinnamon|cinnamon|ubuntucinnamon|mate|ubuntu-mate|budgie|budgie-desktop|hyprland|sway|cosmic|i3|openbox|awesome|bspwm|niri|river|wayfire|pantheon|enlightenment|deepin|dde)($|:)'; then
+        return 1
+    fi
+    if printf '%s' "${_xdg_h}" | grep -Eqi '(^|:)gnome(-classic|-flashback|-wayland|-xorg)?($|:)'; then
+        return 0
+    fi
+    if [ -z "${_xdg_h}" ]; then
+        case "${_ds_h}" in
+            gnome|gnome-*|ubuntu|ubuntu-wayland|ubuntu-xorg|pop|pop-*) return 0 ;;
+        esac
+    fi
+    return 1
+}
+
+is_fcitx5_primary_host() {
+    is_gnome_host && return 1
+    printf '%s:%s' "${REAL_DESKTOP}" "${REAL_DESKTOP_SESSION}" | grep -Eqi 'kde|plasma|kubuntu|hyprland|sway|lxqt|lubuntu|cosmic|niri|river|wayfire'
+}
+
+host_glibc_supports_prebuilt_deb() {
+    _glibc_ver=""
+    if command -v getconf >/dev/null 2>&1; then
+        _glibc_ver="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}' || true)"
+    fi
+    if [ -z "${_glibc_ver}" ] && command -v ldd >/dev/null 2>&1; then
+        _glibc_ver="$(ldd --version 2>&1 | head -n 1 | sed -n 's/.* \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' || true)"
+    fi
+    [ -z "${_glibc_ver}" ] && return 0
+    HOST_GLIBC_VERSION="${_glibc_ver}"
+    # Release .deb is built on Ubuntu 24.04 (glibc 2.39); older Debian 12 (2.36) / Ubuntu 22.04 (2.35) build natively
+    awk -v v="${_glibc_ver}" 'BEGIN {
+        n = split(v, p, ".");
+        maj = (n >= 1) ? p[1] + 0 : 0;
+        min = (n >= 2) ? p[2] + 0 : 0;
+        exit ((maj > 2) || (maj == 2 && min >= 39)) ? 0 : 1;
+    }'
+}
 
 run_as_real_user() {
     if [ "$(id -u)" -ne 0 ] || [ -z "${REAL_USER}" ] || [ "${REAL_USER}" = "root" ]; then
@@ -808,10 +878,12 @@ run_as_real_user() {
             WAYLAND_DISPLAY="${REAL_WAYLAND}" \
             DISPLAY="${REAL_DISPLAY}" \
             XDG_CURRENT_DESKTOP="${REAL_DESKTOP}" \
+            DESKTOP_SESSION="${REAL_DESKTOP_SESSION}" \
+            XDG_SESSION_TYPE="${REAL_SESSION_TYPE}" \
             "$@"
     elif command -v su >/dev/null 2>&1; then
         su -s /bin/sh "${REAL_USER}" -c \
-            "HOME='${REAL_HOME}' XDG_RUNTIME_DIR='${REAL_XDG_RUNTIME}' DBUS_SESSION_BUS_ADDRESS='${REAL_DBUS}' WAYLAND_DISPLAY='${REAL_WAYLAND}' DISPLAY='${REAL_DISPLAY}' XDG_CURRENT_DESKTOP='${REAL_DESKTOP}' $*"
+            "HOME='${REAL_HOME}' XDG_RUNTIME_DIR='${REAL_XDG_RUNTIME}' DBUS_SESSION_BUS_ADDRESS='${REAL_DBUS}' WAYLAND_DISPLAY='${REAL_WAYLAND}' DISPLAY='${REAL_DISPLAY}' XDG_CURRENT_DESKTOP='${REAL_DESKTOP}' DESKTOP_SESSION='${REAL_DESKTOP_SESSION}' XDG_SESSION_TYPE='${REAL_SESSION_TYPE}' $*"
     else
         "$@"
     fi
@@ -903,32 +975,68 @@ if command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1; then
     fi
     ${SUDO} rm -f /var/cache/apt/archives/vielotus* 2>/dev/null || true
 
-    if [ "${HAS_PREBUILT_DEB}" = "1" ] && [ "${VIELOTUS_BUILD_FROM_SOURCE:-0}" != "1" ] && fetch_and_verify_deb; then
-        ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get update -qq || true
-        ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 zenity fonts-noto-core fonts-noto-mono fonts-liberation 2>/dev/null || true
-        ${SUDO} env DEBIAN_FRONTEND=noninteractive dpkg -i --force-overwrite "${TMP_DEB}" || ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get install -f -y
-        refresh_settings_script_from_main
-    else
-        echo "⬇️  Đang cài đặt các gói phụ trợ & trình biên dịch C++20 cho ${ARCH_RAW} (apt)..."
-        APT_FCITX_PKGS="fcitx5 fcitx5-frontend-gtk3 fcitx5-frontend-qt5 fcitx5-config-qt"
-        if printf '%s' "${REAL_DESKTOP}" | grep -qi "gnome"; then
-            APT_FCITX_PKGS="fcitx5"
+    apt_install_optional_pkgs() {
+        [ "$#" -gt 0 ] || return 0
+        if ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@" 2>/dev/null; then
+            return 0
         fi
-        ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get update -qq || true
-        ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl tar build-essential cmake extra-cmake-modules pkg-config \
-            python3 python3-gi gir1.2-gtk-3.0 zenity \
-            fonts-noto-core fonts-noto-mono fonts-liberation \
-            ibus libibus-1.0-dev libglib2.0-dev \
-            ${APT_FCITX_PKGS} fcitx5-modules-dev libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev 2>/dev/null || \
-        ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl tar build-essential cmake extra-cmake-modules pkgconf \
+        for _apkg in "$@"; do
+            ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${_apkg}" 2>/dev/null || true
+        done
+    }
+
+    # Select desktop-appropriate IM framework + GTK3/GTK4/Qt5/Qt6 frontends + im-config
+    APT_DESKTOP_IM_PKGS=""
+    if is_gnome_host; then
+        APT_DESKTOP_IM_PKGS="ibus ibus-gtk3 ibus-gtk4 im-config"
+    elif is_fcitx5_primary_host; then
+        APT_DESKTOP_IM_PKGS="fcitx5 fcitx5-config-qt fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 fcitx5-frontend-qt5 fcitx5-frontend-qt6 im-config"
+    elif command -v pgrep >/dev/null 2>&1 && pgrep -x ibus-daemon >/dev/null 2>&1 && ! pgrep -x fcitx5 >/dev/null 2>&1; then
+        APT_DESKTOP_IM_PKGS="ibus ibus-gtk3 ibus-gtk4 im-config"
+    else
+        APT_DESKTOP_IM_PKGS="fcitx5 fcitx5-config-qt fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 fcitx5-frontend-qt5 fcitx5-frontend-qt6 im-config"
+    fi
+
+    APT_PREFER_SOURCE="${VIELOTUS_BUILD_FROM_SOURCE:-0}"
+    if [ "${APT_PREFER_SOURCE}" != "1" ] && [ -z "${VIELOTUS_DEB_PATH:-}" ] && ! host_glibc_supports_prebuilt_deb; then
+        echo "ℹ️  Phát hiện glibc ${HOST_GLIBC_VERSION:-old} (< 2.39 — ví dụ Debian 12 / Ubuntu 22.04): tự động biên dịch C++20 bản địa khớp ABI máy..."
+        APT_PREFER_SOURCE="1"
+    fi
+
+    ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get update -qq || true
+    apt_install_optional_pkgs python3-gi gir1.2-gtk-3.0 zenity fonts-noto-core fonts-noto-mono fonts-liberation ${APT_DESKTOP_IM_PKGS}
+
+    APT_PREBUILT_OK="0"
+    if [ "${HAS_PREBUILT_DEB}" = "1" ] && [ "${APT_PREFER_SOURCE}" != "1" ] && fetch_and_verify_deb; then
+        chmod 0755 "${LINUX_TMP_DIR}" 2>/dev/null || true
+        chmod 0644 "${TMP_DEB}" 2>/dev/null || true
+        if ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${TMP_DEB}" || \
+           ${SUDO} env DEBIAN_FRONTEND=noninteractive dpkg -i --force-overwrite "${TMP_DEB}" || \
+           ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get install -f -y --no-install-recommends; then
+            refresh_settings_script_from_main
+            verify_installed_elf_links
+            if [ "${CORE_ABI_MISMATCH:-0}" = "0" ] && [ "${FCITX5_ABI_MISMATCH:-0}" = "0" ]; then
+                APT_PREBUILT_OK="1"
+            else
+                echo "🔄 Phát hiện sai lệch ABI trên bản phân phối hiện tại — chuyển sang biên dịch C++20 bản địa..."
+            fi
+        fi
+    fi
+
+    if [ "${APT_PREBUILT_OK}" != "1" ]; then
+        echo "⬇️  Đang cài đặt các gói phụ trợ & trình biên dịch C++20 cho ${ARCH_RAW} (apt)..."
+        apt_install_optional_pkgs \
+            ca-certificates curl tar build-essential cmake extra-cmake-modules pkgconf pkg-config \
             python3 python3-gi gir1.2-gtk-3.0 \
-            ibus libibus-1.0-dev libglib2.0-dev \
-            fcitx5 fcitx5-modules-dev libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev || true
+            libibus-1.0-dev libglib2.0-dev \
+            fcitx5-modules-dev libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev
         if ! try_native_cmake_build "${VERSION}"; then
-            if [ "${HAS_PREBUILT_DEB}" = "1" ] && fetch_and_verify_deb; then
-                ${SUDO} env DEBIAN_FRONTEND=noninteractive dpkg -i --force-overwrite "${TMP_DEB}" || ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get install -f -y
+            if [ "${HAS_PREBUILT_DEB}" = "1" ] && { [ -f "${TMP_DEB}" ] || fetch_and_verify_deb; }; then
+                chmod 0755 "${LINUX_TMP_DIR}" 2>/dev/null || true
+                chmod 0644 "${TMP_DEB}" 2>/dev/null || true
+                ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${TMP_DEB}" || \
+                    ${SUDO} env DEBIAN_FRONTEND=noninteractive dpkg -i --force-overwrite "${TMP_DEB}" || \
+                    ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get install -f -y --no-install-recommends
                 refresh_settings_script_from_main
             else
                 abort_missing_build_deps
@@ -1004,7 +1112,7 @@ elif command -v pacman >/dev/null 2>&1; then
     fi
 
     # Stage 2: Install desktop-appropriate Input Method framework in an isolated transaction
-    if printf '%s' "${REAL_DESKTOP}" | grep -qi "gnome"; then
+    if is_gnome_host; then
         if ! pacman -Qi ibus >/dev/null 2>&1; then
             arch_install_pkgs ibus || true
         fi
@@ -1102,7 +1210,7 @@ elif command -v dnf >/dev/null 2>&1; then
     echo "📦 Phát hiện hệ sinh thái Fedora / RHEL / Rocky / AlmaLinux (dnf)..."
     DNF_BUILD_SRC="${VIELOTUS_BUILD_FROM_SOURCE:-1}"
     DNF_FCITX_PKGS="fcitx5 fcitx5-autostart fcitx5-gtk fcitx5-qt fcitx5-configtool"
-    if printf '%s' "${REAL_DESKTOP}" | grep -qi "gnome"; then
+    if is_gnome_host; then
         DNF_FCITX_PKGS="fcitx5"
     fi
     ${SUDO} dnf install -y python3 python3-gobject gtk3 google-noto-sans-fonts ibus ${DNF_FCITX_PKGS} 2>/dev/null || \
@@ -1175,8 +1283,8 @@ trap - EXIT HUP INT TERM
 
 if [ "${VIELOTUS_ACTIVATE:-0}" = "1" ] && [ -x /usr/bin/vielotus-settings ]; then
     BOOTSTRAP_FCITX5="0"
-    if [ -z "${CI:-}" ] && [ -n "${REAL_DISPLAY}${REAL_WAYLAND}" ] && ! printf '%s' "${REAL_DESKTOP}" | grep -qi "gnome"; then
-        if ! pgrep -x ibus-daemon >/dev/null 2>&1 || printf '%s' "${REAL_DESKTOP}" | grep -Eqi 'kde|plasma|hyprland|sway|lxqt'; then
+    if [ -z "${CI:-}" ] && [ -n "${REAL_DISPLAY}${REAL_WAYLAND}" ] && ! is_gnome_host; then
+        if ! pgrep -x ibus-daemon >/dev/null 2>&1 || is_fcitx5_primary_host; then
             BOOTSTRAP_FCITX5="1"
         fi
     fi

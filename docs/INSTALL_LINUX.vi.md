@@ -4,25 +4,35 @@ Chọn một cách cài. Tệp tải nằm trong [bản phát hành GitHub mới
 
 ## Trình cài đặt tự động
 
-Trình cài đặt chính thức nhận diện package manager và kiến trúc CPU, cài gói cần thiết rồi chọn gói cài hoặc biên dịch phù hợp:
+Trình cài đặt chính thức nhận diện package manager, môi trường desktop (GNOME, KDE Plasma, XFCE, Cinnamon, MATE, LXQt, Sway/Hyprland), phiên bản glibc và kiến trúc CPU; tự cài đúng khung bộ gõ (IBus hoặc Fcitx5 kèm đầy đủ frontend GTK3/GTK4, Qt5/Qt6 và `im-config`) rồi cài gói `.deb` hoặc biên dịch C++20 bản địa (tự động biên dịch bản địa trên Debian 12 / Ubuntu 22.04 có glibc < 2.39):
 
 ```sh
 curl -fsSL https://stevedat.github.io/VieLotus-IM/install.sh | sh
+# hoặc cài kèm kích hoạt ngay cho phiên hiện tại:
+curl -fsSL https://stevedat.github.io/VieLotus-IM/install.sh | sh -s -- --activate
 ```
 
-## Ubuntu: PPA
+## Debian và Ubuntu (APT / PPA)
 
-Dùng PPA nếu phiên bản Ubuntu và kiến trúc máy có trong [Launchpad](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus):
+Chọn đúng gói theo môi trường desktop đang dùng (tránh kéo nhầm IBus lên KDE/LXQt):
+
+- **GNOME (Ubuntu / Debian GNOME):** `sudo apt install ibus-vielotus` (hoặc `sudo apt install vielotus`)
+- **KDE Plasma, LXQt, Sway, Hyprland (Fcitx5):** `sudo apt install fcitx5-vielotus` (cài thêm `ibus-vielotus` nếu muốn dùng ứng dụng giao diện `vielotus-settings`)
+- **XFCE, Cinnamon, MATE, Budgie:** cài `ibus-vielotus` nếu đang dùng IBus, hoặc `fcitx5-vielotus` nếu dùng Fcitx5
+
+Dùng PPA trên Ubuntu khi phiên bản Ubuntu và kiến trúc máy có trong [Launchpad](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus):
 
 ```sh
 sudo add-apt-repository ppa:stevedat/vielotus
 sudo apt update
-sudo apt install vielotus
+sudo apt install ibus-vielotus   # GNOME / IBus
+# hoặc:
+sudo apt install fcitx5-vielotus # KDE Plasma / LXQt / Fcitx5
 ```
 
-## Debian, Ubuntu, Mint: gói `.deb`
+## Debian, Ubuntu, Mint: gói All-in-One `.deb`
 
-Tải đúng gói `vielotus_<version>_<arch>.deb` từ bản phát hành mới nhất (`amd64` cho x86_64, `arm64` cho ARM64), rồi cài bằng APT. Thay giá trị bên dưới theo phiên bản và kiến trúc của tệp đã tải:
+Tải đúng gói `vielotus_<version>_<arch>.deb` từ bản phát hành mới nhất (`amd64` cho x86_64, `arm64` cho ARM64 — biên dịch trên Ubuntu 24.04 / glibc 2.39; với Debian 12 / Ubuntu 22.04 hãy dùng trình cài đặt tự động ở trên để tự biên dịch bản địa), rồi cài bằng APT:
 
 ```sh
 version=2.1.1
@@ -49,16 +59,23 @@ makepkg -si
 vielotus-settings --activate
 ```
 
-## Khởi chạy và thêm bộ gõ
+## Khởi chạy và thêm bộ gõ theo từng môi trường desktop
 
-Gói cài đặt có tác vụ thiết lập ở lần đăng nhập đầu. Trong phiên desktop được hỗ trợ, tác vụ làm mới danh sách bộ gõ và thử thêm/kích hoạt Sen Việt. Trình cài đặt tự động cũng thêm Sen Việt vào danh sách gói của Ubuntu Language Selector trên Ubuntu được hỗ trợ; cài `.deb` trực tiếp không thay đổi danh sách Language Selector này.
-
-Trên Ubuntu/GNOME, nhấn `Super` + `Space` rồi chọn **Sen Việt – Telex** (hoặc VNI). Trên desktop khác, dùng phím tắt và phần cài đặt bộ gõ của desktop đó. Nếu chưa thấy Sen Việt, chạy:
+Cài đặt gói chỉ đăng ký engine IBus và/hoặc addon Fcitx5 mà **không tự ý thay đổi bộ gõ mặc định** của hệ thống (tuân thủ chuẩn Debian Policy). Thêm **VieLotus – Telex** (hoặc **VNI**) trong phần Cài đặt Bàn phím của desktop, hoặc chạy chủ động:
 
 ```sh
 vielotus-settings --activate
+# Hoặc đặt VieLotus làm mặc định (khuyên dùng trên KDE/Fcitx5 để dùng chung mọi ứng dụng):
+vielotus-settings --activate --set-default
 ```
 
-Sau đó kiểm tra mục bàn phím/ngôn ngữ nhập liệu trong cài đặt desktop. Trên Ubuntu/GNOME Wayland, đăng xuất rồi đăng nhập lại một lần nếu bộ gõ chưa xuất hiện hoặc chỉ hiện tên `vielotus`. Arch và desktop không dùng Debian không có mục đăng ký Ubuntu Language Selector; cách hiển thị bộ gõ tùy desktop và IBus/Fcitx5 đang hoạt động.
+| Môi trường Desktop | Khung IM | Lưu ý kích hoạt trên Debian / Ubuntu |
+| --- | --- | --- |
+| **GNOME** (Ubuntu / Debian) | IBus | Chạy `vielotus-settings --activate`, chuyển bộ gõ bằng `Super + Space`. Trên GNOME Wayland, đăng xuất rồi đăng nhập lại 1 lần nếu thanh trên cùng chưa hiện `tex` hoặc chỉ hiện `vielotus`. |
+| **KDE Plasma 5 & 6** (Kubuntu / Debian) | Fcitx5 | Trên Wayland, chọn **Fcitx 5** tại *System Settings → Virtual Keyboard* (lệnh `--activate` tự cấu hình `kwinrc` mà không đặt `QT_IM_MODULE=fcitx`). Trên X11, `--activate` cấu hình `im-config -n fcitx5` và các biến `GTK/QT/XMODIFIERS`. Nếu cài riêng `fcitx5-vielotus`, cấu hình qua `fcitx5-configtool`. |
+| **XFCE** (Xubuntu / Debian XFCE) | IBus hoặc Fcitx5 | Nếu đang chạy `ibus-daemon`, `--activate` tự thêm `vielotus` vào `ibus` (`preload-engines`) và đồng bộ `im-config -n ibus`. Nếu dùng Fcitx5 trên X11, `--activate` thiết lập đủ `GTK_IM_MODULE=fcitx`, `QT_IM_MODULE=fcitx`, `XMODIFIERS=@im=fcitx` và `im-config -n fcitx5`. Đăng xuất/đăng nhập lại 1 lần sau khi đổi khung IM. |
+| **Cinnamon / MATE / Budgie** (Mint / Ubuntu / Debian) | IBus hoặc Fcitx5 | Giống XFCE: `--activate` tôn trọng daemon đang chạy (`ibus-daemon` hoặc `fcitx5`) và không tạo xung đột dual-daemon. |
+| **LXQt** (Lubuntu / Debian LXQt) | Fcitx5 | Khuyên dùng Fcitx5 kèm `fcitx5-frontend-qt5`/`qt6` và `gtk3`/`gtk4`; chạy `vielotus-settings --activate --set-default` rồi đăng xuất/đăng nhập lại 1 lần trên X11. |
+| **Sway / Hyprland / COSMIC** | Fcitx5 | Dùng Wayland `text-input-v3` qua `fcitx5`; chạy `vielotus-settings --activate --set-default`. |
 
-Chẩn đoán bằng `vielotus-settings --doctor`. Xem [trạng thái kiểm thử Linux](TEST_STATUS.md).
+Chẩn đoán môi trường bằng `vielotus-settings --doctor`. Xem [trạng thái kiểm thử Linux](TEST_STATUS.md).

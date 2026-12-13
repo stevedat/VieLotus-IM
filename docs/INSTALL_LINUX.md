@@ -4,25 +4,35 @@ Choose one installation method. Download links point to the [latest GitHub relea
 
 ## Automatic installer
 
-The official installer detects the package manager and CPU architecture, installs the needed build/runtime packages, and selects a matching package or native build path:
+The official installer detects the package manager, desktop environment (GNOME, KDE Plasma, XFCE, Cinnamon, MATE, LXQt, Sway/Hyprland), glibc version, and CPU architecture; installs the matching IM framework (IBus or Fcitx5 with GTK3/GTK4, Qt5/Qt6 frontends, and `im-config`); and chooses a prebuilt `.deb` or a native C++20 source build (building natively automatically on Debian 12 / Ubuntu 22.04 with glibc < 2.39):
 
 ```sh
 curl -fsSL https://stevedat.github.io/VieLotus-IM/install.sh | sh
+# or opt in to activate immediately for the current user session:
+curl -fsSL https://stevedat.github.io/VieLotus-IM/install.sh | sh -s -- --activate
 ```
 
-## Ubuntu: PPA
+## Debian and Ubuntu (APT / PPA)
 
-Use the PPA when your Ubuntu release and CPU architecture are listed on its [Launchpad page](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus):
+Pick the split package that matches your desktop environment so KDE/LXQt systems do not pull in IBus unnecessarily:
+
+- **GNOME (Ubuntu / Debian GNOME):** `sudo apt install ibus-vielotus` (or `sudo apt install vielotus`)
+- **KDE Plasma, LXQt, Sway, Hyprland (Fcitx5):** `sudo apt install fcitx5-vielotus` (also install `ibus-vielotus` if you want the `vielotus-settings` GUI/CLI helper)
+- **XFCE, Cinnamon, MATE, Budgie:** install `ibus-vielotus` if your desktop uses IBus, or `fcitx5-vielotus` if it uses Fcitx5
+
+Use the Ubuntu PPA when your Ubuntu release and CPU architecture are listed on its [Launchpad page](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus):
 
 ```sh
 sudo add-apt-repository ppa:stevedat/vielotus
 sudo apt update
-sudo apt install vielotus
+sudo apt install ibus-vielotus   # GNOME / IBus
+# or:
+sudo apt install fcitx5-vielotus # KDE Plasma / LXQt / Fcitx5
 ```
 
-## Debian, Ubuntu, Mint: `.deb`
+## Debian, Ubuntu, Mint: All-in-One `.deb`
 
-Download the matching `vielotus_<version>_<arch>.deb` from the latest release (`amd64` for x86_64, `arm64` for ARM64), then install it with APT. Replace the values below with the downloaded file's version and architecture:
+Download the matching `vielotus_<version>_<arch>.deb` from the latest release (`amd64` for x86_64, `arm64` for ARM64 — built on Ubuntu 24.04 / glibc 2.39; on Debian 12 or Ubuntu 22.04, use the automatic installer above so it compiles natively against your system glibc), then install it with APT:
 
 ```sh
 version=2.1.1
@@ -49,14 +59,23 @@ makepkg -si
 vielotus-settings --activate
 ```
 
-## First launch and input source
+## First launch and input source by desktop environment
 
-Installing the package registers the IBus engine and/or Fcitx5 addon without changing your active or default input method. Enable **Sen Việt – Telex** (or **VNI**) in your desktop's Keyboard / Input Source settings (GNOME Settings, Fcitx5 Configuration, or `im-config`), or explicitly run:
+Installing the package registers the IBus engine and/or Fcitx5 addon without changing your active or default input method. Enable **VieLotus – Telex** (or **VNI**) in your desktop's Keyboard / Input Source settings (GNOME Settings, `ibus-setup`, `fcitx5-configtool`, or `im-config`), or explicitly run:
 
 ```sh
 vielotus-settings --activate
+# Or make VieLotus the default (recommended on KDE/Fcitx5 for global state across apps):
+vielotus-settings --activate --set-default
 ```
 
-On Ubuntu/GNOME, switch input methods with `Super` + `Space` once added. On GNOME Wayland, log out and back in once if the newly installed source is not shown or appears as `vielotus`. On Arch and other non-Debian desktops, input-source presentation depends on the desktop and whether IBus or Fcitx5 is active.
+| Desktop Environment | IM Framework | Debian / Ubuntu Activation Notes |
+| --- | --- | --- |
+| **GNOME** (Ubuntu / Debian) | IBus | Run `vielotus-settings --activate`, then switch with `Super + Space`. On GNOME Wayland, log out and back in once if `tex` is missing in the top bar or Settings shows `vielotus`. |
+| **KDE Plasma 5 & 6** (Kubuntu / Debian) | Fcitx5 | On Wayland, select **Fcitx 5** under *System Settings → Virtual Keyboard* (`--activate` configures `kwinrc` without setting `QT_IM_MODULE=fcitx`). On X11, `--activate` configures `im-config -n fcitx5` and X11 `GTK/QT/XMODIFIERS` hints. For standalone `fcitx5-vielotus`, configure via `fcitx5-configtool`. |
+| **XFCE** (Xubuntu / Debian XFCE) | IBus or Fcitx5 | When `ibus-daemon` is active, `--activate` registers `vielotus` in IBus `preload-engines` and syncs `im-config -n ibus`. When using Fcitx5 on X11, `--activate` writes `GTK_IM_MODULE=fcitx`, `QT_IM_MODULE=fcitx`, `XMODIFIERS=@im=fcitx` and syncs `im-config -n fcitx5`. Log out and back in once after switching IM frameworks. |
+| **Cinnamon / MATE / Budgie** (Mint / Ubuntu / Debian) | IBus or Fcitx5 | Same as XFCE: `--activate` respects whichever daemon is active (`ibus-daemon` or `fcitx5`) to avoid dual-daemon conflicts. |
+| **LXQt** (Lubuntu / Debian LXQt) | Fcitx5 | Uses Fcitx5 with Qt5/Qt6 and GTK3/GTK4 frontends; run `vielotus-settings --activate --set-default` and log out/in once on X11. |
+| **Sway / Hyprland / COSMIC** | Fcitx5 | Native Wayland `text-input-v3` via `fcitx5`; run `vielotus-settings --activate --set-default`. |
 
 For diagnostics, run `vielotus-settings --doctor`. See [Linux test status](TEST_STATUS.md) for CI and maintainer-reported manual results.

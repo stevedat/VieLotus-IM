@@ -388,7 +388,7 @@ Installed-Size: ${installed_size}
 Maintainer: Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 Homepage: https://github.com/stevedat/VieLotus-IM
 Depends: libc6, libstdc++6, libgcc-s1, libglib2.0-0t64 | libglib2.0-0, libibus-1.0-5, libfcitx5core7, libfcitx5config6, libfcitx5utils2, python3, python3-gi, gir1.2-gtk-3.0, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
-Recommends: ibus | fcitx5, ibus-gtk4 | ibus-gtk3, fcitx5-frontend-gtk4 | fcitx5-frontend-gtk3, fcitx5-frontend-qt6 | fcitx5-frontend-qt5, im-config, zenity, fonts-noto-mono, fonts-noto-core, fonts-liberation
+Recommends: ibus | fcitx5, ibus-gtk3, ibus-gtk4, fcitx5-frontend-gtk3, fcitx5-frontend-gtk4, fcitx5-frontend-qt5, fcitx5-frontend-qt6, im-config, zenity, fonts-noto-mono, fonts-noto-core, fonts-liberation
 Suggests: fcitx5, fcitx5-config-qt, fcitx5-frontend-all, ibus, zenity
 Provides: libvielotus0 (= ${VERSION}), fcitx5-vielotus (= ${VERSION}), ibus-vielotus (= ${VERSION})
 Conflicts: libvielotus0, fcitx5-vielotus, ibus-vielotus, vielotus-lab
@@ -499,7 +499,7 @@ Installed-Size: ${ibus_size}
 Maintainer: Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 Homepage: https://github.com/stevedat/VieLotus-IM
 Depends: libvielotus0 (= ${VERSION}), libc6, libglib2.0-0t64 | libglib2.0-0, libibus-1.0-5, ibus (>= 1.5), python3, python3-gi, gir1.2-gtk-3.0
-Recommends: im-config, ibus-gtk4 | ibus-gtk3, zenity, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
+Recommends: im-config, ibus-gtk3, ibus-gtk4, zenity, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
 Enhances: ibus, language-selector-common
 Description: VieLotus (VieLotusIM) input method plugin for IBus
  Native zero-underline IBus input method engine (ibus-engine-vielotus) for
@@ -544,7 +544,8 @@ Installed-Size: ${fcitx_size}
 Maintainer: Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 Homepage: https://github.com/stevedat/VieLotus-IM
 Depends: libvielotus0 (= ${VERSION}), libc6, libstdc++6, libgcc-s1, libfcitx5core7, libfcitx5config6, libfcitx5utils2, fcitx5
-Recommends: fcitx5-config-qt, fcitx5-frontend-gtk4 | fcitx5-frontend-gtk3, fcitx5-frontend-qt6 | fcitx5-frontend-qt5, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
+Recommends: im-config, fcitx5-config-qt, fcitx5-frontend-gtk3, fcitx5-frontend-gtk4, fcitx5-frontend-qt5, fcitx5-frontend-qt6, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
+Suggests: ibus-vielotus
 Enhances: fcitx5, language-selector-common
 Description: VieLotus (VieLotusIM) input method plugin for Fcitx5
  Native zero-underline Fcitx5 input method addon (vielotus.so) for VieLotus
