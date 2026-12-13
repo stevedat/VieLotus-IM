@@ -21,7 +21,7 @@
 #include "TsfGameGuardLogic.h"
 #include "WinL10nCatalog.h"
 #include "WinRtlLayout.h"
-#include "vielotus.h"
+#include "vielotus_native.h"
 #if !defined(_WIN32)
 #include "vielotus_linux_common.h"
 #include "vielotus_direct_commit.h"

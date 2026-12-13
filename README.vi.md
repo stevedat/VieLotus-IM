@@ -33,7 +33,7 @@ Kho này có engine Swift và lớp InputMethodKit cho macOS, cùng engine C++20
 | **Ubuntu** | Đã vào kho chính thức `tenacious` (26.10: `2.0.8-1` Release, `2.0.13-1` Proposed) + PPA cho bản LTS | [Ubuntu Archive](https://launchpad.net/ubuntu/+source/vielotus) · [PPA](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus) · [`language-selector` LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) |
 | **Fedora** | Đã gửi duyệt gói chính thức (`NEW`); Copr hoạt động (`F43–F45` & `Rawhide`, `x86_64`/`aarch64`) | [Bugzilla #2595314](https://bugzilla.redhat.com/show_bug.cgi?id=2595314) · [Copr `stevedat/vielotus`](https://copr.fedorainfracloud.org/coprs/stevedat/vielotus/) |
 | **Arch Linux** | `PKGBUILD` biên dịch từ mã nguồn đã kiểm chứng trên CI (`makepkg` + KDE/GNOME Wayland) | [`CrossPlatform/packaging/arch`](CrossPlatform/packaging/arch/) |
-| **macOS (Homebrew)** | Cask ký số Developer ID & Apple Notarized đang hoạt động (`v2.1.2`; đang chuẩn bị `v2.1.3`) | [`stevedat/homebrew-tap`](https://github.com/stevedat/homebrew-tap) (`brew install --cask stevedat/tap/vielotusim`) |
+| **macOS (Homebrew)** | Cask ký số Developer ID & Apple Notarized đang hoạt động (`v2.1.3`) | [`stevedat/homebrew-tap`](https://github.com/stevedat/homebrew-tap) (`brew install --cask stevedat/tap/vielotusim`) |
 
 ## Biên dịch và kiểm chứng
 

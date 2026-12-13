@@ -49,6 +49,7 @@ target_include_directories(VieLotusWinEngineLab PRIVATE
     "${GENERATED_DIR}"
     "${CORE_WIN_DIR}"
     "${REPO_ROOT}/Sources/VieLotusCAPI/include"
+    "${REPO_ROOT}/CrossPlatform/capi-native/include"
     "${REPO_ROOT}/CrossPlatform/common"
     "${REPO_ROOT}/CrossPlatform/windows-tsf/src"
 )
