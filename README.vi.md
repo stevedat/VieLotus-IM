@@ -2,17 +2,16 @@
 
 <p align="center"><a href="README.md">English</a> · <strong>Tiếng Việt</strong></p>
 
-**SenBoard** (trước đây là Sen Việt, vận hành bởi **lõi VieLotus**) — bộ gõ tiếng Việt thuần bản địa cho macOS, Windows và Linux (**v2.1.3** · [senboard.app](https://senboard.app)).
+**SenBoard** (trước đây là Sen Việt, vận hành bởi **lõi VieLotus**) — bộ gõ tiếng Việt & đa ngôn ngữ thuần bản địa cho macOS, Windows và Linux (**v2.1.3** · [senboard.app](https://senboard.app)).
 
 Kho này có engine Swift và lớp InputMethodKit cho macOS, cùng engine C++20, lớp tích hợp cho Windows/Linux và SDK WebAssembly `wasm32` độc lập. Ứng dụng iOS và Android được phân phối riêng; mã nguồn ứng dụng không nằm trong kho này.
 
 ## Điểm mới trong v2.1.3
 
-- **Đồng bộ 100% tính năng Desktop trên macOS, Windows & Linux:**
-  - **Thiết lập nâng cao Tiếng Việt:** Hỗ trợ đầy đủ kiểu đặt dấu mới (`oà, uý`) / cũ (`òa, úy`) và **Telex mở rộng** (`w → ư` sau phụ âm: `tw → tư`, `trwongf → trường`, `ddwocj/ddwjoc → được`, gõ `ww` để huỷ) trên cả macOS, Windows TSF và Linux.
-  - **8 ngôn ngữ gõ offline (`VI/EN/ES/PT/FR/DE/ID/IT`):** Vận hành bằng từ điển UTF-8 NFC `global-latin-autocorrect` chuẩn MIT/DFSG trên macOS (`DesktopLatinAutoAccentLexicon`, `LanguageSwitchHUD`, nhớ ngôn ngữ theo ứng dụng, phím chuyển nhanh), Windows TSF và Linux `libvielotus0`, kèm gõ tắt theo từng ngôn ngữ và hoàn tác bằng 1 phím Backspace.
-  - **15 ngôn ngữ giao diện + RTL tiếng Ả Rập & đồng bộ ngoại tuyến:** Giao diện Cài đặt thống nhất 15 ngôn ngữ trên cả 3 hệ điều hành (gồm bố cục RTL tiếng Ả Rập trên Windows), đồng bộ gõ tắt/cụm từ `.senviet.json` ngoại tuyến và cập nhật xác thực SHA-256 theo yêu cầu.
-- **Kế thừa nền tảng v2.1.2:** Bảo toàn layout bàn phím vật lý JIS/Hàn/Trung/Châu Âu trên cả 3 hệ điều hành, chuẩn hoá kích hoạt đa DE trên Debian/Ubuntu, [`docs/PURE_VIETNAMESE_CORE_SPEC.md`](docs/PURE_VIETNAMESE_CORE_SPEC.md) (**111** vector kiểm chuẩn Swift/C++20), SDK `wasm32` và giấy phép kép [`GPL-3.0-only`](LICENSE) / [`LicenseRef-VieLotus-Commercial`](LICENSE-COMMERCIAL.md).
+- **8 ngôn ngữ gõ offline (`VI / EN / ES / PT / FR / DE / ID / IT`):** Thống nhất trên macOS, Windows TSF và Linux nhờ từ điển UTF-8 NFC `global-latin-autocorrect` chuẩn MIT/DFSG, gõ tắt theo từng ngôn ngữ, phím chuyển nhanh và hoàn tác bằng 1 phím Backspace.
+- **15 ngôn ngữ giao diện, RTL tiếng Ả Rập & đồng bộ ngoại tuyến:** Giao diện Cài đặt 15 ngôn ngữ đồng bộ trên cả 3 HĐH desktop (gồm bố cục RTL tiếng Ả Rập trên Windows), đồng bộ gõ tắt/cụm từ `.senviet.json` ngoại tuyến và trình cập nhật xác thực SHA-256 theo yêu cầu.
+- **Thiết lập nâng cao Tiếng Việt:** Hỗ trợ đầy đủ kiểu đặt dấu mới (`oà, uý`) / cũ (`òa, úy`) và Telex mở rộng (`w → ư` sau phụ âm, gõ `ww` để huỷ) trên macOS, Windows và Linux.
+- **Đa layout / CJK & chuẩn lõi Thuần Việt:** Bảo toàn bàn phím vật lý JIS, Hàn, Trung, Châu Âu ISO/AZERTY/QWERTZ/UK/US-Intl Dead Keys & AltGr, Dvorak và Colemak, xây trên [`docs/PURE_VIETNAMESE_CORE_SPEC.md`](docs/PURE_VIETNAMESE_CORE_SPEC.md) (111 vector kiểm chuẩn Swift/C++20) cùng kích hoạt đa DE bền vững trên Debian/Ubuntu.
 
 ## Nền tảng
 
@@ -52,7 +51,7 @@ Hướng dẫn build Linux và Windows nằm trong [`CrossPlatform`](CrossPlatfo
 
 ## Trạng thái kiểm thử
 
-CI đã kiểm tra gõ qua IBus/Fcitx5 trong widget GTK3 và Qt5 trên Ubuntu. Maintainer cũng báo cáo đã kiểm thử thủ công trên macOS, Windows, Ubuntu ARM64 và Linux Mint, cùng kết quả gõ tốt trong nhiều ứng dụng. Ứng dụng iOS và Android đã có trên store chính thức. Xem [trạng thái kiểm thử và phạm vi bằng chứng](docs/TEST_STATUS.md) và [danh sách kiểm tra ứng dụng macOS](docs/FIELD_TEST_CHECKLIST.md).
+CI kiểm chứng đầy đủ 6 nền tảng desktop sau mỗi lần push: macOS (unit test + benchmark Swift + build IMK), Windows MSVC (bộ 9.091 ca + TSF lifecycle + trình cài đặt x64/ARM64X), Ubuntu 24.04 (IBus/Fcitx5 trong GTK3/Qt5), Debian Unstable (`dpkg-buildpackage`, `lintian`, `autopkgtest`), Arch Linux (`makepkg` + KDE/GNOME Wayland) và WebAssembly `wasm32` (cổng 9.091 ca). Xem thêm [trạng thái kiểm thử](docs/TEST_STATUS.md) và [danh sách kiểm tra ứng dụng macOS](docs/FIELD_TEST_CHECKLIST.md).
 
 ## Kết quả benchmark
 
@@ -82,7 +81,7 @@ Các bản vá lỗi biên, kiểm thử đơn vị và đóng gói gửi về c
 
 ## Quyền riêng tư
 
-Engine xử lý nội dung gõ trên thiết bị. Trình cập nhật macOS kết nối GitHub để kiểm tra bản phát hành; biểu mẫu feedback tùy chọn gửi báo cáo tới dịch vụ được cấu hình. Xem [`PRIVACY.md`](PRIVACY.md).
+Mọi thao tác gõ được xử lý 100% cục bộ ngoại tuyến, không thu thập dữ liệu phím bấm. Trình cập nhật theo yêu cầu trên macOS và Windows chỉ kết nối `senboard.app` (dự phòng GitHub Releases) và đối chiếu SHA-256 khi người dùng chủ động kiểm tra; biểu mẫu phản hồi tuỳ chọn mở `senboard.app/feedback`. Xem [`PRIVACY.md`](PRIVACY.md).
 
 ## Giấy phép
 

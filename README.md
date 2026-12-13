@@ -2,17 +2,16 @@
 
 <p align="center"><strong>English</strong> · <a href="README.vi.md">Tiếng Việt</a></p>
 
-**SenBoard** (formerly Sen Việt, powered by the **VieLotus Engine**) — native Vietnamese input methods for macOS, Windows, and Linux (**v2.1.3** · [senboard.app](https://senboard.app)).
+**SenBoard** (formerly Sen Việt, powered by the **VieLotus Engine**) — native Vietnamese & multilingual input method for macOS, Windows, and Linux (**v2.1.3** · [senboard.app](https://senboard.app)).
 
-This repository contains the Swift engine and macOS InputMethodKit shell, plus the C++20 Windows and Linux engines, adapters, and freestanding `wasm32` SDK. iOS and Android applications are distributed separately; their application source is not in this repository.
+This repository contains the Swift engine and macOS InputMethodKit shell, plus the C++20 Windows and Linux engines, adapters, and freestanding `wasm32` SDK. iOS and Android apps are distributed separately; their application source is not in this repository.
 
 ## What's new in v2.1.3
 
-- **Full 3-platform desktop parity (macOS, Windows & Linux):**
-  - **Advanced Vietnamese settings:** Modern (`oà, uý`) vs Traditional (`òa, úy`) orthography and **Extended Telex** (`w → ư` after consonants: `tw → tư`, `trwongf → trường`, `ddwocj/ddwjoc → được`, `ww` cancels) across macOS, Windows TSF, and Linux.
-  - **8 offline typing languages (`VI/EN/ES/PT/FR/DE/ID/IT`):** Backed by the MIT/DFSG-clean UTF-8 NFC `global-latin-autocorrect` lexicon natively across macOS (`DesktopLatinAutoAccentLexicon`, `LanguageSwitchHUD`, per-app memory, quick-switch hotkeys), Windows TSF, and Linux `libvielotus0`, with per-language text shortcuts and single-Backspace undo.
-  - **15 UI languages + Arabic RTL & portable sync:** Unified 15-language Settings UI across all three desktop OSes (including Arabic RTL layout on Windows), offline `.senviet.json` macro/quick-phrase sync, and SHA-256 verified on-demand desktop updater.
-- **Built on v2.1.2 foundation:** Preserves JIS/Korean/Chinese/European hardware keyboard layouts across macOS, Windows & Linux, Debian/Ubuntu multi-DE activation hardening, `docs/PURE_VIETNAMESE_CORE_SPEC.md` (**111** shared Swift/C++20 conformance vectors), freestanding `wasm32` SDK, and dual-licensing under [`GPL-3.0-only`](LICENSE) or [`LicenseRef-VieLotus-Commercial`](LICENSE-COMMERCIAL.md).
+- **8 offline typing languages (`VI / EN / ES / PT / FR / DE / ID / IT`):** Unified across macOS, Windows TSF, and Linux via the MIT/DFSG-clean UTF-8 NFC `global-latin-autocorrect` lexicon, per-language text shortcuts, quick-switch hotkeys, and single-Backspace undo.
+- **15 UI languages, Arabic RTL & offline sync:** Consistent 15-language Settings UI across all three desktop OSes (with native Arabic RTL on Windows), offline `.senviet.json` shortcut/quick-phrase sync, and SHA-256 verified on-demand desktop updater.
+- **Advanced Vietnamese settings:** Modern (`oà, uý`) vs Traditional (`òa, úy`) orthography and Extended Telex (`w → ư` after consonants, `ww` cancels) across macOS, Windows, and Linux.
+- **Multi-layout / CJK & core parity:** Preserves JIS, Korean, Chinese, European ISO/AZERTY/QWERTZ/UK/US-Intl Dead Keys & AltGr, Dvorak, and Colemak hardware keyboards, built on [`docs/PURE_VIETNAMESE_CORE_SPEC.md`](docs/PURE_VIETNAMESE_CORE_SPEC.md) (111 shared Swift/C++20 vectors) and hardened Debian/Ubuntu multi-DE activation.
 
 ## Platforms
 
@@ -52,7 +51,7 @@ Linux and Windows build instructions are in [`CrossPlatform`](CrossPlatform/). D
 
 ## Test status
 
-CI verifies Linux IBus/Fcitx5 typing in GTK3 and Qt5 test widgets. The maintainer also reports manual tests on macOS, Windows, Ubuntu ARM64, and Linux Mint, and successful typing in several host apps. iOS and Android are available in their official stores. See the [platform test status](docs/TEST_STATUS.md) for scope and evidence type, and the [macOS field-test checklist](docs/FIELD_TEST_CHECKLIST.md).
+CI verifies all 6 desktop targets on every push: macOS Swift tests/benchmark + IMK build, Windows MSVC 9,091-case & TSF lifecycle suite + x64/ARM64X installers, Ubuntu 24.04 IBus/Fcitx5 GTK3/Qt5 widgets, Debian Unstable (`dpkg-buildpackage`, `lintian`, `autopkgtest`), Arch Linux (`makepkg` + KDE/GNOME Wayland), and WebAssembly `wasm32` 9,091-case gate. See [platform test status](docs/TEST_STATUS.md) and the [macOS field-test checklist](docs/FIELD_TEST_CHECKLIST.md).
 
 ## Benchmark snapshot
 
@@ -82,7 +81,7 @@ Patches, unit tests, and packaging contributions submitted to peer open-source p
 
 ## Privacy
 
-Typing is processed locally by the input engine. The macOS updater contacts GitHub for release checks; the optional website feedback form sends submitted reports to its configured service. See [`PRIVACY.md`](PRIVACY.md).
+All typing is processed 100% locally offline with zero keystroke telemetry. The optional on-demand macOS and Windows updaters check `senboard.app` (falling back to GitHub Releases) and verify SHA-256 checksums only when invoked; the optional feedback form opens `senboard.app/feedback`. See [`PRIVACY.md`](PRIVACY.md).
 
 ## License
 
