@@ -859,7 +859,7 @@ void VieLotusState::onKeyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent
         }
 
         if (hasUsableSurrounding()) {
-            if (!hasShortcut && !vl_direct_key_is_navigation_reset(keyval)) {
+            if (!hasShortcut && !vl_direct_key_is_navigation_reset(keyval) && !vl_direct_key_is_ime_switch(keyval)) {
                 const char *surStr = surCache_.text;
                 const uint32_t cursorPos = surCache_.cursor_pos;
                 const uint32_t anchorPos = surCache_.anchor_pos;
@@ -947,7 +947,7 @@ void VieLotusState::onKeyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent
                 }
             }
 
-            if (hasShortcut || vl_direct_key_is_navigation_reset(keyval)) {
+            if (hasShortcut || vl_direct_key_is_navigation_reset(keyval) || vl_direct_key_is_ime_switch(keyval)) {
                 surGuard_.expect_updates = false;
             } else {
                 surGuard_.expect_updates = true;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-VieLotus-Commercial
 // Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 #include "Register.h"
+#include "TsfGameGuardLogic.h"
 #include <strsafe.h>
 #include <string>
 #include <vector>
@@ -83,6 +84,58 @@ static BOOL CLSIDToString(REFGUID refGUID, WCHAR *pszString) {
 
 static void WriteRegDwordLocal(HKEY hKey, LPCWSTR valName, DWORD val) {
     RegSetValueExW(hKey, valName, 0, REG_DWORD, reinterpret_cast<const BYTE *>(&val), sizeof(val));
+}
+
+static std::wstring ReadExistingPreload1Klid() {
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Keyboard Layout\\Preload", 0, KEY_READ, &hKey) != ERROR_SUCCESS || !hKey) {
+        return L"";
+    }
+    WCHAR buf[32] = {0};
+    DWORD cb = sizeof(buf);
+    DWORD type = 0;
+    std::wstring out;
+    if (RegQueryValueExW(hKey, L"1", nullptr, &type, reinterpret_cast<LPBYTE>(buf), &cb) == ERROR_SUCCESS &&
+        type == REG_SZ) {
+        buf[31] = L'\0';
+        out = buf;
+    }
+    RegCloseKey(hKey);
+    return out;
+}
+
+static std::string WideAsciiToLowerString(const std::wstring &ws) {
+    std::string out;
+    out.reserve(ws.size());
+    for (wchar_t ch : ws) {
+        if (ch >= L'A' && ch <= L'Z') {
+            out.push_back(static_cast<char>(ch - L'A' + L'a'));
+        } else if (ch >= 0 && ch <= 127) {
+            out.push_back(static_cast<char>(ch));
+        } else {
+            return "";
+        }
+    }
+    return out;
+}
+
+static std::wstring ResolveUserSubstituteKlidW() {
+    const std::string resolvedAscii = vielotus_tsf_guard::ResolveSubstituteBaseKlid(
+        WideAsciiToLowerString(ReadExistingPreload1Klid())
+    );
+    return std::wstring(resolvedAscii.begin(), resolvedAscii.end());
+}
+
+static HKL ResolveUserSubstituteHklForVi() {
+    const std::wstring klidW = ResolveUserSubstituteKlidW();
+    HKL hklLoaded = LoadKeyboardLayoutW(klidW.c_str(), KLF_NOTELLSHELL);
+    if (hklLoaded) {
+        const uintptr_t devWord = (reinterpret_cast<uintptr_t>(hklLoaded) >> 16) & 0xFFFFu;
+        if (devWord != 0u && devWord != 0x042Au) {
+            return reinterpret_cast<HKL>((devWord << 16) | static_cast<uintptr_t>(VI_LANGID));
+        }
+    }
+    return reinterpret_cast<HKL>(static_cast<ULONG_PTR>(0x0409042A));
 }
 
 static bool RegisterComServerForView(const WCHAR *szCLSID, const WCHAR *dllPath, REGSAM wow64View) {
@@ -318,7 +371,7 @@ HRESULT RegisterProfiles() {
 
         ITfInputProcessorProfileMgr *pProfileMgr = nullptr;
         if (SUCCEEDED(pProfiles->QueryInterface(IID_ITfInputProcessorProfileMgr, reinterpret_cast<void **>(&pProfileMgr))) && pProfileMgr) {
-            HKL hklUS = reinterpret_cast<HKL>(static_cast<ULONG_PTR>(0x0409042A));
+            HKL hklSubstitute = ResolveUserSubstituteHklForVi();
             pProfileMgr->RegisterProfile(
                 CLSID_VieLotusTIP,
                 VI_LANGID,
@@ -328,7 +381,7 @@ HRESULT RegisterProfiles() {
                 szFilePath,
                 cchFile,
                 0,
-                hklUS,
+                hklSubstitute,
                 0,
                 preferVni ? FALSE : TRUE,
                 0
@@ -342,7 +395,7 @@ HRESULT RegisterProfiles() {
                 szFilePath,
                 cchFile,
                 0,
-                hklUS,
+                hklSubstitute,
                 0,
                 preferVni ? TRUE : FALSE,
                 0
@@ -480,6 +533,12 @@ static void EnsureVietnameseUserProfileLanguage(bool preferVni) {
         RegCloseKey(hEnKey);
     }
 
+    const std::wstring existingPreload1 = ReadExistingPreload1Klid();
+    const std::string existingPreload1Ascii = WideAsciiToLowerString(existingPreload1);
+    const std::string subKlidAscii = vielotus_tsf_guard::ResolveSubstituteBaseKlid(existingPreload1Ascii);
+    const std::wstring subKlidW(subKlidAscii.begin(), subKlidAscii.end());
+    const DWORD subKlidBytes = static_cast<DWORD>((subKlidW.size() + 1) * sizeof(WCHAR));
+
     HKEY hSubKey = nullptr;
     if (RegCreateKeyExW(
             HKEY_CURRENT_USER,
@@ -492,9 +551,8 @@ static void EnsureVietnameseUserProfileLanguage(bool preferVni) {
             &hSubKey,
             nullptr
         ) == ERROR_SUCCESS && hSubKey) {
-        static const WCHAR kUsLayout[] = L"00000409";
-        RegSetValueExW(hSubKey, L"0000042a", 0, REG_SZ, reinterpret_cast<const BYTE *>(kUsLayout), static_cast<DWORD>(sizeof(kUsLayout)));
-        RegSetValueExW(hSubKey, L"d001042a", 0, REG_SZ, reinterpret_cast<const BYTE *>(kUsLayout), static_cast<DWORD>(sizeof(kUsLayout)));
+        RegSetValueExW(hSubKey, L"0000042a", 0, REG_SZ, reinterpret_cast<const BYTE *>(subKlidW.c_str()), subKlidBytes);
+        RegSetValueExW(hSubKey, L"d001042a", 0, REG_SZ, reinterpret_cast<const BYTE *>(subKlidW.c_str()), subKlidBytes);
         RegCloseKey(hSubKey);
     }
 
@@ -510,12 +568,16 @@ static void EnsureVietnameseUserProfileLanguage(bool preferVni) {
             &hPreloadKey,
             nullptr
         ) == ERROR_SUCCESS && hPreloadKey) {
-        static const WCHAR kUsLayout[] = L"00000409";
-        RegSetValueExW(hPreloadKey, L"1", 0, REG_SZ, reinterpret_cast<const BYTE *>(kUsLayout), static_cast<DWORD>(sizeof(kUsLayout)));
+        std::wstring effectivePreload1 = existingPreload1;
+        if (!vielotus_tsf_guard::ShouldPreserveExistingPreload1(existingPreload1Ascii)) {
+            effectivePreload1 = subKlidW;
+            RegSetValueExW(hPreloadKey, L"1", 0, REG_SZ, reinterpret_cast<const BYTE *>(subKlidW.c_str()), subKlidBytes);
+        }
         WCHAR preload2[32] = {0};
         DWORD cb2 = sizeof(preload2);
         if (RegQueryValueExW(hPreloadKey, L"2", nullptr, nullptr, reinterpret_cast<LPBYTE>(preload2), &cb2) == ERROR_SUCCESS) {
-            if (_wcsicmp(preload2, L"0000042a") == 0 || _wcsicmp(preload2, L"00000409") == 0) {
+            if (_wcsicmp(preload2, L"0000042a") == 0 ||
+                (!effectivePreload1.empty() && _wcsicmp(preload2, effectivePreload1.c_str()) == 0)) {
                 RegDeleteValueW(hPreloadKey, L"2");
             }
         }
@@ -572,7 +634,7 @@ HRESULT ActivateUserProfiles(bool forceLangListSync) {
 
     HKL hklViUs = LoadKeyboardLayoutW(L"0000042a", KLF_SUBSTITUTE_OK | KLF_ACTIVATE | KLF_SETFORPROCESS);
     if (!hklViUs) {
-        hklViUs = reinterpret_cast<HKL>(static_cast<ULONG_PTR>(0x0409042A));
+        hklViUs = ResolveUserSubstituteHklForVi();
     }
 
     ITfInputProcessorProfiles *pProfiles = nullptr;

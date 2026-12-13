@@ -461,6 +461,30 @@ is_proc_running() {
     fi
 }
 
+detect_system_xkb_layout() {
+    _raw="${VIELOTUS_SYSTEM_XKB_LAYOUT:-}"
+    if [ -z "${_raw}" ] && [ -r /etc/default/keyboard ]; then
+        _raw="$(sed -n 's/^[[:space:]]*XKBLAYOUT[[:space:]]*=[[:space:]]*"\{0,1\}\([^"#[:space:]]*\).*/\1/p' /etc/default/keyboard 2>/dev/null | head -n 1)"
+    fi
+    if [ -z "${_raw}" ] && command -v localectl >/dev/null 2>&1; then
+        _raw="$(localectl status 2>/dev/null | sed -n 's/^[[:space:]]*X11 Layout:[[:space:]]*\([^[:space:]]*\).*/\1/p' | head -n 1)"
+    fi
+    _first="${_raw%%,*}"
+    _first="$(printf '%s' "${_first}" | tr '[:upper:]' '[:lower:]')"
+    case "${_first}" in
+        ""|vn|vietnam|vi|n/a|none|*[!a-z0-9_-]*)
+            printf '%s' "us"
+            return 0
+            ;;
+        # Non-Latin-primary XKB layouts cannot enter ASCII Telex/VNI directly; fall back to us
+        ru|ara|ar|il|he|gr|el|th|ua|uk|bg|by|rs|mk|kz|mn|ge|am|in|bd|lk|mm|kh|la|np|pk|ir|af|sy|iq)
+            printf '%s' "us"
+            return 0
+            ;;
+    esac
+    printf '%s' "${_first}"
+}
+
 is_ibus_active_session() {
     if is_proc_running fcitx5 || [ "${XMODIFIERS:-}" = "@im=fcitx" ] || [ "${GTK_IM_MODULE:-}" = "fcitx" ] || [ "${QT_IM_MODULE:-}" = "fcitx" ]; then
         return 1
@@ -612,11 +636,14 @@ CHK_PYEOF
                     sleep 0.1
                 fi
             fi
-            python3 - "${FCITX_PROFILE}" "${FCITX_IM}" "${SET_DEFAULT_IM}" <<'PYEOF' 2>/dev/null || true
+            BASE_XKB_LAYOUT="$(detect_system_xkb_layout)"
+            python3 - "${FCITX_PROFILE}" "${FCITX_IM}" "${SET_DEFAULT_IM}" "${BASE_XKB_LAYOUT}" <<'PYEOF' 2>/dev/null || true
 import os, re, shutil, sys, tempfile
 
 profile_path, im_name = sys.argv[1], sys.argv[2]
 set_default = sys.argv[3] == "1"
+base_layout = (sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] else "us").strip() or "us"
+base_kb_im = f"keyboard-{base_layout}"
 text = ""
 if os.path.exists(profile_path):
     with open(profile_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -646,18 +673,18 @@ def atomic_write_profile(path, content):
             pass
         raise
 
-default_im_new = im_name if set_default else "keyboard-us"
+default_im_new = im_name if set_default else base_kb_im
 default_profile = f"""[Groups/0]
 # Group Name
 Name=Default
 # Layout
-Default Layout=us
+Default Layout={base_layout}
 # Default Input Method
 DefaultIM={default_im_new}
 
 [Groups/0/Items/0]
 # Name
-Name=keyboard-us
+Name={base_kb_im}
 # Layout
 Layout=
 
@@ -1131,12 +1158,14 @@ repair_and_sync_gnome_sources() {
     if ! command -v gsettings >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
         return 0
     fi
-    python3 - "${TARGET_ENGINE_ID}" "${REPAIR_ONLY}" "${FORCE_REBIND}" "${SET_DEFAULT}" <<'PYEOF'
+    BASE_XKB_LAYOUT="$(detect_system_xkb_layout)"
+    python3 - "${TARGET_ENGINE_ID}" "${REPAIR_ONLY}" "${FORCE_REBIND}" "${SET_DEFAULT}" "${BASE_XKB_LAYOUT}" <<'PYEOF'
 import ast, glob, os, re, shutil, subprocess, sys, time
 engine_id = sys.argv[1]
 repair_only = sys.argv[2] == "1"
 force_rebind = sys.argv[3] == "1"
 set_default = len(sys.argv) > 4 and sys.argv[4] == "1"
+base_layout = (sys.argv[5] if len(sys.argv) > 5 and sys.argv[5] else "us").strip() or "us"
 
 SCHEMA = "org.gnome.desktop.input-sources"
 _xdg_raw = os.environ.get("XDG_CURRENT_DESKTOP", "").strip().lower()
@@ -1284,7 +1313,7 @@ if not vl_indices:
     if not sources and not is_gnome_session:
         sys.exit(0)
     if not new_sources:
-        new_sources = [("xkb", "us")]
+        new_sources = [("xkb", base_layout)]
     new_sources.append(target_tuple)
 else:
     # Deduplicate identical VieLotus entries while preserving order and keeping both Telex and VNI if present
@@ -1336,7 +1365,7 @@ def restore_active_state():
 def rebind_sources_list():
     without_vl = [s for s in new_sources if not (s[0] == "ibus" and s[1] in ("vielotus", "vielotus-vni"))]
     if not without_vl:
-        without_vl = [("xkb", "us")]
+        without_vl = [("xkb", base_layout)]
     set_gsettings("sources", fmt_sources(without_vl))
     time.sleep(0.15)
     set_gsettings("sources", fmt_sources(new_sources), rollback_sources=sources)
@@ -1407,10 +1436,12 @@ sync_non_gnome_ibus_session() {
     fi
 
     if command -v gsettings >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
-        python3 - "${TARGET_ENGINE_ID}" <<'IBUS_PRELOAD_PYEOF' 2>/dev/null || true
-import ast, subprocess, sys
+        BASE_XKB_LAYOUT="$(detect_system_xkb_layout)"
+        python3 - "${TARGET_ENGINE_ID}" "${BASE_XKB_LAYOUT}" <<'IBUS_PRELOAD_PYEOF' 2>/dev/null || true
+import ast, shutil, subprocess, sys
 
 engine_id = sys.argv[1]
+base_layout = (sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else "us").strip() or "us"
 schema = "org.freedesktop.ibus.general"
 key = "preload-engines"
 
@@ -1435,7 +1466,20 @@ if engine_id in engines:
     sys.exit(0)
 
 if not engines:
-    engines = ["xkb:us::eng"]
+    base_engine = "xkb:us::eng"
+    if base_layout != "us" and shutil.which("ibus"):
+        try:
+            le = subprocess.run(["ibus", "list-engine", "--name-only"], capture_output=True, text=True, timeout=4)
+            if le.returncode == 0:
+                prefix = f"xkb:{base_layout}::"
+                for line in le.stdout.splitlines():
+                    cand = line.strip()
+                    if cand.startswith(prefix):
+                        base_engine = cand
+                        break
+        except Exception:
+            pass
+    engines = [base_engine]
 engines.append(engine_id)
 
 def esc_gv(val):

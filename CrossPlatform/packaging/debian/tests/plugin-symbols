@@ -68,6 +68,10 @@ def main():
         assert os.path.isfile(path) and os.path.getsize(path) > 0, f"Missing or empty {path}"
     assert os.path.islink("/usr/bin/vielotus"), "/usr/bin/vielotus symlink missing"
 
+    ibus_xml = open("/usr/share/ibus/component/vielotus.xml", "r", encoding="utf-8").read()
+    assert "<layout>default</layout>" in ibus_xml, "IBus component XML must use <layout>default</layout>"
+    assert "<layout>us</layout>" not in ibus_xml, "IBus component XML must not hardcode <layout>us</layout>"
+
     print("plugin-symbols: PASS")
 
 

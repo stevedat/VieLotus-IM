@@ -856,6 +856,54 @@ def main():
             assert any(c[0] == "kwriteconfig5" and "VirtualKeyboardEnabled" in c for c in kw_calls), f"10f KDE5 missing VirtualKeyboardEnabled: {kw_calls}"
             assert any(c[0] == "dbus-send" and "org.kde.KWin.reconfigure" in c for c in kw_calls), f"10f KDE5 missing KWin reconfigure: {kw_calls}"
 
+        # 10g. Multi-layout XKB preservation (JP/DE preserved on fresh Fcitx5/GNOME; vn/ru safely fall back to us)
+        jp_fc_home = os.path.join(tmp_root, "jp-fcitx-home")
+        jp_fc_cfg = os.path.join(jp_fc_home, ".config")
+        os.makedirs(jp_fc_cfg, exist_ok=True)
+        jp_fc_env = {
+            "PATH": fc_bin + ":" + de_mock_bin + ":" + env["PATH"],
+            "HOME": jp_fc_home,
+            "XDG_CONFIG_HOME": jp_fc_cfg,
+            "XDG_CURRENT_DESKTOP": "KDE",
+            "DESKTOP_SESSION": "plasma",
+            "XDG_SESSION_TYPE": "wayland",
+            "WAYLAND_DISPLAY": "wayland-0",
+            "VIELOTUS_SYSTEM_XKB_LAYOUT": "jp",
+            "LC_ALL": "C.UTF-8",
+        }
+        run_settings(script, ["--activate"], jp_fc_env)
+        jp_profile = open(os.path.join(jp_fc_cfg, "fcitx5", "profile"), "r", encoding="utf-8").read()
+        assert "Default Layout=jp" in jp_profile, f"10g JP Fcitx5 profile missing Default Layout=jp:\n{jp_profile}"
+        assert "DefaultIM=keyboard-jp" in jp_profile, f"10g JP Fcitx5 profile missing DefaultIM=keyboard-jp:\n{jp_profile}"
+        assert "Name=keyboard-jp" in jp_profile, f"10g JP Fcitx5 profile missing Name=keyboard-jp:\n{jp_profile}"
+        assert "Name=vielotus-telex" in jp_profile, f"10g JP Fcitx5 profile missing Name=vielotus-telex:\n{jp_profile}"
+
+        # Legacy vn or non-Latin ru system layout safely falls back to us in fresh Fcitx5 profile
+        for bad_layout in ("vn", "ru"):
+            fb_home = os.path.join(tmp_root, f"fb-{bad_layout}-home")
+            fb_cfg = os.path.join(fb_home, ".config")
+            os.makedirs(fb_cfg, exist_ok=True)
+            fb_env = dict(jp_fc_env)
+            fb_env["HOME"] = fb_home
+            fb_env["XDG_CONFIG_HOME"] = fb_cfg
+            fb_env["VIELOTUS_SYSTEM_XKB_LAYOUT"] = bad_layout
+            run_settings(script, ["--activate"], fb_env)
+            fb_prof = open(os.path.join(fb_cfg, "fcitx5", "profile"), "r", encoding="utf-8").read()
+            assert "Default Layout=us" in fb_prof and "Name=keyboard-us" in fb_prof, (
+                f"10g fallback ({bad_layout}) expected us layout:\n{fb_prof}"
+            )
+
+    # Empty GNOME sources with VIELOTUS_SYSTEM_XKB_LAYOUT=de preserves German QWERTZ base layout
+    write_gs({"sources": "@a(ss) []", "mru-sources": "@a(ss) []"})
+    clear_gs_log()
+    de_gnome_env = dict(gnome_env)
+    de_gnome_env["VIELOTUS_SYSTEM_XKB_LAYOUT"] = "de"
+    run_settings(script, ["--activate"], de_gnome_env)
+    st_10g_de = read_gs()
+    assert st_10g_de["sources"] == "[('xkb', 'de'), ('ibus', 'vielotus')]", (
+        f"10g DE GNOME sources expected xkb de + vielotus, got: {st_10g_de}"
+    )
+
     print("settings-cli: PASS")
 
 

@@ -1092,16 +1092,19 @@ final class VieLotusIMController: IMKInputController {
 
         // Non-shift modifier shortcuts (Cmd, Ctrl, Option)
         if !nonShiftModifiers.isEmpty {
+            let isCommandOnly = rawModifiers.contains(.command) &&
+                !rawModifiers.contains(.control) &&
+                !rawModifiers.contains(.option)
+            let shortcutKind: MacCommandShortcutKind = isCommandOnly
+                ? InputSourceStatus.classifyCommandShortcut(
+                    charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+                    fallbackKeyCode: keyCode
+                )
+                : .other
             let isBrowserOmniboxShortcut = ClientAdapter.isBrowserApp(bundleIdentifier: bundleID) &&
-                rawModifiers.contains(.command) &&
-                !rawModifiers.contains(.control) &&
-                !rawModifiers.contains(.option) &&
-                (keyCode == 37 || keyCode == 17 || keyCode == 45) // Cmd+L (37), Cmd+T (17), Cmd+N / Cmd+Shift+N (45)
+                shortcutKind == .browserOmnibox
             let isBrowserOmniboxPreservingShortcut = ClientAdapter.isBrowserApp(bundleIdentifier: bundleID) &&
-                rawModifiers.contains(.command) &&
-                !rawModifiers.contains(.control) &&
-                !rawModifiers.contains(.option) &&
-                (keyCode == 0 || keyCode == 8) // Cmd+A (0), Cmd+C (8)
+                shortcutKind == .browserOmniboxPreserving
 
             if presentationMode == .terminalDirect {
                 // In terminal direct mode, control keys (Ctrl+C, Ctrl+D, Ctrl+Z, Ctrl+L,
@@ -1112,10 +1115,7 @@ final class VieLotusIMController: IMKInputController {
                 clearBrowserOmniboxSession()
                 return false
             } else {
-                let isDocumentMutatingShortcut = rawModifiers.contains(.command) &&
-                    !rawModifiers.contains(.control) &&
-                    !rawModifiers.contains(.option) &&
-                    (keyCode == 6 || keyCode == 7 || keyCode == 9) // Cmd+Z / Cmd+Shift+Z (6), Cmd+X (7), Cmd+V (9)
+                let isDocumentMutatingShortcut = shortcutKind == .documentMutating
                 if engine.isComposing {
                     if (Self.isBrowserOmniboxSession || isDocumentMutatingShortcut) && !hasActiveMarkedText {
                         cancelComposition()
@@ -1286,11 +1286,11 @@ final class VieLotusIMController: IMKInputController {
             return false
         }
 
-        // Handle Function keys (F1-F20), Unicode Private Use Area (0xF700...0xF8FF),
-        // and ASCII control characters (< 0x20)
+        // Handle Function keys (F1-F20), JIS Eisu/Kana layout switch keys (102/104),
+        // Unicode Private Use Area (0xF700...0xF8FF), and ASCII control characters (< 0x20)
         let firstCharCandidate = event.characters?.first
         let isPUAOrFunctionKey: Bool = {
-            if isFunctionKey(keyCode) { return true }
+            if isFunctionKey(keyCode) || InputSourceStatus.isMacOSLayoutSwitchKey(keyCode: keyCode) { return true }
             if let firstCharCandidate, let scalar = firstCharCandidate.unicodeScalars.first {
                 if (0xF700...0xF8FF).contains(scalar.value) { return true }
                 if let ascii = firstCharCandidate.asciiValue, ascii < 0x20 { return true }
@@ -1311,8 +1311,35 @@ final class VieLotusIMController: IMKInputController {
             return false
         }
 
-        // Printable characters
+        // Printable characters (empty string occurs on dead-key press on EU / US-Intl layouts)
         guard let characters = event.characters, let firstChar = characters.first else {
+            if engine.isComposing {
+                editCaretBack = Self.caretDisarmed
+                armExplicitRangeRiskBoundary()
+                if presentationMode == .terminalDirect || (Self.isBrowserOmniboxSession && !hasActiveMarkedText) {
+                    cancelComposition()
+                } else {
+                    _ = commitWordWithBilingualCheck(client: client, presentationMode: presentationMode, selection: selection)
+                }
+            }
+            return false
+        }
+
+        // Multi-character dead-key fallback sequences (e.g., dead acute + non-combining consonant):
+        // commit any active composition cleanly and let macOS emit the full sequence natively.
+        if characters.count > 1 {
+            clearBrowserOmniboxSession()
+            editCaretBack = Self.caretDisarmed
+            armExplicitRangeRiskBoundary()
+            if engine.isComposing {
+                if presentationMode == .terminalDirect || (Self.isBrowserOmniboxSession && !hasActiveMarkedText) {
+                    cancelComposition()
+                } else {
+                    _ = commitWordWithBilingualCheck(client: client, presentationMode: presentationMode, selection: selection)
+                }
+            }
+            precededByTechnicalDelimiter = false
+            followsDot = false
             return false
         }
 
@@ -1500,6 +1527,31 @@ final class VieLotusIMController: IMKInputController {
             armExplicitRangeRiskBoundary()
             recordPostBoundaryCaretLocation(
                 wasComposingBeforeBoundary: wasComposingBeforeDigit,
+                selectionBeforeBoundary: selection,
+                boundaryChar: firstChar
+            )
+            if restored {
+                return true
+            }
+            return false
+        }
+
+        // Non-ASCII printable letters/characters (e.g., European layout keys ä/ö/ü/ß/é/è/à/ù/ç/ñ,
+        // CJK characters, or dead-key composed output): commit active Vietnamese word cleanly and
+        // pass through natively instead of routing through ASCII Telex/VNI composition.
+        if !firstChar.isASCII {
+            clearBrowserOmniboxSession()
+            editCaretBack = Self.caretDisarmed
+            let wasComposingBeforeNonASCII = engine.isComposing
+            var restored = false
+            if wasComposingBeforeNonASCII {
+                restored = commitWordWithBilingualCheck(client: client, presentationMode: presentationMode, selection: selection, suffixChar: firstChar)
+            }
+            precededByTechnicalDelimiter = false
+            followsDot = false
+            armExplicitRangeRiskBoundary()
+            recordPostBoundaryCaretLocation(
+                wasComposingBeforeBoundary: wasComposingBeforeNonASCII,
                 selectionBeforeBoundary: selection,
                 boundaryChar: firstChar
             )
@@ -3530,7 +3582,11 @@ final class VieLotusIMController: IMKInputController {
         lastClientIdentifier = nil
         lastActiveClientObject = sender as AnyObject
 
-        if Preferences.shared.enforceABCBaseLayout, let client = resolveTextClient(sender) {
+        let currentBaseLayoutID = InputSourceDoctor.currentKeyboardLayoutInputSourceID()
+        if InputSourceStatus.shouldOverrideBaseKeyboardLayoutToABC(
+            currentLayoutID: currentBaseLayoutID,
+            enforceABCBaseLayout: Preferences.shared.enforceABCBaseLayout
+        ), let client = resolveTextClient(sender) {
             client.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.ABC")
         }
         if let client = resolveTextClient(sender) {

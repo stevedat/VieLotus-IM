@@ -47,6 +47,7 @@ fi
     -I"${GEN_DIR}" \
     -I"${ROOT_DIR}/Sources/VieLotusCoreWindows" \
     -I"${ROOT_DIR}/Sources/VieLotusCAPI/include" \
+    -I"${ROOT_DIR}/CrossPlatform/capi-native/include" \
     -I"${ROOT_DIR}/CrossPlatform/common" \
     -I"${ROOT_DIR}/CrossPlatform/windows-tsf/src" \
     "${ROOT_DIR}/Tests/WindowsEngineLab/main.cpp" \
@@ -66,7 +67,13 @@ fi
 "${CC_BIN}" -std=c11 -Wall -Wextra -Werror \
     -I"${ROOT_DIR}/CrossPlatform/common" \
     -I"${ROOT_DIR}/Sources/VieLotusCAPI/include" \
+    -I"${ROOT_DIR}/CrossPlatform/capi-native/include" \
     -fsyntax-only -x c "${ROOT_DIR}/CrossPlatform/common/vielotus_linux_common.h"
+"${CC_BIN}" -std=c11 -Wall -Wextra -Werror \
+    -I"${ROOT_DIR}/CrossPlatform/common" \
+    -I"${ROOT_DIR}/Sources/VieLotusCAPI/include" \
+    -I"${ROOT_DIR}/CrossPlatform/capi-native/include" \
+    -fsyntax-only -x c "${ROOT_DIR}/CrossPlatform/common/vielotus_direct_commit.h"
 
 if command -v x86_64-w64-mingw32-g++ >/dev/null 2>&1; then
     x86_64-w64-mingw32-g++ -std=c++20 -DVIELOTUS_EMBEDDED_ENGINE=1 \

@@ -1000,7 +1000,7 @@ static gboolean ibus_vielotus_engine_process_key_event(
                        !self->sur_guard.transient_sink &&
                        self->sur_cache.valid;
 
-        if (!has_shortcut && !vl_direct_key_is_navigation_reset(keyval) && has_sur) {
+        if (!has_shortcut && !vl_direct_key_is_navigation_reset(keyval) && !vl_direct_key_is_ime_switch(keyval) && has_sur) {
             const char *sur_str = self->sur_cache.text;
             uint32_t cursor_pos = self->sur_cache.cursor_pos;
             uint32_t anchor_pos = self->sur_cache.anchor_pos;
@@ -1077,7 +1077,7 @@ static gboolean ibus_vielotus_engine_process_key_event(
             }
         }
 
-        if (has_shortcut || vl_direct_key_is_navigation_reset(keyval)) {
+        if (has_shortcut || vl_direct_key_is_navigation_reset(keyval) || vl_direct_key_is_ime_switch(keyval)) {
             self->sur_guard.expect_updates = false;
         } else {
             self->sur_guard.expect_updates = true;

@@ -51,6 +51,8 @@
 	<string>vi</string>
 	<key>TISIconIsTemplate</key>
 	<true/>
+	<key>TICapsLockLanguageSwitchCapable</key>
+	<true/>
 	<key>tsInputMethodCharacterRepertoireKey</key>
 	<array>
 		<string>Latn</string>

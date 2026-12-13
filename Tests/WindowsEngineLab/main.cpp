@@ -22,6 +22,7 @@
 #include "vielotus.h"
 #if !defined(_WIN32)
 #include "vielotus_linux_common.h"
+#include "vielotus_direct_commit.h"
 #endif
 
 using namespace vielotus_win;
@@ -1263,8 +1264,9 @@ int main(int argc, char **argv) {
         }
     };
 
-    int tsfTotal = 38, tsfPass = 0;
+    int tsfTotal = 0, tsfPass = 0;
     auto checkTsf = [&](int id, bool cond, const char *desc, const std::string &actual) {
+        tsfTotal++;
         if (cond) {
             tsfPass++;
         } else {
@@ -2232,6 +2234,169 @@ int main(int argc, char **argv) {
 
         checkTsf(38, ok, "Cross-process global VI/EN persistence & Remote/Per-App bypass isolation", ok ? "OK" : "MISMATCH");
     }
+
+    // TSF 39: Windows Multi-Layout, CJK IME Virtual Keys & Preload/Substitute Preservation
+    {
+        using namespace vielotus_tsf_guard;
+        bool ok = true;
+
+        // 1. Legacy KBDVNTC detection (only 0x042A device word triggers US fallback)
+        ok = ok && IsLegacyVietnameseHkl(0x042A042Au);
+        ok = ok && !IsLegacyVietnameseHkl(0x0409042Au);
+        ok = ok && !IsLegacyVietnameseHkl(0x0411042Au); // Japanese JIS
+        ok = ok && !IsLegacyVietnameseHkl(0x0412042Au); // Korean
+        ok = ok && !IsLegacyVietnameseHkl(0x0407042Au); // German QWERTZ
+        ok = ok && !IsLegacyVietnameseHkl(0x040C042Au); // French AZERTY
+
+        // 2. CJK IME mode-switch / conversion virtual keys (JIS & Korean)
+        ok = ok && IsImeModeSwitchVk(0x15u); // VK_KANA / VK_HANGUL
+        ok = ok && IsImeModeSwitchVk(0x19u); // VK_KANJI / VK_HANJA
+        ok = ok && IsImeModeSwitchVk(0x1Cu); // VK_CONVERT
+        ok = ok && IsImeModeSwitchVk(0x1Du); // VK_NONCONVERT
+        ok = ok && IsImeModeSwitchVk(0xE5u); // VK_PROCESSKEY
+        ok = ok && IsImeModeSwitchVk(0xF3u); // VK_OEM_AUTO (Hankaku/Zenkaku)
+        ok = ok && IsImeModeSwitchVk(0xF4u); // VK_OEM_ENLW
+        ok = ok && !IsImeModeSwitchVk('A');
+        ok = ok && !IsImeModeSwitchVk(0x20u);
+        ok = ok && !IsImeModeSwitchVk(0x0Du);
+
+        // 3. Preload\1 preservation (never overwrite JP/KR/CN/EU/RU/US primary layouts)
+        ok = ok && ShouldPreserveExistingPreload1("00000409"); // US
+        ok = ok && ShouldPreserveExistingPreload1("00000411"); // JP JIS
+        ok = ok && ShouldPreserveExistingPreload1("e0010411"); // JP IME
+        ok = ok && ShouldPreserveExistingPreload1("00000412"); // KR
+        ok = ok && ShouldPreserveExistingPreload1("00000804"); // CN
+        ok = ok && ShouldPreserveExistingPreload1("00000407"); // DE QWERTZ
+        ok = ok && ShouldPreserveExistingPreload1("0000040C"); // FR AZERTY
+        ok = ok && ShouldPreserveExistingPreload1("00000809"); // UK ISO
+        ok = ok && ShouldPreserveExistingPreload1("00010409"); // Dvorak
+        ok = ok && ShouldPreserveExistingPreload1("00020409"); // US-Intl
+        ok = ok && ShouldPreserveExistingPreload1("00000419"); // RU Cyrillic
+        ok = ok && !ShouldPreserveExistingPreload1("");
+        ok = ok && !ShouldPreserveExistingPreload1("0000042a");
+        ok = ok && !ShouldPreserveExistingPreload1("0000042A");
+        ok = ok && !ShouldPreserveExistingPreload1("d001042a");
+
+        // 4. Substitute base KLID selection for Vietnamese (0000042a)
+        ok = ok && (ResolveSubstituteBaseKlid("00000411") == "00000411"); // JP JIS preserved
+        ok = ok && (ResolveSubstituteBaseKlid("e0010411") == "00000411"); // JP IME -> KBDJPN
+        ok = ok && (ResolveSubstituteBaseKlid("00000412") == "00000412"); // KR preserved
+        ok = ok && (ResolveSubstituteBaseKlid("e0010412") == "00000412"); // KR IME -> KBDKOR
+        ok = ok && (ResolveSubstituteBaseKlid("00000804") == "00000409"); // CN ANSI -> US
+        ok = ok && (ResolveSubstituteBaseKlid("e0080804") == "00000409"); // CN IME -> US
+        ok = ok && (ResolveSubstituteBaseKlid("00000404") == "00000409"); // TW ANSI -> US
+        ok = ok && (ResolveSubstituteBaseKlid("00000407") == "00000407"); // DE QWERTZ preserved
+        ok = ok && (ResolveSubstituteBaseKlid("0000040C") == "0000040c"); // FR AZERTY preserved
+        ok = ok && (ResolveSubstituteBaseKlid("00000809") == "00000809"); // UK ISO preserved
+        ok = ok && (ResolveSubstituteBaseKlid("00010409") == "00010409"); // Dvorak preserved
+        ok = ok && (ResolveSubstituteBaseKlid("00020409") == "00020409"); // US-Intl preserved
+        ok = ok && (ResolveSubstituteBaseKlid("0000042a") == "00000409"); // Legacy VN -> US
+        ok = ok && (ResolveSubstituteBaseKlid("d001042a") == "00000409"); // Legacy VN -> US
+        ok = ok && (ResolveSubstituteBaseKlid("") == "00000409");
+        ok = ok && (ResolveSubstituteBaseKlid("00000419") == "00000409"); // RU -> Latin US sub
+        ok = ok && (ResolveSubstituteBaseKlid("00000401") == "00000409"); // AR -> Latin US sub
+        ok = ok && (ResolveSubstituteBaseKlid("0000041e") == "00000409"); // TH -> Latin US sub
+
+        checkTsf(39, ok, "Windows multi-layout HKL, CJK VK & Preload/Substitute policy", ok ? "OK" : "MISMATCH");
+    }
+
+#if !defined(_WIN32)
+    // TSF 40: Linux X11 Dead Keys, EU Precomposed Letters, xkb:vn & CJK Switch Keysyms
+    {
+        bool ok = true;
+        char seq[16] = {0};
+
+        // 1. Standard EU / US-Intl dead keys MUST NOT be hijacked into Telex/VNI modifiers
+        ok = ok && !vl_keysym_to_raw_seq(0xFE50u, 0, false, seq, sizeof(seq)); // dead_grave
+        ok = ok && !vl_keysym_to_raw_seq(0xFE51u, 0, false, seq, sizeof(seq)); // dead_acute
+        ok = ok && !vl_keysym_to_raw_seq(0xFE53u, 0, false, seq, sizeof(seq)); // dead_tilde
+        ok = ok && !vl_keysym_to_raw_seq(0xFE55u, 0, false, seq, sizeof(seq)); // dead_breve
+
+        // 2. French AZERTY & EU single-key accented letters MUST NOT be hijacked into Telex
+        for (uint32_t euCp : {0x00E9u, 0x00E8u, 0x00E0u, 0x00F9u, 0x00E7u, 0x00E4u, 0x00F6u, 0x00FCu, 0x00DFu, 0x00F1u}) {
+            ok = ok && !vl_keysym_to_raw_seq(euCp, euCp, false, seq, sizeof(seq));
+        }
+
+        // 3. Linux xkb:vn combining marks, Vietnamese-only dead keys & xkb:vn letters still translate cleanly
+        ok = ok && vl_keysym_to_raw_seq(0x01000300u, 0x0300u, false, seq, sizeof(seq)) && std::strcmp(seq, "f") == 0;
+        ok = ok && vl_keysym_to_raw_seq(0x01000301u, 0x0301u, false, seq, sizeof(seq)) && std::strcmp(seq, "s") == 0;
+        ok = ok && vl_keysym_to_raw_seq(0x01000309u, 0x0309u, false, seq, sizeof(seq)) && std::strcmp(seq, "r") == 0;
+        ok = ok && vl_keysym_to_raw_seq(0x01000303u, 0x0303u, false, seq, sizeof(seq)) && std::strcmp(seq, "x") == 0;
+        ok = ok && vl_keysym_to_raw_seq(0x01000323u, 0x0323u, false, seq, sizeof(seq)) && std::strcmp(seq, "j") == 0;
+        ok = ok && vl_keysym_to_raw_seq(0xFE60u, 0, false, seq, sizeof(seq)) && std::strcmp(seq, "j") == 0; // dead_belowdot
+        ok = ok && vl_keysym_to_raw_seq(0xFE61u, 0, false, seq, sizeof(seq)) && std::strcmp(seq, "r") == 0; // dead_hook
+        ok = ok && vl_keysym_to_raw_seq(0xFE62u, 0, false, seq, sizeof(seq)) && std::strcmp(seq, "w") == 0; // dead_horn
+        ok = ok && vl_keysym_to_raw_seq(0x01000103u, 0x0103u, false, seq, sizeof(seq)) && std::strcmp(seq, "aw") == 0; // ă
+        ok = ok && vl_keysym_to_raw_seq(0x01000111u, 0x0111u, false, seq, sizeof(seq)) && std::strcmp(seq, "dd") == 0; // đ
+        ok = ok && vl_keysym_to_raw_seq(0x010001A1u, 0x01A1u, false, seq, sizeof(seq)) && std::strcmp(seq, "ow") == 0; // ơ
+        ok = ok && vl_keysym_to_raw_seq(0x010001B0u, 0x01B0u, false, seq, sizeof(seq)) && std::strcmp(seq, "uw") == 0; // ư
+        ok = ok && vl_keysym_to_raw_seq(0x01001EA9u, 0x1EA9u, false, seq, sizeof(seq)) && std::strcmp(seq, "aar") == 0; // ẩ
+
+        // 4. Direct-commit FSM: JIS Henkan (0xFF23), Korean Hangul (0xFF31), EU dead_acute (0xFE51),
+        //    and French AZERTY é (0x00E9) all commit cleanly and pass through (consumed == false)
+        struct TestSinkState {
+            std::string doc;
+        } sinkState;
+        auto onCommit = [](void *ctx, const char *txt) {
+            auto *s = static_cast<TestSinkState *>(ctx);
+            if (txt) s->doc += txt;
+        };
+        auto onDelCommit = [](void *ctx, int bs, const char *txt, const char *) {
+            auto *s = static_cast<TestSinkState *>(ctx);
+            // Delete `bs` UTF-8 codepoints from end of doc
+            for (int i = 0; i < bs && !s->doc.empty(); ++i) {
+                while (!s->doc.empty() && ((static_cast<unsigned char>(s->doc.back()) & 0xC0u) == 0x80u)) {
+                    s->doc.pop_back();
+                }
+                if (!s->doc.empty()) s->doc.pop_back();
+            }
+            if (txt) s->doc += txt;
+        };
+        vl_direct_sink_t sink{onCommit, onDelCommit};
+
+        auto runLinuxKey = [&](vl_direct_core_t &core, uint32_t keysym, uint32_t cp) -> bool {
+            bool cons = vl_direct_core_process_key(&core, keysym, cp, false, &sink, &sinkState, false);
+            if (!cons && cp >= 0x20u && cp != 0x7Fu) {
+                char u8[8];
+                if (vl_encode_utf8_cp(cp, u8) > 0) sinkState.doc += u8;
+            }
+            return cons;
+        };
+
+        void *linuxSess = vielotus_create_session();
+        vielotus_set_input_method(linuxSess, VIELOTUS_INPUT_TELEX);
+        vielotus_set_smart_bilingual(linuxSess, true);
+        vl_direct_core_t core{};
+        vl_direct_core_init(&core, linuxSess);
+
+        // 4a. JIS Henkan (0xFF23) commits "việt" and passes through
+        sinkState.doc.clear();
+        for (char c : std::string("vieetj")) runLinuxKey(core, static_cast<uint32_t>(c), static_cast<uint32_t>(c));
+        bool henkanConsumed = runLinuxKey(core, 0xFF23u, 0);
+        ok = ok && !henkanConsumed && !vielotus_is_composing(linuxSess) && sinkState.doc == "việt";
+
+        // 4b. Korean Hangul (0xFF31) commits "chào" and passes through
+        sinkState.doc.clear();
+        for (char c : std::string("chaof")) runLinuxKey(core, static_cast<uint32_t>(c), static_cast<uint32_t>(c));
+        bool hangulConsumed = runLinuxKey(core, 0xFF31u, 0);
+        ok = ok && !hangulConsumed && !vielotus_is_composing(linuxSess) && sinkState.doc == "chào";
+
+        // 4c. EU dead_acute (0xFE51) commits "việt" cleanly (no "việts" corruption) and passes through
+        sinkState.doc.clear();
+        for (char c : std::string("vieetj")) runLinuxKey(core, static_cast<uint32_t>(c), static_cast<uint32_t>(c));
+        bool deadConsumed = runLinuxKey(core, 0xFE51u, 0);
+        ok = ok && !deadConsumed && !vielotus_is_composing(linuxSess) && sinkState.doc == "việt";
+
+        // 4d. French AZERTY é (0x00E9) after "ta" passes through natively without Telex mutation
+        sinkState.doc.clear();
+        for (char c : std::string("ta")) runLinuxKey(core, static_cast<uint32_t>(c), static_cast<uint32_t>(c));
+        bool azertyConsumed = runLinuxKey(core, 0x00E9u, 0x00E9u);
+        ok = ok && !azertyConsumed && !vielotus_is_composing(linuxSess) && sinkState.doc == "taé";
+
+        vielotus_destroy_session(linuxSess);
+        checkTsf(40, ok, "Linux X11 dead keys, EU AZERTY/DE letters, xkb:vn & CJK switch keysyms", ok ? "OK" : sinkState.doc);
+    }
+#endif
 
     // =========================================================================
     // P0.6 Explicit Telex & VNI Escape Preservation Suite

@@ -245,10 +245,38 @@ static inline VL_COMMON_UNUSED size_t vl_encode_utf8_cp(uint32_t cp, char out[5]
 }
 
 /*
+ * Returns true only for precomposed Vietnamese codepoints emitted directly by
+ * Linux `xkb:vn` keys (top-row 1..4/0 and brackets `[`/`]`: ă â ê ô đ ơ ư) or
+ * the Vietnamese-exclusive Latin Extended Additional block (U+1EA0..U+1EFF).
+ * Explicitly excludes Western European layout keys (e.g. French AZERTY é/è/à/ù/ç,
+ * German ä/ö/ü/ß, Spanish ñ, Italian ì/ò) so EU hardware keyboards pass through cleanly.
+ */
+static inline VL_COMMON_UNUSED bool vl_is_vietnamese_xkb_precomposed_cp(uint32_t cp) {
+    if (cp >= 0x1EA0u && cp <= 0x1EFFu) {
+        return true;
+    }
+    switch (cp) {
+        case 0x0102u: case 0x0103u: /* Ă / ă (xkb:vn key 1) */
+        case 0x00C2u: case 0x00E2u: /* Â / â (xkb:vn key 2) */
+        case 0x00CAu: case 0x00EAu: /* Ê / ê (xkb:vn key 3) */
+        case 0x00D4u: case 0x00F4u: /* Ô / ô (xkb:vn key 4) */
+        case 0x0110u: case 0x0111u: /* Đ / đ (xkb:vn key 0) */
+        case 0x01A0u: case 0x01A1u: /* Ơ / ơ (xkb:vn key ]) */
+        case 0x01AFu: case 0x01B0u: /* Ư / ư (xkb:vn key [) */
+            return true;
+        default:
+            return false;
+    }
+}
+
+/*
  * Translates non-ASCII Vietnamese XKB (`xkb:vn`) / VM-forwarded Unicode keysyms
- * and combining diacritics (U+0300..U+0323, X11 dead keys) into canonical ASCII
- * Telex/VNI key sequences so the engine always emits precomposed Unicode NFC
- * (e.g. U+1EA9 `ẩ`, U+1EED `ử`) instead of leaking NFD combining marks (`U+0309`).
+ * and Unicode combining diacritics (U+0300..U+0323) plus Vietnamese-specific X11
+ * dead keys (0xFE60..0xFE62) into canonical ASCII Telex/VNI key sequences so the
+ * engine always emits precomposed Unicode NFC instead of leaking NFD marks.
+ * Standard European / US-International X11 dead keys (0xFE50..0xFE55: dead_grave,
+ * dead_acute, dead_circumflex, dead_tilde, dead_breve) and non-Vietnamese EU
+ * letters (é, è, à, ù, ç, ñ, ä, ö, ü, ß) are intentionally left untouched.
  */
 static inline VL_COMMON_UNUSED bool vl_keysym_to_raw_seq(
     uint32_t keysym,
@@ -262,44 +290,44 @@ static inline VL_COMMON_UNUSED bool vl_keysym_to_raw_seq(
     }
     out_seq[0] = '\0';
 
-    /* Combining diacritics & X11 dead keys used by XKB `vn` and VM key forwarding */
-    if (unicode_cp == 0x0300 || keysym == 0xFE50) { /* grave / huyền */
+    /* Combining diacritics emitted by XKB `vn` (U+0300..U+0323) & Vietnamese-only dead keys */
+    if (unicode_cp == 0x0300) { /* combining grave / huyền */
         out_seq[0] = is_vni ? '2' : 'f';
         out_seq[1] = '\0';
         return true;
     }
-    if (unicode_cp == 0x0301 || keysym == 0xFE51) { /* acute / sắc */
+    if (unicode_cp == 0x0301) { /* combining acute / sắc */
         out_seq[0] = is_vni ? '1' : 's';
         out_seq[1] = '\0';
         return true;
     }
-    if (unicode_cp == 0x0309 || keysym == 0xFE61) { /* hook above / hỏi */
+    if (unicode_cp == 0x0309 || keysym == 0xFE61) { /* combining hook above / dead_hook / hỏi */
         out_seq[0] = is_vni ? '3' : 'r';
         out_seq[1] = '\0';
         return true;
     }
-    if (unicode_cp == 0x0303 || keysym == 0xFE53) { /* tilde / ngã */
+    if (unicode_cp == 0x0303) { /* combining tilde / ngã */
         out_seq[0] = is_vni ? '4' : 'x';
         out_seq[1] = '\0';
         return true;
     }
-    if (unicode_cp == 0x0323 || keysym == 0xFE60) { /* dot below / nặng */
+    if (unicode_cp == 0x0323 || keysym == 0xFE60) { /* combining dot below / dead_belowdot / nặng */
         out_seq[0] = is_vni ? '5' : 'j';
         out_seq[1] = '\0';
         return true;
     }
-    if (unicode_cp == 0x031B || keysym == 0xFE62) { /* horn */
+    if (unicode_cp == 0x031B || keysym == 0xFE62) { /* combining horn / dead_horn */
         out_seq[0] = is_vni ? '7' : 'w';
         out_seq[1] = '\0';
         return true;
     }
-    if (unicode_cp == 0x0306 || keysym == 0xFE55) { /* breve */
+    if (unicode_cp == 0x0306) { /* combining breve */
         out_seq[0] = is_vni ? '8' : 'w';
         out_seq[1] = '\0';
         return true;
     }
 
-    if (unicode_cp >= 0x00C0 && unicode_cp <= 0x1EFF) {
+    if (vl_is_vietnamese_xkb_precomposed_cp(unicode_cp)) {
         char utf8_ch[5];
         size_t ulen = vl_encode_utf8_cp(unicode_cp, utf8_ch);
         if (ulen > 1) {

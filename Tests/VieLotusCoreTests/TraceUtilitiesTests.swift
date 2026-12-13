@@ -235,4 +235,85 @@ final class TraceUtilitiesTests: XCTestCase {
         XCTAssertEqual(nonexistent.state, .notRegistered)
     }
     #endif
+
+    func testMultiLayoutOverrideAndShortcutClassification() {
+        // Non-VN layouts (JIS, German, French, UK, Dvorak, Colemak, ABC) must be preserved by default
+        for preservedID in [
+            "com.apple.keylayout.ABC",
+            "com.apple.keylayout.Japanese",
+            "com.apple.inputmethod.Kotoeri.RomajiTyping.Roman",
+            "com.apple.keylayout.German",
+            "com.apple.keylayout.French",
+            "com.apple.keylayout.British",
+            "com.apple.keylayout.Dvorak",
+            "com.apple.keylayout.Colemak",
+            nil
+        ] {
+            XCTAssertFalse(
+                InputSourceStatus.shouldOverrideBaseKeyboardLayoutToABC(
+                    currentLayoutID: preservedID,
+                    enforceABCBaseLayout: false
+                ),
+                "Expected layout \(preservedID ?? "nil") to be preserved when enforceABCBaseLayout is false"
+            )
+            XCTAssertTrue(
+                InputSourceStatus.shouldOverrideBaseKeyboardLayoutToABC(
+                    currentLayoutID: preservedID,
+                    enforceABCBaseLayout: true
+                ),
+                "Expected explicit opt-in enforceABCBaseLayout=true to override"
+            )
+        }
+
+        // Legacy Apple Vietnamese layout must still be overridden to ABC even when opt-in is false
+        XCTAssertTrue(
+            InputSourceStatus.shouldOverrideBaseKeyboardLayoutToABC(
+                currentLayoutID: "com.apple.keylayout.Vietnamese",
+                enforceABCBaseLayout: false
+            )
+        )
+        XCTAssertTrue(
+            InputSourceStatus.shouldOverrideBaseKeyboardLayoutToABC(
+                currentLayoutID: "com.apple.keylayout.VietnameseUnikey",
+                enforceABCBaseLayout: false
+            )
+        )
+
+        // JIS Eisu (102) & Kana (104) layout switch keys
+        XCTAssertTrue(InputSourceStatus.isMacOSLayoutSwitchKey(keyCode: 102))
+        XCTAssertTrue(InputSourceStatus.isMacOSLayoutSwitchKey(keyCode: 104))
+        XCTAssertFalse(InputSourceStatus.isMacOSLayoutSwitchKey(keyCode: 0))
+        XCTAssertFalse(InputSourceStatus.isMacOSLayoutSwitchKey(keyCode: 49))
+
+        // Layout-aware Command shortcut classification (AZERTY, QWERTZ, Dvorak, Colemak)
+        XCTAssertEqual(
+            InputSourceStatus.classifyCommandShortcut(charactersIgnoringModifiers: "a", fallbackKeyCode: 12),
+            .browserOmniboxPreserving
+        )
+        XCTAssertEqual(
+            InputSourceStatus.classifyCommandShortcut(charactersIgnoringModifiers: "q", fallbackKeyCode: 0),
+            .other
+        )
+        XCTAssertEqual(
+            InputSourceStatus.classifyCommandShortcut(charactersIgnoringModifiers: "z", fallbackKeyCode: 16),
+            .documentMutating
+        )
+        XCTAssertEqual(
+            InputSourceStatus.classifyCommandShortcut(charactersIgnoringModifiers: "y", fallbackKeyCode: 6),
+            .other
+        )
+        XCTAssertEqual(
+            InputSourceStatus.classifyCommandShortcut(charactersIgnoringModifiers: "l", fallbackKeyCode: 35),
+            .browserOmnibox
+        )
+        // Non-Latin charactersIgnoringModifiers falls back to physical US-ANSI keyCode
+        XCTAssertEqual(
+            InputSourceStatus.classifyCommandShortcut(charactersIgnoringModifiers: "я", fallbackKeyCode: 6),
+            .documentMutating
+        )
+        XCTAssertEqual(
+            InputSourceStatus.classifyCommandShortcut(charactersIgnoringModifiers: nil, fallbackKeyCode: 37),
+            .browserOmnibox
+        )
+    }
 }

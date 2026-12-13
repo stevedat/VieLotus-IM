@@ -264,8 +264,15 @@ static HKL GetUsQwertyHkl() {
 }
 
 static bool IsCurrentThreadLegacyVntcHkl() {
-    const uintptr_t hkl = reinterpret_cast<uintptr_t>(GetKeyboardLayout(0));
-    return (((hkl >> 16) & 0xFFFFu) == 0x042Au);
+    return vielotus_tsf_guard::IsLegacyVietnameseHkl(reinterpret_cast<uintptr_t>(GetKeyboardLayout(0)));
+}
+
+static HKL GetEffectiveTranslationHkl() {
+    HKL current = GetKeyboardLayout(0);
+    if (!current || vielotus_tsf_guard::IsLegacyVietnameseHkl(reinterpret_cast<uintptr_t>(current))) {
+        return GetUsQwertyHkl();
+    }
+    return current;
 }
 
 static PassiveKeyKind TranslatePassiveKey(WPARAM wParam, LPARAM lParam, WCHAR &outCh) {
@@ -279,9 +286,10 @@ static PassiveKeyKind TranslatePassiveKey(WPARAM wParam, LPARAM lParam, WCHAR &o
         return PassiveKeyKind::None;
     }
     WCHAR chBuf[4] = {0};
-    // Flag 0x04 (Windows 10 1607+): inspect character using US QWERTY layout (00000409)
-    // so legacy KBDVNTC.DLL (0x042A042A) never maps '1'..'0' or '['/']' to 'ă','â','ê','đ','ư','ơ'.
-    int res = ToUnicodeEx(static_cast<UINT>(wParam), (HIWORD(lParam) & 0xFF), keyState, chBuf, 4, 0x04, GetUsQwertyHkl());
+    // Flag 0x04 (Windows 10 1607+): inspect character using the thread's real keyboard layout
+    // (preserving JIS, AZERTY, QWERTZ, UK ISO, Dvorak, Colemak), falling back to US QWERTY
+    // (00000409) only when legacy KBDVNTC.DLL (0x042A042A) is active.
+    int res = ToUnicodeEx(static_cast<UINT>(wParam), (HIWORD(lParam) & 0xFF), keyState, chBuf, 4, 0x04, GetEffectiveTranslationHkl());
     if (res == 1 && chBuf[0] >= 32 && chBuf[0] <= 126) {
         outCh = chBuf[0];
         return PassiveKeyKind::AsciiPrintable;
@@ -1513,8 +1521,10 @@ STDMETHODIMP CVieLotusTIP::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARAM 
         return S_OK;
     }
 
-    // Navigation / Enter / Tab / Escape / Delete / Insert / Function keys -> never eat, reset full session & context
-    if (IsNavigationOrLineBreakKey(wParam)) {
+    // Navigation / Enter / Tab / Escape / Delete / Insert / Function keys, and CJK IME switch keys
+    // (JIS Kana/Kanji/Convert/NonConvert/Hankaku-Zenkaku/Eisu, Korean Hangul/Hanja) -> never eat,
+    // end active composition cleanly and reset session so OS / CJK IME switch works seamlessly.
+    if (IsNavigationOrLineBreakKey(wParam) || vielotus_tsf_guard::IsImeModeSwitchVk(static_cast<uint32_t>(wParam))) {
         ResetComposingSession();
         EndActiveComposition(pic);
         return S_OK;
@@ -1710,21 +1720,23 @@ STDMETHODIMP CVieLotusTIP::OnKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lPar
         return S_OK;
     }
 
-    // Navigation / Enter / Escape / Tab / Delete / Function keys -> reset full session and let host process key
-    if (IsNavigationOrLineBreakKey(wParam)) {
+    // Navigation / Enter / Escape / Tab / Delete / Function keys, and CJK IME switch keys ->
+    // reset full session, end composition cleanly, and let host / OS handle key.
+    if (IsNavigationOrLineBreakKey(wParam) || vielotus_tsf_guard::IsImeModeSwitchVk(static_cast<uint32_t>(wParam))) {
         ResetComposingSession();
         EndActiveComposition(pic);
         return S_OK;
     }
 
-    // Translate virtual key to character using standard US QWERTY (00000409)
-    // so legacy KBDVNTC.DLL (0x042A042A) never turns '1'..'0' or '['/']' into 'ă','â','ê','đ','ư','ơ'.
+    // Translate virtual key to character using the thread's real keyboard layout (preserving JIS,
+    // AZERTY, QWERTZ, UK ISO, Dvorak, Colemak), falling back to US QWERTY (00000409) only when
+    // legacy KBDVNTC.DLL (0x042A042A) is active.
     BYTE keyState[256];
     if (!GetKeyboardState(keyState)) {
         return S_OK;
     }
     WCHAR chBuf[4] = {0};
-    int toAsciiRes = ToUnicodeEx(static_cast<UINT>(wParam), HIWORD(lParam) & 0xFF, keyState, chBuf, 4, 0, GetUsQwertyHkl());
+    int toAsciiRes = ToUnicodeEx(static_cast<UINT>(wParam), HIWORD(lParam) & 0xFF, keyState, chBuf, 4, 0, GetEffectiveTranslationHkl());
 
     if (toAsciiRes == 1 && chBuf[0] >= 32 && chBuf[0] <= 126) {
         uint32_t codePoint = static_cast<uint32_t>(chBuf[0]);

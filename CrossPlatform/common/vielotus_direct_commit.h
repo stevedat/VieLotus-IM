@@ -675,6 +675,20 @@ static inline VL_COMMON_UNUSED bool vl_direct_key_is_navigation_reset(uint32_t k
     return (keysym >= VL_KEY_F1 && keysym <= VL_KEY_F35);
 }
 
+/*
+ * X11 Japanese & Korean hardware IME switch / conversion keysyms (0xFF21..0xFF3F):
+ * Kanji, Muhenkan, Henkan_Mode, Romaji, Hiragana, Katakana, Hiragana_Katakana,
+ * Zenkaku, Hankaku, Zenkaku_Hankaku, Eisu_Shift, Eisu_toggle, Hangul, Hangul_Hanja.
+ */
+static inline VL_COMMON_UNUSED bool vl_direct_key_is_ime_switch(uint32_t keysym) {
+    return (keysym >= 0xFF21u && keysym <= 0xFF3Fu);
+}
+
+/* Standard X11 dead keys (0xFE50..0xFE6F: dead_grave, dead_acute, dead_circumflex, etc.). */
+static inline VL_COMMON_UNUSED bool vl_direct_key_is_dead_key(uint32_t keysym) {
+    return (keysym >= 0xFE50u && keysym <= 0xFE6Fu);
+}
+
 static inline VL_COMMON_UNUSED bool vl_direct_is_modifier_key(const vl_direct_core_t *st, uint32_t keysym) {
     if (!st) return false;
     if (st->is_vni) {
@@ -772,6 +786,15 @@ static inline VL_COMMON_UNUSED bool vl_direct_core_process_key(
             keysym == VL_KEY_LINEFEED || keysym == '\r' || keysym == '\n') {
             vl_dev_code_on_newline(&st->dev_code);
         }
+        vl_direct_core_commit_active_diff(st, sink, sink_ctx);
+        st->latin_raw_word[0] = '\0';
+        st->latin_last_committed[0] = '\0';
+        vielotus_append_context(st->session, "");
+        return false;
+    }
+
+    if (vl_direct_key_is_ime_switch(keysym)) {
+        vl_direct_core_clear_post_commit(st);
         vl_direct_core_commit_active_diff(st, sink, sink_ctx);
         st->latin_raw_word[0] = '\0';
         st->latin_last_committed[0] = '\0';
@@ -964,6 +987,11 @@ static inline VL_COMMON_UNUSED bool vl_direct_core_process_key(
         ch = norm_kv - 0x01000000u;
     }
     if (ch == 0 || ch < 0x20u || ch == 0x7Fu) {
+        if (vl_direct_key_is_dead_key(keysym)) {
+            vl_direct_core_clear_post_commit(st);
+            vl_direct_core_commit_active_diff(st, sink, sink_ctx);
+            return false;
+        }
         vl_direct_core_reset(st);
         return false;
     }

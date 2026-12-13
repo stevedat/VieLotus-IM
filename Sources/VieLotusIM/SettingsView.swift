@@ -266,7 +266,6 @@ struct SettingsView: View {
             if !prefs.modernOrthography { prefs.modernOrthography = true }
             if !prefs.terminalDirectMode { prefs.terminalDirectMode = true }
             if !prefs.passthroughRemoteApps { prefs.passthroughRemoteApps = true }
-            if !prefs.enforceABCBaseLayout { prefs.enforceABCBaseLayout = true }
             macroCount = MacroEngine.shared.getMacroEntries().count
             tisStatus = InputSourceDoctor.inspect()
             if prefs.launchAtLogin {

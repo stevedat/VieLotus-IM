@@ -3,6 +3,8 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <string_view>
 
 namespace vielotus_tsf_guard {
 
@@ -585,6 +587,153 @@ inline bool ShouldAutoActivateOnSettingsCreate(
     bool startWithWindowsEnabled
 ) {
     return syncRecommendedAutoActivate && startWithWindowsEnabled;
+}
+
+// ============================================================================
+// Multi-Layout & CJK Hardware Keyboard Guards (Windows TSF)
+// ============================================================================
+
+inline bool IsLegacyVietnameseHkl(uintptr_t hkl) {
+    return (((hkl >> 16) & 0xFFFFu) == 0x042Au);
+}
+
+// CJK hardware IME mode-switch / conversion virtual keys:
+// - Japanese (JIS 106/109): VK_KANA (0x15), VK_KANJI (0x19), VK_CONVERT (0x1C),
+//   VK_NONCONVERT (0x1D), VK_ACCEPT (0x1E), VK_MODECHANGE (0x1F),
+//   VK_OEM_ATTN..VK_OEM_BACKTAB (0xF0..0xF5: Eisuu, Hiragana/Katakana, Hankaku/Zenkaku)
+// - Korean (103/106): VK_HANGUL (0x15), VK_JUNJA (0x17), VK_FINAL (0x18), VK_HANJA (0x19)
+// - Generic IME sentinel: VK_PROCESSKEY (0xE5)
+inline bool IsImeModeSwitchVk(uint32_t vk) {
+    return vk == 0x15u || vk == 0x17u || vk == 0x18u || vk == 0x19u ||
+           vk == 0x1Cu || vk == 0x1Du || vk == 0x1Eu || vk == 0x1Fu ||
+           vk == 0xE5u || (vk >= 0xF0u && vk <= 0xF5u);
+}
+
+inline std::string NormalizeKlid8HexLower(std::string_view rawKlid) {
+    size_t start = 0;
+    size_t end = rawKlid.size();
+    while (start < end && (rawKlid[start] == ' ' || rawKlid[start] == '\t' || rawKlid[start] == '\r' || rawKlid[start] == '\n')) {
+        ++start;
+    }
+    while (end > start && (rawKlid[end - 1] == ' ' || rawKlid[end - 1] == '\t' || rawKlid[end - 1] == '\r' || rawKlid[end - 1] == '\n')) {
+        --end;
+    }
+    std::string_view trimmed = rawKlid.substr(start, end - start);
+    if (trimmed.size() != 8u) {
+        return "";
+    }
+    std::string out;
+    out.reserve(8u);
+    for (char c : trimmed) {
+        if (c >= '0' && c <= '9') {
+            out.push_back(c);
+        } else if (c >= 'a' && c <= 'f') {
+            out.push_back(c);
+        } else if (c >= 'A' && c <= 'F') {
+            out.push_back(static_cast<char>(c - 'A' + 'a'));
+        } else {
+            return "";
+        }
+    }
+    return out;
+}
+
+inline bool IsLegacyVietnameseKlid(std::string_view rawKlid) {
+    const std::string norm = NormalizeKlid8HexLower(rawKlid);
+    return norm == "0000042a" || norm == "d001042a";
+}
+
+// Preserves the user's existing HKCU\Keyboard Layout\Preload\1 whenever it is a valid
+// non-Vietnamese KLID (US, Japanese JIS, Korean, Chinese, German, French, UK, Russian, etc.).
+inline bool ShouldPreserveExistingPreload1(std::string_view existingPreload1) {
+    const std::string norm = NormalizeKlid8HexLower(existingPreload1);
+    if (norm.empty()) {
+        return false;
+    }
+    return norm != "0000042a" && norm != "d001042a";
+}
+
+inline uint16_t ParseHex16(std::string_view fourHex) {
+    uint16_t value = 0;
+    for (char c : fourHex) {
+        value = static_cast<uint16_t>(value << 4);
+        if (c >= '0' && c <= '9') {
+            value = static_cast<uint16_t>(value | static_cast<uint16_t>(c - '0'));
+        } else if (c >= 'a' && c <= 'f') {
+            value = static_cast<uint16_t>(value | static_cast<uint16_t>(10 + (c - 'a')));
+        }
+    }
+    return value;
+}
+
+// Returns true for Windows primary language IDs whose hardware keyboard layout emits ASCII
+// Latin letters 'a'..'z' (Latin/European layouts, plus Japanese KBDJPN.DLL & Korean KBDKOR.DLL).
+inline bool IsLatinCapableBasePrimaryLangId(uint16_t primaryLangId) {
+    switch (primaryLangId) {
+        case 0x05u: // Czech
+        case 0x06u: // Danish
+        case 0x07u: // German (QWERTZ)
+        case 0x09u: // English (US, UK, CA, AU, Dvorak, US-Intl, Colemak)
+        case 0x0Au: // Spanish
+        case 0x0Bu: // Finnish
+        case 0x0Cu: // French (AZERTY, BE, CA, CH)
+        case 0x0Eu: // Hungarian
+        case 0x0Fu: // Icelandic
+        case 0x10u: // Italian
+        case 0x11u: // Japanese (KBDJPN.DLL — JIS 106/109 Latin + JIS symbols)
+        case 0x12u: // Korean (KBDKOR.DLL — Korean 103/106 Latin)
+        case 0x13u: // Dutch / Belgian
+        case 0x14u: // Norwegian
+        case 0x15u: // Polish
+        case 0x16u: // Portuguese (BR, PT)
+        case 0x18u: // Romanian
+        case 0x1Au: // Croatian / Bosnian
+        case 0x1Bu: // Slovak
+        case 0x1Cu: // Albanian
+        case 0x1Du: // Swedish
+        case 0x1Fu: // Turkish
+        case 0x24u: // Slovenian
+        case 0x25u: // Estonian
+        case 0x26u: // Latvian
+        case 0x27u: // Lithuanian
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Resolves the physical base KLID to bind under Keyboard Layout\Substitutes\0000042a
+// so Vietnamese Telex/VNI typing matches the user's physical keyboard (JIS, AZERTY, QWERTZ,
+// UK ISO, Dvorak, US-Intl, Korean) while safely falling back to US QWERTY ("00000409") for
+// legacy KBDVNTC ("0000042a"), Chinese ANSI layouts ("00000804"/"00000404"), and non-Latin
+// hardware layouts (e.g. Russian/Arabic/Thai) whose unshifted keys do not emit ASCII Latin.
+inline std::string ResolveSubstituteBaseKlid(std::string_view existingPreload1) {
+    const std::string norm = NormalizeKlid8HexLower(existingPreload1);
+    if (norm.empty() || norm == "0000042a" || norm == "d001042a") {
+        return "00000409";
+    }
+    const std::string low4 = norm.substr(4, 4);
+    const uint16_t langId = ParseHex16(low4);
+    const uint16_t primaryLangId = static_cast<uint16_t>(langId & 0x03FFu);
+
+    // IMM32 IME KLIDs (e0xxYYYY): map Japanese/Korean to their underlying physical layout DLL;
+    // Chinese (0x04) and other IMEs use standard US-ANSI physical keys -> 00000409.
+    if (norm[0] == 'e') {
+        if (langId == 0x0411u) {
+            return "00000411";
+        }
+        if (langId == 0x0412u) {
+            return "00000412";
+        }
+        return "00000409";
+    }
+
+    // Legacy/non-Latin hardware layouts (Chinese 0x04 -> US ANSI, Russian, Arabic, Thai, Greek, etc.)
+    if (!IsLatinCapableBasePrimaryLangId(primaryLangId)) {
+        return "00000409";
+    }
+
+    return norm;
 }
 
 } // namespace vielotus_tsf_guard

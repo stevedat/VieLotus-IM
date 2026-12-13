@@ -19,6 +19,13 @@ public enum InputSourceHealthState: String, Codable, Equatable, Sendable {
     case notRegistered = "not_registered"
 }
 
+public enum MacCommandShortcutKind: Equatable, Sendable {
+    case browserOmnibox
+    case browserOmniboxPreserving
+    case documentMutating
+    case other
+}
+
 public struct InputSourceStatus: Codable, Equatable, Sendable {
     public static let defaultBundleID = "org.vielotus.inputmethod.VieLotusIM"
 
@@ -103,6 +110,57 @@ public struct InputSourceStatus: Codable, Equatable, Sendable {
         guard let lowered = id?.lowercased(), !lowered.isEmpty else { return false }
         return lowered.hasPrefix("com.apple.inputmethod.vietnameseim")
             || lowered.hasPrefix("com.apple.keylayout.vietnamese")
+    }
+
+    /// Determines whether macOS IMK should override the client's base keyboard layout to
+    /// `com.apple.keylayout.ABC`. Preserves non-US hardware layouts (Japanese JIS, German QWERTZ,
+    /// French AZERTY, UK ISO, Dvorak, Colemak) by default, while still overriding Apple's legacy
+    /// Vietnamese layouts (`com.apple.keylayout.Vietnamese*`) or when explicitly opted in.
+    public static func shouldOverrideBaseKeyboardLayoutToABC(
+        currentLayoutID: String?,
+        enforceABCBaseLayout: Bool
+    ) -> Bool {
+        if enforceABCBaseLayout {
+            return true
+        }
+        return isAppleBuiltInVietnameseInputSource(id: currentLayoutID)
+    }
+
+    /// Returns `true` for macOS JIS hardware layout switch keys: Eisu (`102`) and Kana (`104`).
+    public static func isMacOSLayoutSwitchKey(keyCode: UInt16) -> Bool {
+        keyCode == 102 || keyCode == 104
+    }
+
+    /// Classifies Command-only shortcuts using layout-aware `charactersIgnoringModifiers` first
+    /// (preserving AZERTY, QWERTZ, Dvorak, Colemak), falling back to physical US-ANSI `keyCode`
+    /// only when no ASCII letter is available.
+    public static func classifyCommandShortcut(
+        charactersIgnoringModifiers: String?,
+        fallbackKeyCode: UInt16
+    ) -> MacCommandShortcutKind {
+        if let firstChar = charactersIgnoringModifiers?.lowercased().first,
+           firstChar.isASCII && firstChar.isLetter {
+            switch firstChar {
+            case "l", "t", "n":
+                return .browserOmnibox
+            case "a", "c":
+                return .browserOmniboxPreserving
+            case "z", "x", "v":
+                return .documentMutating
+            default:
+                return .other
+            }
+        }
+        switch fallbackKeyCode {
+        case 37, 17, 45: // US-ANSI L, T, N
+            return .browserOmnibox
+        case 0, 8: // US-ANSI A, C
+            return .browserOmniboxPreserving
+        case 6, 7, 9: // US-ANSI Z, X, V
+            return .documentMutating
+        default:
+            return .other
+        }
     }
 
     /// Known third-party macOS Vietnamese IME bundle identifiers and process names.
@@ -318,6 +376,22 @@ public enum InputSourceDoctor {
             enabledAppleVietnameseNames: enabledAppleNames,
             runningThirdPartyIMEs: runningThirdParty
         )
+    }
+
+    /// Returns the input source ID of the current underlying physical/ASCII keyboard layout
+    /// (e.g. `com.apple.keylayout.ABC`, `com.apple.keylayout.Japanese`, `com.apple.keylayout.German`).
+    /// Guarantees HIToolbox `TIS*` calls execute on the main thread.
+    public static func currentKeyboardLayoutInputSourceID() -> String? {
+        let query: () -> String? = {
+            guard let layout = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue() else {
+                return nil
+            }
+            return stringProperty(layout, key: kTISPropertyInputSourceID)
+        }
+        if Thread.isMainThread {
+            return query()
+        }
+        return DispatchQueue.main.sync(execute: query)
     }
 
     /// Detects running third-party macOS Vietnamese IME background applications (`OpenKey`, `EVKey`, `GoTiengViet`, `Vikey`, `XKey`, `MacVNKey`).

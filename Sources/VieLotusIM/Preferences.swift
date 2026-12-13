@@ -32,7 +32,7 @@ final class Preferences: ObservableObject {
         static let genZMode = "VieLotusIM.genZModeV2"
         static let engineBackend = "VieLotusIM.engineBackend"
         static let passthroughRemoteApps = "VieLotusIM.passthroughRemoteApps"
-        static let enforceABCBaseLayout = "VieLotusIM.enforceABCBaseLayout"
+        static let enforceABCBaseLayout = "VieLotusIM.enforceABCBaseLayoutV2"
         static let macroEnabled = "VieLotusIM.macroEnabledV2"
         static let grammarProfile = "VieLotusIM.grammarProfile"
         static let launchAtLogin = "VieLotusIM.launchAtLogin"
@@ -316,7 +316,7 @@ final class Preferences: ObservableObject {
             ?? true
         self.terminalDirectMode = defaults.object(forKey: Key.terminalDirectMode) as? Bool ?? true
         self.passthroughRemoteApps = defaults.object(forKey: Key.passthroughRemoteApps) as? Bool ?? true
-        self.enforceABCBaseLayout = defaults.object(forKey: Key.enforceABCBaseLayout) as? Bool ?? true
+        self.enforceABCBaseLayout = defaults.object(forKey: Key.enforceABCBaseLayout) as? Bool ?? false
         self.macroEnabled = defaults.object(forKey: Key.macroEnabled) as? Bool ?? false
         let rawPresentationMode = defaults.string(forKey: Key.presentationModePreference) ?? PresentationModePreference.automatic.rawValue
         self.presentationModePreference = PresentationModePreference(rawValue: rawPresentationMode) ?? .automatic
@@ -423,7 +423,7 @@ final class Preferences: ObservableObject {
         }
         self.terminalDirectMode = defaults.object(forKey: Key.terminalDirectMode) as? Bool ?? true
         self.passthroughRemoteApps = defaults.object(forKey: Key.passthroughRemoteApps) as? Bool ?? true
-        self.enforceABCBaseLayout = defaults.object(forKey: Key.enforceABCBaseLayout) as? Bool ?? true
+        self.enforceABCBaseLayout = defaults.object(forKey: Key.enforceABCBaseLayout) as? Bool ?? false
         self.macroEnabled = defaults.object(forKey: Key.macroEnabled) as? Bool ?? false
         let rawPresentationMode = defaults.string(forKey: Key.presentationModePreference) ?? PresentationModePreference.automatic.rawValue
         self.presentationModePreference = PresentationModePreference(rawValue: rawPresentationMode) ?? .automatic
