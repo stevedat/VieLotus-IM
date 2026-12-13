@@ -7561,11 +7561,11 @@ VIELOTUS_CAPI_EXPORT void vielotus_sync_armed_word(void *session, const char *be
 }
 
 VIELOTUS_CAPI_EXPORT const char *vielotus_get_version(void) {
-    return "2.1.1";
+    return "2.1.2";
 }
 
 VIELOTUS_CAPI_EXPORT const char *vielotus_get_build_stamp(void) {
-    return "2.1.1-r26 (PureTSF+DirectMode+DisplayAttrNoUL+WOW64+AppContainerPrefs)";
+    return "2.1.2-r27 (PureTSF+DirectMode+DisplayAttrNoUL+WOW64+AppContainerPrefs)";
 }
 
 VIELOTUS_CAPI_EXPORT void vielotus_set_typing_language(void *session, int32_t language) {

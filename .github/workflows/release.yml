@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 2.1.1)'
+        description: 'Release version (e.g. 2.1.2)'
         required: false
         default: ''
 
@@ -34,7 +34,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.1}"
+            VERSION="${VERSION:-2.1.2}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -88,7 +88,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.1}"
+            VERSION="${VERSION:-2.1.2}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -171,7 +171,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Sources/VieLotusIM/Info.plist)"
-            VERSION="${VERSION:-2.1.1}"
+            VERSION="${VERSION:-2.1.2}"
             TAG="v${VERSION}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -339,14 +339,13 @@ jobs:
 
           ## What's New in {os.environ["TAG"]}
 
-          - **Pure Vietnamese Core Parity & Formal Conformance (Swift 6 & C++20):**
-            - Hardened Telex and VNI pure-Vietnamese composition (`VietnameseSyllableKernel`, strict stop-coda tone checks, deferred offglide reshapes, clean `reset`/`clearHistory` isolation, `SB=OFF` `_` word delimiter, `qu-` horn guard, VNI `ươ → uô` reshape, and VNI consonant-only `đ` abbreviations `sd9t → sđt`).
-            - Added formal specification `docs/PURE_VIETNAMESE_CORE_SPEC.md` backed by **111** shared JSON conformance vectors wired into both Swift `PureVietnameseCoreSpecTests` and C++20 `WindowsEngineLab`.
-          - **macOS InputMethodKit Hardening:**
-            - Preserved `Smart Bilingual = On` by default while unlocking a persistent user toggle in Settings (`Smart Bilingual ↔ Classic Pure Vietnamese`), so disabling Smart Bilingual persists across reloads.
-            - Added a per-focus Chromium `Direct → Marked Text` fallback latch (`explicitRangeDisabledForCurrentFocus`) on frozen cursor editors such as Google Docs, while keeping healthy DOM fields (such as Google Sheets) on `Direct` and resetting on focus change.
-          - **Linux Packaging & CI Alignment:**
-            - Aligned Debian Lintian `Priority` checks, DEP-8 `autopkgtest` verification, and Arch GNOME `mru-sources` checks across v2.1.x.
+          - **Multi-Layout & CJK Hardware Keyboard Support (macOS, Windows & Linux):**
+            - **macOS (`VieLotusIM`):** Preserves native hardware keyboard layouts (Japanese JIS, German QWERTZ, French AZERTY, UK ISO, Dvorak, Colemak) instead of unconditionally overriding to `com.apple.keylayout.ABC` (still protects against legacy `com.apple.keylayout.Vietnamese`), enables `TICapsLockLanguageSwitchCapable`, uses layout-aware Command shortcuts (`charactersIgnoringModifiers`), and commits cleanly on JIS Eisu/Kana, dead keys, and non-ASCII European letters.
+            - **Windows TSF:** Translates keystrokes with the thread's real keyboard layout (only falling back to `00000409` on legacy `KBDVNTC`), preserves existing non-Vietnamese `HKCU\Keyboard Layout\Preload\1` and physical substitute KLIDs (JIS `00000411`, Korean `00000412`, DE/FR/UK/Dvorak/US-Intl + native `AltGr`), and ends composition cleanly on CJK IME virtual keys.
+            - **Linux (IBus & Fcitx5):** Switches IBus descriptor to `<layout>default</layout>`, stops hijacking standard European/US-Intl X11 dead keys (`0xFE50..0xFE55`) and EU single-key letters (`é/è/à/ù/ç/ä/ö/ü/ß/ñ`) while keeping full `xkb:vn` support, commits cleanly on JIS/Korean X11 switch keysyms (`0xFF21..0xFF3F`), and detects the system XKB layout for fresh Fcitx5/GNOME/IBus profiles.
+          - **Debian / Ubuntu Multi-DE Install & Activation Hardening:**
+            - Strict GNOME detection excluding Xubuntu/Lubuntu/Kubuntu/Ubuntu-MATE/Ubuntu-Cinnamon/Budgie, consistent IBus vs Fcitx5 backend selection, X11 `GTK_IM_MODULE`/`QT_IM_MODULE`/`XMODIFIERS` + `im-config` sync, KDE Plasma 5 Wayland support, session D-Bus guard for `fcitx5-remote`, zombie-safe `/proc/<pid>/status` checks, unsplit GTK/Qt frontend `Recommends`, and automatic source-build fallback in `install.sh` when `glibc < 2.39` (Debian 12 / Ubuntu 22.04).
+          - **Built on v2.1.1 Pure Vietnamese Core Parity:** Carries forward `docs/PURE_VIETNAMESE_CORE_SPEC.md` + 111 shared Swift/C++20 conformance vectors, unlocked macOS Smart Bilingual toggle (default On), and per-focus Chromium `Direct → Marked Text` fallback on Google Docs.
           - Homebrew Tap (macOS): `brew install --cask stevedat/tap/vielotusim` (or `brew upgrade --cask vielotusim`).
 
           ## Swift CLI regression benchmark

@@ -1,5 +1,5 @@
 Name:           vielotus
-Version:        2.1.1
+Version:        2.1.2
 Release:        1%{?dist}
 Summary:        Sen Việt (VieLotusIM) - Bộ gõ tiếng Việt thế hệ mới cho Linux (IBus & Fcitx5)
 
@@ -78,6 +78,9 @@ fi
 /usr/share/vielotus/*
 
 %changelog
+* Sun Dec 13 2026 Trần Phát Đạt (Steve Dat) <https://github.com/stevedat/VieLotus-IM> - 2.1.2-1
+- Release 2.1.2: Multi-layout & CJK hardware keyboard preservation across macOS, Windows TSF & Linux IBus/Fcitx5 (JIS, Korean, Chinese, European AZERTY/QWERTZ/UK/US-Intl Dead Keys/AltGr, Dvorak, Colemak), plus Debian/Ubuntu multi-DE activation hardening and zombie-safe process checks
+
 * Fri Dec 11 2026 Trần Phát Đạt (Steve Dat) <https://github.com/stevedat/VieLotus-IM> - 2.1.1-1
 - Release 2.1.1: Pure Vietnamese core parity (docs/PURE_VIETNAMESE_CORE_SPEC.md + 111 shared JSON vectors, VNI sd9t -> sđt, Swift/C++20 coda & reshape fixes), unlocked macOS Smart Bilingual toggle (default On), Chromium Direct per-focus Google Docs fallback, and Linux CI/packaging alignment
 

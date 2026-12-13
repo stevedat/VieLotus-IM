@@ -110,7 +110,7 @@ static std::string WideAsciiToLowerString(const std::wstring &ws) {
     for (wchar_t ch : ws) {
         if (ch >= L'A' && ch <= L'Z') {
             out.push_back(static_cast<char>(ch - L'A' + L'a'));
-        } else if (ch >= 0 && ch <= 127) {
+        } else if (ch <= 127) {
             out.push_back(static_cast<char>(ch));
         } else {
             return "";

@@ -35,7 +35,7 @@ sudo apt install fcitx5-vielotus # KDE Plasma / LXQt / Fcitx5
 Tải đúng gói `vielotus_<version>_<arch>.deb` từ bản phát hành mới nhất (`amd64` cho x86_64, `arm64` cho ARM64 — biên dịch trên Ubuntu 24.04 / glibc 2.39; với Debian 12 / Ubuntu 22.04 hãy dùng trình cài đặt tự động ở trên để tự biên dịch bản địa), rồi cài bằng APT:
 
 ```sh
-version=2.1.1
+version=2.1.2
 arch=amd64 # dùng arm64 cho máy ARM64
 sudo apt install "./vielotus_${version}_${arch}.deb"
 ```
