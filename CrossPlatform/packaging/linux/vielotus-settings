@@ -422,11 +422,50 @@ has_session_dbus() {
     [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "${XDG_RUNTIME_DIR}/bus" ]
 }
 
-is_ibus_active_session() {
-    if pgrep -x fcitx5 >/dev/null 2>&1 || [ "${XMODIFIERS:-}" = "@im=fcitx" ] || [ "${GTK_IM_MODULE:-}" = "fcitx" ] || [ "${QT_IM_MODULE:-}" = "fcitx" ]; then
+is_proc_running() {
+    _pname="$1"
+    _puid="${2:-}"
+    if [ -d /proc ]; then
+        for _st in /proc/[0-9]*/status; do
+            [ -r "${_st}" ] || continue
+            _nm=""
+            _state=""
+            _ruid=""
+            while IFS=':' read -r _k _v; do
+                case "${_k}" in
+                    Name) _nm="${_v#"${_v%%[![:space:]]*}"}" ;;
+                    State) _state="${_v#"${_v%%[![:space:]]*}"}" ;;
+                    Uid) _ruid="${_v#"${_v%%[![:space:]]*}"}"; _ruid="${_ruid%%[[:space:]]*}" ;;
+                esac
+                if [ -n "${_nm}" ] && [ -n "${_state}" ]; then
+                    if [ -z "${_puid}" ] || [ -n "${_ruid}" ]; then
+                        break
+                    fi
+                fi
+            done < "${_st}" 2>/dev/null || continue
+            if [ "${_nm}" = "${_pname}" ]; then
+                case "${_state}" in
+                    Z*|X*) continue ;;
+                esac
+                if [ -z "${_puid}" ] || [ "${_ruid}" = "${_puid}" ]; then
+                    return 0
+                fi
+            fi
+        done
         return 1
     fi
-    if pgrep -x ibus-daemon >/dev/null 2>&1 || [ "${XMODIFIERS:-}" = "@im=ibus" ] || [ "${GTK_IM_MODULE:-}" = "ibus" ] || [ "${QT_IM_MODULE:-}" = "ibus" ]; then
+    if [ -n "${_puid}" ]; then
+        pgrep -u "${_puid}" -x "${_pname}" >/dev/null 2>&1
+    else
+        pgrep -x "${_pname}" >/dev/null 2>&1
+    fi
+}
+
+is_ibus_active_session() {
+    if is_proc_running fcitx5 || [ "${XMODIFIERS:-}" = "@im=fcitx" ] || [ "${GTK_IM_MODULE:-}" = "fcitx" ] || [ "${QT_IM_MODULE:-}" = "fcitx" ]; then
+        return 1
+    fi
+    if is_proc_running ibus-daemon || [ "${XMODIFIERS:-}" = "@im=ibus" ] || [ "${GTK_IM_MODULE:-}" = "ibus" ] || [ "${QT_IM_MODULE:-}" = "ibus" ]; then
         return 0
     fi
     return 1
@@ -435,7 +474,7 @@ is_ibus_active_session() {
 should_manage_fcitx5_profile() {
     [ -f "${CONFIG_ROOT}/fcitx5/profile" ] && return 0
     has_fcitx5_vielotus_plugin || return 1
-    if pgrep -x fcitx5 >/dev/null 2>&1 || [ "${XMODIFIERS:-}" = "@im=fcitx" ] || [ "${GTK_IM_MODULE:-}" = "fcitx" ] || [ "${QT_IM_MODULE:-}" = "fcitx" ]; then
+    if is_proc_running fcitx5 || [ "${XMODIFIERS:-}" = "@im=fcitx" ] || [ "${GTK_IM_MODULE:-}" = "fcitx" ] || [ "${QT_IM_MODULE:-}" = "fcitx" ]; then
         return 0
     fi
     if [ "${VIELOTUS_BOOTSTRAP_FCITX5:-0}" = "1" ] && ! is_gnome_desktop; then
@@ -559,16 +598,16 @@ CHK_PYEOF
             )"
         fi
         if [ "${NEED_PROFILE_WRITE}" = "1" ]; then
-            if pgrep -x fcitx5 >/dev/null 2>&1; then
+            if is_proc_running fcitx5; then
                 FCITX_WAS_STOPPED_FOR_PROFILE=1
                 if has_session_dbus && command -v fcitx5-remote >/dev/null 2>&1; then
                     ( fcitx5-remote -e ) >/dev/null 2>&1 || true
                 fi
                 for _w in 1 2 3 4 5 6; do
-                    pgrep -x fcitx5 >/dev/null 2>&1 || break
+                    is_proc_running fcitx5 || break
                     sleep 0.08
                 done
-                if pgrep -x fcitx5 >/dev/null 2>&1; then
+                if is_proc_running fcitx5; then
                     pkill -x fcitx5 >/dev/null 2>&1 || true
                     sleep 0.1
                 fi
@@ -769,7 +808,7 @@ FCITX_CFG_PYEOF
 }
 
 reload_running_fcitx5_config() {
-    if has_session_dbus && pgrep -x fcitx5 >/dev/null 2>&1 && command -v fcitx5-remote >/dev/null 2>&1; then
+    if has_session_dbus && is_proc_running fcitx5 && command -v fcitx5-remote >/dev/null 2>&1; then
         ( fcitx5-remote -r ) >/dev/null 2>&1 || true
     fi
 }
@@ -785,7 +824,7 @@ ensure_fcitx5_session_ready() {
     has_fcitx5_vielotus_plugin || return 0
 
     SHOULD_DRIVE_FCITX5=0
-    if [ "${FCITX_WAS_STOPPED_FOR_PROFILE:-0}" = "1" ] || pgrep -x fcitx5 >/dev/null 2>&1 || [ "${XMODIFIERS:-}" = "@im=fcitx" ] || [ "${GTK_IM_MODULE:-}" = "fcitx" ] || [ "${QT_IM_MODULE:-}" = "fcitx" ]; then
+    if [ "${FCITX_WAS_STOPPED_FOR_PROFILE:-0}" = "1" ] || is_proc_running fcitx5 || [ "${XMODIFIERS:-}" = "@im=fcitx" ] || [ "${GTK_IM_MODULE:-}" = "fcitx" ] || [ "${QT_IM_MODULE:-}" = "fcitx" ]; then
         SHOULD_DRIVE_FCITX5=1
     elif [ "${ACTIVATE_NOW}" = "1" ] && [ "${VIELOTUS_BOOTSTRAP_FCITX5:-0}" = "1" ] && ! is_gnome_desktop; then
         SHOULD_DRIVE_FCITX5=1
@@ -863,7 +902,7 @@ ENVD_EOF
                             kwriteconfig6 --file kwinrc --group Wayland --key VirtualKeyboardEnabled true >/dev/null 2>&1 || true
                         KWIN_CHANGED=1
                     fi
-                    if [ "${KWIN_CHANGED}" = "1" ] || ! pgrep -x fcitx5 >/dev/null 2>&1; then
+                    if [ "${KWIN_CHANGED}" = "1" ] || ! is_proc_running fcitx5; then
                         if command -v qdbus6 >/dev/null 2>&1; then
                             qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
                         elif command -v dbus-send >/dev/null 2>&1; then
@@ -881,7 +920,7 @@ ENVD_EOF
                         kwriteconfig5 --file kwinrc --group Wayland --key VirtualKeyboardEnabled true >/dev/null 2>&1 || true
                         KWIN_CHANGED=1
                     fi
-                    if [ "${KWIN_CHANGED}" = "1" ] || ! pgrep -x fcitx5 >/dev/null 2>&1; then
+                    if [ "${KWIN_CHANGED}" = "1" ] || ! is_proc_running fcitx5; then
                         if command -v qdbus-qt5 >/dev/null 2>&1; then
                             qdbus-qt5 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
                         elif command -v qdbus >/dev/null 2>&1; then
@@ -983,7 +1022,7 @@ sys.exit(10)
 KWIN_PYEOF
                         KWIN_CHANGED=1
                     fi
-                    if [ "${KWIN_CHANGED}" = "1" ] || ! pgrep -x fcitx5 >/dev/null 2>&1; then
+                    if [ "${KWIN_CHANGED}" = "1" ] || ! is_proc_running fcitx5; then
                         if command -v qdbus6 >/dev/null 2>&1; then
                             qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
                         elif command -v dbus-send >/dev/null 2>&1; then
@@ -997,15 +1036,15 @@ KWIN_PYEOF
 
     # On KDE Wayland, give KWin / fcitx5-wayland-launcher up to ~1.8s to spawn fcitx5 with WAYLAND_SOCKET
     # before falling back to fcitx5 -d (prevents "Fcitx should be launched by KWin under KDE Wayland" race).
-    if has_session_dbus && [ "${IS_KDE_WAYLAND}" = "1" ] && [ -n "${WAYLAND_DISPLAY:-}" ] && ! pgrep -x fcitx5 >/dev/null 2>&1; then
+    if has_session_dbus && [ "${IS_KDE_WAYLAND}" = "1" ] && [ -n "${WAYLAND_DISPLAY:-}" ] && ! is_proc_running fcitx5; then
         for _kw in 1 2 3 4 5 6 7 8 9 10 11 12; do
-            pgrep -x fcitx5 >/dev/null 2>&1 && break
+            is_proc_running fcitx5 && break
             sleep 0.15
         done
     fi
 
     # Start fcitx5 daemon in live graphical desktop (with usable session D-Bus) if still not running
-    if has_session_dbus && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && ! pgrep -x fcitx5 >/dev/null 2>&1; then
+    if has_session_dbus && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && ! is_proc_running fcitx5; then
         ( fcitx5 -d ) </dev/null >/dev/null 2>&1 || true
         if command -v fcitx5-remote >/dev/null 2>&1; then
             for _rw in 1 2 3 4 5 6 7 8 9 10; do
@@ -1015,7 +1054,7 @@ KWIN_PYEOF
         fi
     fi
 
-    if has_session_dbus && pgrep -x fcitx5 >/dev/null 2>&1 && command -v fcitx5-remote >/dev/null 2>&1; then
+    if has_session_dbus && is_proc_running fcitx5 && command -v fcitx5-remote >/dev/null 2>&1; then
         ( fcitx5-remote -r ) >/dev/null 2>&1 || true
         if [ "${SWITCH_NOW}" = "1" ]; then
             ( fcitx5-remote -s "${FCITX_IM_TARGET}" ) >/dev/null 2>&1 || true
@@ -1052,7 +1091,7 @@ reload_live_ibus_if_needed() {
     if [ "${_ibus_reg_present}" = "0" ]; then
         ibus write-cache >/dev/null 2>&1 || true
     fi
-    pgrep -x ibus-daemon >/dev/null 2>&1 || return 0
+    is_proc_running ibus-daemon || return 0
     discover_live_ibus_address
     if ibus list-engine 2>/dev/null | grep -q "vielotus"; then
         return 0
@@ -1348,7 +1387,7 @@ sync_non_gnome_ibus_session() {
     SET_DEFAULT_IBUS="${2:-0}"
     is_gnome_desktop && return 0
     command -v ibus >/dev/null 2>&1 || return 0
-    if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && ! pgrep -x ibus-daemon >/dev/null 2>&1; then
+    if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && ! is_proc_running ibus-daemon; then
         return 0
     fi
     if is_fcitx5_primary_desktop && ! is_ibus_active_session; then
@@ -1357,10 +1396,10 @@ sync_non_gnome_ibus_session() {
 
     if is_x11_session; then
         sync_im_config_x11 "ibus" "${SET_DEFAULT_IBUS}"
-        if has_session_dbus && command -v ibus-daemon >/dev/null 2>&1 && ! pgrep -x ibus-daemon >/dev/null 2>&1 && ! pgrep -x fcitx5 >/dev/null 2>&1; then
+        if has_session_dbus && command -v ibus-daemon >/dev/null 2>&1 && ! is_proc_running ibus-daemon && ! is_proc_running fcitx5; then
             nohup ibus-daemon -drx </dev/null >/dev/null 2>&1 &
             for _iw in 1 2 3 4 5 6 7 8; do
-                pgrep -x ibus-daemon >/dev/null 2>&1 && break
+                is_proc_running ibus-daemon && break
                 sleep 0.12
             done
             discover_live_ibus_address
@@ -1455,10 +1494,10 @@ save_and_apply() {
     REBIND_FLAG="${FORCE_REBIND_ARG}"
     IBUS_MANAGED=0
     if command -v ibus >/dev/null 2>&1; then
-        if is_gnome_desktop || pgrep -x ibus-daemon >/dev/null 2>&1 || [ "${FCITX5_MANAGED:-0}" != "1" ]; then
+        if is_gnome_desktop || is_proc_running ibus-daemon || [ "${FCITX5_MANAGED:-0}" != "1" ]; then
             if ! is_gnome_desktop && [ "${FCITX5_MANAGED:-0}" != "1" ]; then
                 sync_non_gnome_ibus_session "${ENGINE_ID}" "${SET_DEFAULT_ARG}"
-                if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || pgrep -x ibus-daemon >/dev/null 2>&1; then
+                if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || is_proc_running ibus-daemon; then
                     IBUS_MANAGED=1
                 fi
             fi
@@ -1474,7 +1513,7 @@ save_and_apply() {
 
     # 4. Switch active IBus engine only if explicitly requested and ibus-daemon is running
     if [ "${SWITCH_NOW_ARG}" = "1" ] && command -v ibus >/dev/null 2>&1; then
-        if pgrep -x ibus-daemon >/dev/null 2>&1; then
+        if is_proc_running ibus-daemon; then
             discover_live_ibus_address
             (ibus engine "${ENGINE_ID}" >/dev/null 2>&1 || true) &
         fi
@@ -1535,6 +1574,26 @@ desktop = os.environ.get("XDG_CURRENT_DESKTOP") or os.environ.get("DESKTOP_SESSI
 print(f"• Giao thức hiển thị       : {session_type} (Desktop: {desktop})")
 
 def is_running(proc_name):
+    if os.path.isdir("/proc"):
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            try:
+                nm = ""
+                st = ""
+                with open(f"/proc/{entry}/status", "r", encoding="utf-8", errors="ignore") as sf:
+                    for ln in sf:
+                        if ln.startswith("Name:"):
+                            nm = ln.split(":", 1)[1].strip()
+                        elif ln.startswith("State:"):
+                            st = ln.split(":", 1)[1].strip()
+                        if nm and st:
+                            break
+                if nm == proc_name and not st.startswith(("Z", "X")):
+                    return True
+            except OSError:
+                continue
+        return False
     try:
         return subprocess.call(["pgrep", "-x", proc_name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
     except Exception:
@@ -9037,8 +9096,8 @@ case "${1:-}" in
         if is_gnome_desktop; then
             exit 0
         fi
-        # Respect already-running IM daemon to avoid dual-daemon conflicts
-        if pgrep -u "$(id -u)" -x fcitx5 >/dev/null 2>&1 || pgrep -u "$(id -u)" -x ibus-daemon >/dev/null 2>&1; then
+        # Respect already-running IM daemon to avoid dual-daemon conflicts (ignoring zombie <defunct> entries)
+        if is_proc_running fcitx5 "$(id -u)" || is_proc_running ibus-daemon "$(id -u)"; then
             exit 0
         fi
         if has_fcitx5_vielotus_plugin && [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5/profile" ]; then
