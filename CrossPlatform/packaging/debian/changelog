@@ -1,3 +1,26 @@
+vielotus (2.1.4-1) unstable; urgency=medium
+
+  * New upstream release 2.1.4 (Unified Grouped Native Inspector UI, long-uptime
+    endurance hardening, peer-audited fixes & open-syllable d...d core parity):
+    - Unified Grouped Native Inspector desktop Settings UI across macOS,
+      Windows TSF, and Linux GTK3 (vielotus-settings) with consistent Lotus
+      Emerald accent, hairline-divided groups, fixed Linux window geometry
+      (686x566), and streamlined menus/toolbars (clipboard conversion hidden
+      from menus while keeping CLI --convert-clipboard intact).
+    - Engine parity across Swift and C++20 for open-syllable deferred stroke-d
+      (dud->đu, dod->đo, did->đi, ded->đe, dad->đa, tone-before/after-d, and
+      open double-d cancel dudd->dud when Smart Bilingual is off; keeping
+      English deed/dood/didnt/disdain untouched while allowing unambiguous
+      toned/shaped Vietnamese stems dasd->đá, dieeufd->điều when Smart
+      Bilingual is on).
+    - Long-uptime, sleep/wake & hibernation hardening (Linux CLOCK_BOOTTIME
+      guard windows, bounded macOS caches & NSWorkspace wake flush, plus
+      reproducible 3-platform soak QA).
+    - Peer-audited edge-case hardening across macOS, Windows TSF (fullscreen
+      game guard) and Linux IBus/Fcitx5, plus UniKey/EVKey .txt macro sync.
+
+ -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Mon, 14 Dec 2026 16:30:00 +0700
+
 vielotus (2.1.3-1) unstable; urgency=medium
 
   * New upstream release 2.1.3 (Full 3-platform desktop feature parity):

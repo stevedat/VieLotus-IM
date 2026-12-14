@@ -429,7 +429,7 @@ inline void RegisterWindowsInstalledAppAndShortcuts(const std::wstring &installD
             nullptr
         ) == ERROR_SUCCESS && hKey) {
         static const WCHAR kDisplayName[] = L"SenBoard";
-        static const WCHAR kDisplayVersion[] = L"2.1.3";
+        static const WCHAR kDisplayVersion[] = L"2.1.4";
         static const WCHAR kPublisher[] = L"SenBoard";
         static const WCHAR kUrlInfo[] = L"https://senboard.app";
 

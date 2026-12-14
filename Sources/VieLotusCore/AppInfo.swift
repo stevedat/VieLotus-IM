@@ -4,7 +4,7 @@ import Foundation
 
 public struct AppInfo {
     public static var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.1.3"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.1.4"
     }
 
     public static var buildNumber: String {

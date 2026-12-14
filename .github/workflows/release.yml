@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 2.1.3)'
+        description: 'Release version (e.g. 2.1.4)'
         required: false
         default: ''
 
@@ -34,7 +34,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.3}"
+            VERSION="${VERSION:-2.1.4}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -88,7 +88,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.3}"
+            VERSION="${VERSION:-2.1.4}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -171,7 +171,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Sources/VieLotusIM/Info.plist)"
-            VERSION="${VERSION:-2.1.3}"
+            VERSION="${VERSION:-2.1.4}"
             TAG="v${VERSION}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -339,11 +339,15 @@ jobs:
 
           ## What's New in {os.environ["TAG"]}
 
-          - **Full Desktop Feature Parity Across macOS, Windows & Linux:**
-            - **Advanced Vietnamese Settings (macOS, Windows & Linux):** Modern (`oà, uý`) vs Traditional (`òa, úy`) orthography toggle plus **Extended Telex** (`w → ư` after consonants, e.g. `tw → tư`, `trwongf → trường`, `ddwocj/ddwjoc → được`, `ww` cancels) across all three desktop shells.
-            - **8 Offline Typing Languages (VI / EN / ES / PT / FR / DE / ID / IT):** Powered by the MIT/DFSG-clean UTF-8 NFC `global-latin-autocorrect` lexicon (`2,008` curated pairs) natively in macOS (`DesktopLatinAutoAccentLexicon` + `LanguageSwitchHUD` + per-app memory + `⌃⇧L` / `⌃⌥Space`), Windows TSF, and Linux `libvielotus0` (Debian/Ubuntu enabled by default), with per-language text shortcuts and single-Backspace undo.
-            - **15 UI Languages + Arabic RTL & Portable Sync:** Full 15-language Settings UI across macOS, Windows (with native Arabic RTL layout & 100%-complete `WinL10nCatalog.h`), and Linux, plus offline `.senviet.json` portable macro/quick-phrase sync and SHA-256 verified on-demand desktop updater.
-          - **Built on v2.1.2 Multi-Layout / CJK & Debian Multi-DE Hardening:** Carries forward full JIS/Korean/Chinese/European hardware keyboard preservation across macOS, Windows TSF & Linux IBus/Fcitx5, Debian/Ubuntu multi-DE activation hardening, and `docs/PURE_VIETNAMESE_CORE_SPEC.md` (111 shared Swift/C++20 conformance vectors).
+          - **Unified Grouped Native Inspector Settings UI (macOS, Windows & Linux):**
+            - Redesigned all three desktop Settings windows to share one clean, calm Lotus Emerald aesthetic with hairline-divided grouped panels, sentence-case headings, fixed Linux GTK3 geometry (`686×566`), and streamlined status menus & toolbars (clipboard conversion tools hidden from menus/toolbars while preserving `--convert-clipboard` CLI).
+          - **Unified Open-Syllable Deferred `d → đ` (`d...d`) Parity Across Swift & C++20:**
+            - **Smart Bilingual OFF:** Full parity for open-syllable deferred `d` (`dud → đu`, `dod → đo`, `did → đi`, `ded → đe`, `dad → đa`, diphthongs), tone-before/after-`d` (`dusd → đú`, `dieeufd → điều`, `duds → đú`), and open double-`d` cancel (`dudd → dud`, `dudde → dude`).
+            - **Smart Bilingual ON:** Keeps English words (`dud`, `did`, `deed`, `dood`, `doodle`, `didnt`, `disdain`) untouched while accurately transforming unambiguous toned/shaped Vietnamese stems (`dasd → đá`, `dafd → đà`, `defd → đè`, `dusd → đú`, `duwd → đư`, `daayd → đây`, `dieeufd → điều`) identically on macOS, Windows, and Linux.
+          - **Long-Uptime Sleep/Wake Endurance & Peer-Audited Hardening:**
+            - Hardened macOS (`SecureInputMonitor`, bounded `ClientStallBreaker` / `ClientAdapter` caches, `NSWorkspace` sleep/wake/screen-lock flush), Linux (`CLOCK_BOOTTIME` suspend/hibernation guard windows), and Windows TSF (fullscreen game guard), verified by multi-million-keystroke 3-platform soak tests (`docs/QA_ENDURANCE_REPORT.md`).
+            - Added UniKey/EVKey `.txt` macro import/export alongside `.senviet.json` portable sync across macOS, Windows, and Linux.
+          - **Carries Forward Full v2.1.3 Parity:** 8 offline typing languages (`VI / EN / ES / PT / FR / DE / ID / IT`), 15 UI languages (with Arabic RTL on Windows), Advanced Vietnamese orthography & Extended Telex `w`, and JIS/Korean/Chinese/European hardware keyboard layout preservation.
           - Homebrew Tap (macOS): `brew install --cask stevedat/tap/vielotusim` (or `brew upgrade --cask vielotusim`).
 
           ## Swift CLI regression benchmark
