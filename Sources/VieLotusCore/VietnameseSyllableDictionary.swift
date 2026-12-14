@@ -105,7 +105,7 @@ public struct VietnameseSyllableDictionary: Sendable {
         đốm đồm đỏm đơm đờm đởm don dón dồn dơn dọn dớn dờn dợn đon đón đòn đôn đốn đồn đơn đọn đớn đờn độn
         đởn dong dóng dòng dông dõng dồng dỏng dọng dộng đong đóng đòng đông đống đồng đỏng đổng đọng động
         dọp dớp dộp đốp đọp đớp độp đợp dót dốt dột đót đốt đọt đớt đột đợt du dù dũ dư dụ dứ dừ dữ dử dự đu
-        đú đù đủ đụ đứ đừ đử dua dúa dùa dũa dưa dứa dừa dựa đua đúa đùa đũa đưa đứa đừa dục dức dực đúc đục
+        đú đù đủ đụ đứ đừ đử dua dúa dùa dũa dưa dứa dừa dựa đua đúa đùa đũa đưa đứa đừa duân duẩn duẫn dục dức dực đúc đục
         đức đực duệ duềnh đuềnh đuểnh dúi dùi dũi dủi dụi đui đùi đũi đủi dúm dụm đum đúm đùm dun dún dùn
         đun đún đùn đụn dung dúng dùng dũng dưng dụng dứng dừng dửng dựng đung đúng đùng đũng đủng đưng đụng
         đứng đừng đựng duốc duộc dược đuốc đước được duôi duối duỗi dưới dượi đuôi đuối đuổi đười đượm dướn

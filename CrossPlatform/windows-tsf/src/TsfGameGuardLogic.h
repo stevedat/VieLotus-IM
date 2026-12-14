@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
 
@@ -1500,6 +1501,130 @@ inline std::string ResolveSubstituteBaseKlid(std::string_view existingPreload1) 
         return "00000409";
     }
     return norm;
+}
+
+// ============================================================================
+// Portable UniKey / EVKey / ibus-bamboo `.txt` Macro Table Parser & Formatter
+// ============================================================================
+inline std::string DecodeUniKeyMacroBytesToUtf8(std::string_view rawBytes) {
+    auto appendUtf8 = [](std::string &out, uint32_t cp) {
+        if (cp < 0x80u) {
+            out.push_back(static_cast<char>(cp));
+        } else if (cp < 0x800u) {
+            out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        } else if (cp < 0x10000u) {
+            out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        } else if (cp <= 0x10FFFFu) {
+            out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+            out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+        }
+    };
+
+    if (rawBytes.size() >= 2 &&
+        ((static_cast<unsigned char>(rawBytes[0]) == 0xFFu && static_cast<unsigned char>(rawBytes[1]) == 0xFEu) ||
+         (static_cast<unsigned char>(rawBytes[0]) == 0xFEu && static_cast<unsigned char>(rawBytes[1]) == 0xFFu))) {
+        const bool isLe = (static_cast<unsigned char>(rawBytes[0]) == 0xFFu);
+        std::string utf8;
+        utf8.reserve(rawBytes.size());
+        size_t pos = 2;
+        while (pos + 1 < rawBytes.size()) {
+            const uint8_t b0 = static_cast<unsigned char>(rawBytes[pos]);
+            const uint8_t b1 = static_cast<unsigned char>(rawBytes[pos + 1]);
+            const uint16_t u1 = isLe ? static_cast<uint16_t>(b0 | (b1 << 8)) : static_cast<uint16_t>((b0 << 8) | b1);
+            pos += 2;
+            uint32_t cp = u1;
+            if (u1 >= 0xD800u && u1 <= 0xDBFFu && pos + 1 < rawBytes.size()) {
+                const uint8_t c0 = static_cast<unsigned char>(rawBytes[pos]);
+                const uint8_t c1 = static_cast<unsigned char>(rawBytes[pos + 1]);
+                const uint16_t u2 = isLe ? static_cast<uint16_t>(c0 | (c1 << 8)) : static_cast<uint16_t>((c0 << 8) | c1);
+                if (u2 >= 0xDC00u && u2 <= 0xDFFFu) {
+                    cp = 0x10000u + ((static_cast<uint32_t>(u1 - 0xD800u) << 10) | static_cast<uint32_t>(u2 - 0xDC00u));
+                    pos += 2;
+                }
+            }
+            appendUtf8(utf8, cp);
+        }
+        return utf8;
+    }
+
+    if (rawBytes.size() >= 3 &&
+        static_cast<unsigned char>(rawBytes[0]) == 0xEFu &&
+        static_cast<unsigned char>(rawBytes[1]) == 0xBBu &&
+        static_cast<unsigned char>(rawBytes[2]) == 0xBFu) {
+        return std::string(rawBytes.substr(3));
+    }
+    return std::string(rawBytes);
+}
+
+inline size_t ParseUniKeyMacroText(
+    std::string_view rawBytes,
+    std::map<std::string, std::string> &outMacros
+) {
+    const std::string utf8 = DecodeUniKeyMacroBytesToUtf8(rawBytes);
+    auto trimWs = [](std::string_view sv) -> std::string_view {
+        size_t s = 0;
+        while (s < sv.size() && (sv[s] == ' ' || sv[s] == '\t' || sv[s] == '\r' || sv[s] == '\n')) ++s;
+        size_t e = sv.size();
+        while (e > s && (sv[e - 1] == ' ' || sv[e - 1] == '\t' || sv[e - 1] == '\r' || sv[e - 1] == '\n')) --e;
+        return sv.substr(s, e - s);
+    };
+
+    size_t imported = 0;
+    size_t pos = 0;
+    while (pos <= utf8.size()) {
+        size_t nl = utf8.find('\n', pos);
+        if (nl == std::string::npos) nl = utf8.size();
+        std::string_view line = trimWs(std::string_view(utf8).substr(pos, nl - pos));
+        pos = (nl == utf8.size()) ? (utf8.size() + 1) : (nl + 1);
+
+        if (line.empty() || line[0] == '#' || line[0] == ';') {
+            continue;
+        }
+        size_t sep = std::string_view::npos;
+        for (char c : { ':', '=', '\t' }) {
+            const size_t idx = line.find(c);
+            if (idx != std::string_view::npos && idx > 0) {
+                sep = idx;
+                break;
+            }
+        }
+        if (sep == std::string_view::npos) continue;
+
+        std::string_view rawKey = trimWs(line.substr(0, sep));
+        std::string_view rawVal = trimWs(line.substr(sep + 1));
+        if (rawKey.empty() || rawVal.empty()) continue;
+
+        std::string lowerKey;
+        lowerKey.reserve(rawKey.size());
+        for (char ch : rawKey) {
+            if (ch >= 'A' && ch <= 'Z') {
+                lowerKey.push_back(static_cast<char>(ch - 'A' + 'a'));
+            } else {
+                lowerKey.push_back(ch);
+            }
+        }
+        outMacros[lowerKey] = std::string(rawVal);
+        ++imported;
+    }
+    return imported;
+}
+
+inline std::string FormatUniKeyMacroText(const std::map<std::string, std::string> &macros) {
+    std::string out = "#DO NOT DELETE THIS LINE*** version=1 ***\r\n";
+    for (const auto &kv : macros) {
+        if (!kv.first.empty() && !kv.second.empty()) {
+            out += kv.first;
+            out.push_back(':');
+            out += kv.second;
+            out += "\r\n";
+        }
+    }
+    return out;
 }
 
 } // namespace vielotus_tsf_guard

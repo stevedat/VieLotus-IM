@@ -897,11 +897,14 @@ void VieLotusState::onKeyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent
                             surGuard_.autocomplete_suspected &&
                             vl_utf8_suffix_looks_like_autocomplete(
                                 vl_extract_suffix_after_cursor(surStr, cursorPos));
-                        const bool useDirectSurDel =
+                        const CapabilityFlags surCaps = ic_->capabilityFlags();
+                        const bool canDirectSurDel =
                             !suspectAc &&
                             !tier1Probe_.failed &&
-                            engine_->envConfig().direct_bs_backend == VL_BS_AUTO;
-                        if (useDirectSurDel) {
+                            engine_->envConfig().direct_bs_backend == VL_BS_AUTO &&
+                            surCaps.test(CapabilityFlag::SurroundingText) &&
+                            !surCaps.test(CapabilityFlag::Terminal);
+                        if (canDirectSurDel) {
                             const size_t surCp = vl_utf8_codepoint_count(surStr);
                             if (delOffset == -static_cast<int32_t>(delLen) &&
                                 delLen > 0 &&
@@ -925,15 +928,15 @@ void VieLotusState::onKeyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent
                                     nowUs,
                                     surCache_.seq
                                 );
+                                surGuard_.expect_updates = true;
+                                surGuard_.last_key_time_us = nowUs;
+                                ic_->deleteSurroundingText(delOffset, delLen);
+                                if (commitBuf[0] != '\0') {
+                                    emitCommitText(commitBuf);
+                                }
+                                keyEvent.filterAndAccept();
+                                return;
                             }
-                            surGuard_.expect_updates = true;
-                            surGuard_.last_key_time_us = nowUs;
-                            ic_->deleteSurroundingText(delOffset, delLen);
-                            if (commitBuf[0] != '\0') {
-                                emitCommitText(commitBuf);
-                            }
-                            keyEvent.filterAndAccept();
-                            return;
                         }
                         if (delOffset == -static_cast<int32_t>(delLen) && delLen > 0) {
                             surGuard_.expect_updates = true;
@@ -1004,6 +1007,13 @@ void VieLotusState::onActivate(const InputMethodEntry &entry, InputContextEvent 
 }
 
 void VieLotusState::onDeactivate(const InputMethodEntry &entry, InputContextEvent &event) {
+    const int64_t nowUs = vl_monotonic_us();
+    if (vl_should_ignore_engine_reset(
+            hasPendingCommit_,
+            syntheticBsGuardUntilUs_,
+            nowUs)) {
+        return;
+    }
     onReset(entry, event);
     appliedStatusGen_ = 0;
     core_.is_sensitive_field = false;
@@ -1026,6 +1036,15 @@ void VieLotusState::onReset(const InputMethodEntry &, InputContextEvent &) {
 }
 
 void VieLotusState::onFocusIn(InputContextEvent &) {
+    const int64_t nowUs = vl_monotonic_us();
+    /* Preserve in-flight synthetic Backspace / pending commit across Chromium Wayland
+     * transient zwp_text_input_v3 disable/enable focus churn on the same InputContext. */
+    if (vl_should_ignore_engine_reset(
+            hasPendingCommit_,
+            syntheticBsGuardUntilUs_,
+            nowUs)) {
+        return;
+    }
     syntheticBsGuardUntilUs_ = 0;
     flushPendingNow(false);
     vl_key_queue_clear(&queue_);
@@ -1048,6 +1067,13 @@ void VieLotusState::onFocusIn(InputContextEvent &) {
 }
 
 void VieLotusState::onFocusOut(InputContextEvent &) {
+    const int64_t nowUs = vl_monotonic_us();
+    if (vl_should_ignore_engine_reset(
+            hasPendingCommit_,
+            syntheticBsGuardUntilUs_,
+            nowUs)) {
+        return;
+    }
     syntheticBsGuardUntilUs_ = 0;
     clearTransientState(true);
     core_.is_sensitive_field = false;

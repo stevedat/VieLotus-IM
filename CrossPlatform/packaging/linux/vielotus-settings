@@ -46,6 +46,17 @@ MACROS_FILE="${CONFIG_DIR}/macros.json"
 TYPING_MODES_FILE="${CONFIG_DIR}/typing-modes.yml"
 LOG_FILE="${CONFIG_DIR}/settings.log"
 
+# Prefer the system Python (/usr/bin/python3) over Homebrew/virtualenv Python on PATH
+# so GTK3 (gi), GLib, and DBus bindings remain available even when Homebrew Python is installed.
+VL_PYTHON=""
+if [ -n "${VIELOTUS_PYTHON:-}" ] && [ -x "${VIELOTUS_PYTHON}" ]; then
+    VL_PYTHON="${VIELOTUS_PYTHON}"
+elif [ -x /usr/bin/python3 ]; then
+    VL_PYTHON="/usr/bin/python3"
+elif command -v python3 >/dev/null 2>&1; then
+    VL_PYTHON="$(command -v python3)"
+fi
+
 INPUT_METHOD="telex"
 GRAMMAR_PROFILE="classic"
 SMART_BILINGUAL="true"
@@ -906,6 +917,28 @@ QT_IM_MODULE=fcitx
 ENVD_EOF
         fi
 
+        # Apply newly persisted environment.d vars to the active systemd/D-Bus user session
+        # (non-fatal, skipped in headless environments without a live session bus) so newly
+        # launched apps do not stay stuck on stale QT_IM_MODULE=ibus until full reboot.
+        if [ -f "${ENVD_FILE}" ] && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+            ENVD_ASSIGNMENTS=()
+            while IFS= read -r _env_line; do
+                case "${_env_line}" in
+                    GTK_IM_MODULE=*|QT_IM_MODULE=*|XMODIFIERS=*)
+                        ENVD_ASSIGNMENTS+=("${_env_line}")
+                        ;;
+                esac
+            done < "${ENVD_FILE}"
+            if [ "${#ENVD_ASSIGNMENTS[@]}" -gt 0 ]; then
+                if command -v systemctl >/dev/null 2>&1; then
+                    systemctl --user set-environment "${ENVD_ASSIGNMENTS[@]}" >/dev/null 2>&1 || true
+                fi
+                if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+                    dbus-update-activation-environment --systemd "${ENVD_ASSIGNMENTS[@]}" >/dev/null 2>&1 || true
+                fi
+            fi
+        fi
+
         # Auto-bind KDE Plasma Wayland Virtual Keyboard to Fcitx5 (preferring fcitx5-wayland-launcher.desktop)
         if [ "${IS_KDE_WAYLAND}" = "1" ]; then
             FCITX_KWIN_DESKTOP=""
@@ -1565,8 +1598,8 @@ save_and_apply() {
 }
 
 run_doctor() {
-    if command -v python3 >/dev/null 2>&1; then
-        python3 - "${CONFIG_FILE}" "${MACROS_FILE}" "${TYPING_MODES_FILE}" <<'DOC_PYEOF'
+    if [ -n "${VL_PYTHON}" ]; then
+        "${VL_PYTHON}" - "${CONFIG_FILE}" "${MACROS_FILE}" "${TYPING_MODES_FILE}" <<'DOC_PYEOF'
 import glob, json, os, platform, shutil, subprocess, sys
 
 cfg_path, macros_path, modes_path = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -2188,7 +2221,8 @@ DOC_PYEOF
 
 run_gtk_settings() {
     SMOKE_MODE="${1:-0}"
-    python3 - "${CONFIG_FILE}" "${SMOKE_MODE}" "$0" <<'GTK_PYEOF'
+    [ -n "${VL_PYTHON}" ] || return 2
+    "${VL_PYTHON}" - "${CONFIG_FILE}" "${SMOKE_MODE}" "$0" <<'GTK_PYEOF'
 import ast, json, os, platform, re, shutil, subprocess, sys, tempfile, time, unicodedata, urllib.parse, webbrowser
 
 try:
@@ -7594,9 +7628,10 @@ def open_macro_sheet(*_, auto_close=False):
         )
         fc.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
         flt = Gtk.FileFilter()
-        flt.set_name("VieLotus Backup (*.json, *.senviet.json)")
+        flt.set_name("VieLotus / UniKey / EVKey (*.json, *.senviet.json, *.txt)")
         flt.add_pattern("*.senviet.json")
         flt.add_pattern("*.json")
+        flt.add_pattern("*.txt")
         fc.add_filter(flt)
         resp = fc.run()
         chosen = fc.get_filename()
@@ -7604,19 +7639,51 @@ def open_macro_sheet(*_, auto_close=False):
         if resp != Gtk.ResponseType.OK or not chosen:
             return
         try:
-            with open(chosen, "r", encoding="utf-8-sig") as sf:
-                raw_obj = json.load(sf)
-            if not isinstance(raw_obj, dict):
-                raise ValueError(tr("Tệp JSON không hợp lệ.", "Invalid JSON object."))
-            if "macros" in raw_obj:
-                ver = raw_obj.get("schemaVersion")
-                if ver is not None and ver not in (1, 2):
-                    raise ValueError(tr("Phiên bản schema ({ver}) chưa được hỗ trợ.", "Unsupported schemaVersion ({ver}).").format(ver=ver))
-                raw_vi = (raw_obj.get("macros") or {}).get("vi") or {}
-                src_plat = str(raw_obj.get("sourcePlatform") or "mobile")
+            raw_obj = {}
+            if chosen.lower().endswith(".txt"):
+                with open(chosen, "rb") as bf:
+                    raw_bytes = bf.read()
+                text_data = None
+                for enc in ("utf-8-sig", "utf-16", "utf-16-le", "latin-1"):
+                    try:
+                        text_data = raw_bytes.decode(enc)
+                        break
+                    except UnicodeDecodeError:
+                        continue
+                if text_data is None:
+                    raise ValueError(tr("Không thể đọc bảng mã tệp .txt.", "Unable to decode .txt file."))
+                raw_vi = {}
+                for raw_line in text_data.splitlines():
+                    line = raw_line.strip()
+                    if not line or line.startswith("#") or line.startswith(";"):
+                        continue
+                    sep_idx = -1
+                    for sep in (":", "=", "\t"):
+                        idx = line.find(sep)
+                        if idx > 0:
+                            sep_idx = idx
+                            break
+                    if sep_idx <= 0:
+                        continue
+                    mk = line[:sep_idx].strip().lower()
+                    mv = line[sep_idx + 1:].strip()
+                    if mk and mv:
+                        raw_vi[mk] = mv
+                src_plat = "unikey/evkey txt"
             else:
-                raw_vi = raw_obj
-                src_plat = "json"
+                with open(chosen, "r", encoding="utf-8-sig") as sf:
+                    raw_obj = json.load(sf)
+                if not isinstance(raw_obj, dict):
+                    raise ValueError(tr("Tệp JSON không hợp lệ.", "Invalid JSON object."))
+                if "macros" in raw_obj:
+                    ver = raw_obj.get("schemaVersion")
+                    if ver is not None and ver not in (1, 2):
+                        raise ValueError(tr("Phiên bản schema ({ver}) chưa được hỗ trợ.", "Unsupported schemaVersion ({ver}).").format(ver=ver))
+                    raw_vi = (raw_obj.get("macros") or {}).get("vi") or {}
+                    src_plat = str(raw_obj.get("sourcePlatform") or "mobile")
+                else:
+                    raw_vi = raw_obj
+                    src_plat = "json"
             if not isinstance(raw_vi, dict):
                 raise ValueError(tr("Trường macros.vi không hợp lệ.", "Invalid macros.vi object."))
             added = 0
@@ -7666,6 +7733,20 @@ def open_macro_sheet(*_, auto_close=False):
         chosen = fc.get_filename()
         fc.destroy()
         if resp != Gtk.ResponseType.OK or not chosen:
+            return
+        if chosen.lower().endswith(".txt"):
+            lines = ["#DO NOT DELETE THIS LINE*** version=1 ***"]
+            for mk, mv in sorted(macros_data.items()):
+                ck, cv = str(mk).strip(), str(mv).strip()
+                if ck and cv:
+                    lines.append(f"{ck}:{cv}")
+            atomic_write_text(chosen, "\n".join(lines) + "\n")
+            _show_sync_msg(
+                tr(
+                    "Đã xuất {count} mục gõ tắt (UniKey/EVKey .txt) tới {fname}.",
+                    "Exported {count} shortcuts (UniKey/EVKey .txt) to {fname}.",
+                ).format(count=len(macros_data), fname=os.path.basename(chosen))
+            )
             return
         try:
             payload = {
@@ -9560,6 +9641,163 @@ except Exception:
 
 print(f"Exported {len(vi_macros)} shortcuts (sourcePlatform=linux) -> {out_path}")
 SYNC_EXP_PYEOF
+        exit $?
+        ;;
+    --disable)
+        ENVD_FILE="${CONFIG_ROOT}/environment.d/fcitx5-vielotus.conf"
+        REMOVED_ENVD=0
+        if [ -f "${ENVD_FILE}" ]; then
+            rm -f "${ENVD_FILE}" 2>/dev/null || true
+            REMOVED_ENVD=1
+        fi
+        rm -f "${CONFIG_ROOT}/autostart/vielotus-im.desktop" 2>/dev/null || true
+        if [ "${REMOVED_ENVD}" = "1" ] && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v systemctl >/dev/null 2>&1; then
+            systemctl --user unset-environment GTK_IM_MODULE QT_IM_MODULE XMODIFIERS >/dev/null 2>&1 || true
+        fi
+        if vl_cli_is_en; then
+            echo "✅ Cleaned VieLotus session environment and autostart entries."
+        else
+            echo "✅ Đã dọn cấu hình môi trường (environment.d) và tự khởi động VieLotus."
+        fi
+        exit 0
+        ;;
+    --import-macros-txt)
+        load_config
+        TXT_PATH="${2:-}"
+        REPLACE_MODE="0"
+        [ "${3:-}" = "--replace" ] && REPLACE_MODE="1"
+        if [ -z "${TXT_PATH}" ] || [ ! -f "${TXT_PATH}" ]; then
+            echo "Usage: vielotus-settings --import-macros-txt <file.txt> [--replace]" >&2
+            exit 1
+        fi
+        if [ -z "${VL_PYTHON}" ]; then
+            echo "Error: python3 is required for macro import." >&2
+            exit 1
+        fi
+        "${VL_PYTHON}" - "${TXT_PATH}" "${MACROS_FILE}" "${REPLACE_MODE}" <<'TXT_IMP_PYEOF'
+import json, os, sys, tempfile
+
+src_path, dst_path, replace_flag = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+with open(src_path, "rb") as bf:
+    raw_bytes = bf.read()
+
+text_data = None
+for enc in ("utf-8-sig", "utf-16", "utf-16-le", "latin-1"):
+    try:
+        text_data = raw_bytes.decode(enc)
+        break
+    except UnicodeDecodeError:
+        continue
+if text_data is None:
+    raise SystemExit("Unable to decode macro text file")
+
+merged = {}
+if not replace_flag and os.path.exists(dst_path):
+    try:
+        with open(dst_path, "r", encoding="utf-8-sig") as ef:
+            ex = json.load(ef)
+        if isinstance(ex, dict):
+            for k, v in ex.items():
+                ck, cv = str(k).strip().lower(), str(v).strip()
+                if ck and cv:
+                    merged[ck] = cv
+    except Exception:
+        pass
+
+applied = 0
+for raw_line in text_data.splitlines():
+    line = raw_line.strip()
+    if not line or line.startswith("#") or line.startswith(";"):
+        continue
+    sep_idx = -1
+    for sep in (":", "=", "\t"):
+        idx = line.find(sep)
+        if idx > 0:
+            sep_idx = idx
+            break
+    if sep_idx <= 0:
+        continue
+    ck = line[:sep_idx].strip().lower()
+    cv = line[sep_idx + 1:].strip()
+    if ck and cv:
+        merged[ck] = cv
+        applied += 1
+
+parent = os.path.dirname(os.path.abspath(dst_path))
+os.makedirs(parent, mode=0o700, exist_ok=True)
+fd, tmp_p = tempfile.mkstemp(prefix=".macros.", dir=parent)
+try:
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as tf:
+        tf.write(json.dumps(dict(sorted(merged.items())), ensure_ascii=False, indent=2) + "\n")
+        tf.flush()
+        os.fsync(tf.fileno())
+    os.replace(tmp_p, dst_path)
+except Exception:
+    try:
+        os.unlink(tmp_p)
+    except OSError:
+        pass
+    raise
+
+print(f"Imported {applied} UniKey/EVKey shortcuts (total: {len(merged)}) -> {dst_path}")
+TXT_IMP_PYEOF
+        exit $?
+        ;;
+    --export-macros-txt)
+        load_config
+        OUT_PATH="${2:-VieLotus-Macros.txt}"
+        if [ -z "${VL_PYTHON}" ]; then
+            echo "Error: python3 is required for macro export." >&2
+            exit 1
+        fi
+        "${VL_PYTHON}" - "${OUT_PATH}" "${MACROS_FILE}" <<'TXT_EXP_PYEOF'
+import json, os, sys, tempfile
+
+out_path, macros_path = sys.argv[1], sys.argv[2]
+vi_macros = {
+    "sg": "Sài Gòn", "hn": "Hà Nội", "dn": "Đà Nẵng",
+    "hcm": "Hồ Chí Minh", "tphcm": "TP. Hồ Chí Minh",
+    "dc": "được", "ko": "không", "vs": "với",
+}
+if os.path.exists(macros_path):
+    try:
+        with open(macros_path, "r", encoding="utf-8-sig") as mf:
+            raw = json.load(mf)
+        if isinstance(raw, dict):
+            cleaned = {}
+            for k, v in raw.items():
+                ck, cv = str(k).strip().lower(), str(v).strip()
+                if ck and cv:
+                    cleaned[ck] = cv
+            vi_macros = cleaned
+    except Exception:
+        pass
+
+lines = ["#DO NOT DELETE THIS LINE*** version=1 ***"]
+for k, v in sorted(vi_macros.items()):
+    lines.append(f"{k}:{v}")
+
+parent = os.path.dirname(os.path.abspath(out_path))
+if parent:
+    os.makedirs(parent, exist_ok=True)
+fd, tmp_p = tempfile.mkstemp(prefix=".macros-txt.", dir=parent or ".")
+try:
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as tf:
+        tf.write("\n".join(lines) + "\n")
+        tf.flush()
+        os.fsync(tf.fileno())
+    os.replace(tmp_p, out_path)
+except Exception:
+    try:
+        os.unlink(tmp_p)
+    except OSError:
+        pass
+    raise
+
+print(f"Exported {len(vi_macros)} UniKey/EVKey shortcuts -> {out_path}")
+TXT_EXP_PYEOF
         exit $?
         ;;
     --smoke-test-gui)

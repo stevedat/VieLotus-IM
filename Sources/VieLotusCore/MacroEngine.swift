@@ -996,4 +996,109 @@ public final class MacroEngine: @unchecked Sendable {
         }
         return reloaded
     }
+
+    // MARK: - UniKey / EVKey / ibus-bamboo `.txt` Import & Export
+
+    /// Decodes a UniKey / EVKey / ibus-bamboo macro `.txt` file supporting UTF-8 (with optional BOM)
+    /// and UTF-16 LE/BE (with BOM).
+    public static func decodeUniKeyTextData(_ data: Data) -> String? {
+        if data.count >= 2 {
+            let b0 = data[data.startIndex]
+            let b1 = data[data.index(after: data.startIndex)]
+            if b0 == 0xFF && b1 == 0xFE {
+                return String(data: data.dropFirst(2), encoding: .utf16LittleEndian)
+            }
+            if b0 == 0xFE && b1 == 0xFF {
+                return String(data: data.dropFirst(2), encoding: .utf16BigEndian)
+            }
+        }
+        if data.count >= 3,
+           data[data.startIndex] == 0xEF,
+           data[data.index(data.startIndex, offsetBy: 1)] == 0xBB,
+           data[data.index(data.startIndex, offsetBy: 2)] == 0xBF {
+            return String(data: data.dropFirst(3), encoding: .utf8)
+        }
+        if let utf8 = String(data: data, encoding: .utf8) {
+            return utf8
+        }
+        if let utf16 = String(data: data, encoding: .utf16) {
+            return utf16
+        }
+        return String(data: data, encoding: .isoLatin1)
+    }
+
+    /// Parses a UniKey / EVKey / ibus-bamboo `.txt` macro table (`key:value`, `key=value`, or `key<TAB>value`),
+    /// skipping `#DO NOT DELETE THIS LINE*** version=1 ***`, `#` / `;` comments, and blank lines.
+    public static func parseUniKeyText(_ text: String) -> [String: String] {
+        var parsed: [String: String] = [:]
+        text.enumerateLines { rawLine, _ in
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty,
+                  !trimmed.hasPrefix("#"),
+                  !trimmed.hasPrefix(";") else {
+                return
+            }
+            let separators: [Character] = [":", "=", "\t"]
+            var splitIndex: String.Index? = nil
+            for sep in separators {
+                if let idx = trimmed.firstIndex(of: sep), idx > trimmed.startIndex {
+                    splitIndex = idx
+                    break
+                }
+            }
+            guard let idx = splitIndex else { return }
+            let rawKey = trimmed[..<idx].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let rawVal = trimmed[trimmed.index(after: idx)...].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rawKey.isEmpty && !rawVal.isEmpty {
+                parsed[rawKey] = rawVal
+            }
+        }
+        return parsed
+    }
+
+    /// Imports shortcuts from UniKey / EVKey / ibus-bamboo `.txt` content into the specified language table.
+    /// Returns the number of imported entries.
+    @discardableResult
+    public func importUniKeyText(
+        _ text: String,
+        language: MacroLanguage = .vietnamese,
+        replaceExisting: Bool = false
+    ) -> Int {
+        let incoming = Self.parseUniKeyText(text)
+        guard !incoming.isEmpty else { return 0 }
+
+        lock.lock()
+        var merged = replaceExisting ? [:] : dictionaryUnlocked(for: language)
+        for (key, value) in incoming {
+            merged[key] = value
+            if language == .vietnamese {
+                _userDefinedKeys.insert(key)
+            }
+        }
+        setDictionaryUnlocked(merged, for: language)
+        let snapshotUserKeys = Array(_userDefinedKeys).sorted()
+        lock.unlock()
+
+        if language == .vietnamese && !Self.isRunningTests {
+            UserDefaults.standard.set(snapshotUserKeys, forKey: Self.userDefinedKeysDefaultsKey)
+        }
+        try? saveToDisk(language: language)
+        NotificationCenter.default.post(name: Self.macrosDidChangeNotification, object: self)
+        return incoming.count
+    }
+
+    /// Exports the specified language table in UniKey / EVKey compatible `.txt` format.
+    public func exportUniKeyText(language: MacroLanguage = .vietnamese) -> String {
+        let entries = getMacroEntries(language: language)
+        var lines: [String] = ["#DO NOT DELETE THIS LINE*** version=1 ***"]
+        lines.reserveCapacity(entries.count + 1)
+        for entry in entries {
+            let k = entry.key.trimmingCharacters(in: .whitespacesAndNewlines)
+            let v = entry.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !k.isEmpty && !v.isEmpty {
+                lines.append("\(k):\(v)")
+            }
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
 }

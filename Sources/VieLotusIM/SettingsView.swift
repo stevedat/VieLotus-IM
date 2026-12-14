@@ -39,6 +39,7 @@ struct SettingsView: View {
     @State private var showingTypingAdvancedPopover = false
     @State private var macroCount: Int = MacroEngine.shared.getMacroEntries().count
     @State private var tisStatus: InputSourceStatus = InputSourceDoctor.inspect()
+    @State private var secureInputState: SecureInputState = SecureInputMonitor.shared.currentState
     @State private var quickTestText: String = ""
 
     init(initialTab: SettingsTab = .settings) {
@@ -375,6 +376,8 @@ struct SettingsView: View {
             if !prefs.passthroughRemoteApps { prefs.passthroughRemoteApps = true }
             macroCount = MacroEngine.shared.getMacroEntries(language: prefs.desktopTypingLanguage.macroLanguage).count
             tisStatus = InputSourceDoctor.inspect()
+            SecureInputMonitor.shared.invalidate()
+            secureInputState = SecureInputMonitor.shared.currentState
             if prefs.launchAtLogin {
                 prefs.applyLaunchAtLoginRegistration(enabled: true)
             }
@@ -390,6 +393,8 @@ struct SettingsView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             tisStatus = InputSourceDoctor.inspect()
+            SecureInputMonitor.shared.invalidate()
+            secureInputState = SecureInputMonitor.shared.currentState
         }
         .onReceive(
             DistributedNotificationCenter.default()
@@ -410,6 +415,56 @@ struct SettingsView: View {
     // MARK: - Tab 1: Cài đặt (Bố cục ngang gọn-sạch, chuẩn Global Keyboard)
     private var settingsTabView: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if secureInputState.isActive {
+                HStack(spacing: 10) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.orange)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(prefs.tr(
+                            "Secure Input đang chặn bộ gõ tiếng Việt",
+                            "Secure Input is blocking Vietnamese typing"
+                        ))
+                            .font(.system(size: 11.5, weight: .semibold))
+                        if let holder = secureInputState.holderName, !holder.isEmpty {
+                            let pidSuffix = secureInputState.holderPID.map { " (PID \($0))" } ?? ""
+                            Text(prefs.fmt(
+                                "Ứng dụng đang giữ khóa: %@%@. Hãy đóng ô mật khẩu hoặc mở khóa ứng dụng đó để gõ lại.",
+                                "Held by: %@%@. Close its password field or unlock that app to resume typing.",
+                                holder,
+                                pidSuffix
+                            ))
+                                .font(.system(size: 10.5))
+                                .foregroundColor(.secondary)
+                        } else {
+                            Text(prefs.tr(
+                                "Một ứng dụng (1Password, Bitwarden, Terminal sudo...) đang bật Secure Input nên macOS tạm khóa mọi bộ gõ.",
+                                "An app (1Password, Bitwarden, Terminal sudo, etc.) has enabled Secure Input, pausing all third-party IMEs."
+                            ))
+                                .font(.system(size: 10.5))
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 6)
+                    Button(prefs.tr("Kiểm tra lại", "Recheck")) {
+                        SecureInputMonitor.shared.invalidate()
+                        secureInputState = SecureInputMonitor.shared.currentState
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.orange.opacity(colorScheme == .dark ? 0.14 : 0.09))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
+                )
+            }
+
             // Hàng 1: Ngôn ngữ & Chế độ gõ
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
@@ -1836,6 +1891,8 @@ private struct AdaptiveCompatibilitySheet: View {
     @ObservedObject var prefs: Preferences
     @Environment(\.dismiss) private var dismiss
     @State private var runningApps: [RunningAppItem] = []
+    @State private var sandboxRepairMessage: String? = nil
+    @State private var isRepairingSandboxCache: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1900,11 +1957,83 @@ private struct AdaptiveCompatibilitySheet: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, 10)
                 }
+
+                Divider()
+
+                HStack(spacing: 8) {
+                    Button {
+                        guard !isRepairingSandboxCache else { return }
+                        isRepairingSandboxCache = true
+                        sandboxRepairMessage = nil
+                        let isRegistered = InputSourceDoctor.inspect().isRegistered
+                        DispatchQueue.global(qos: .userInitiated).async {
+                            let report = InputSourceDoctor.repairStaleSandboxCaches(
+                                requireRegistered: false
+                            )
+                            DispatchQueue.main.async {
+                                isRepairingSandboxCache = false
+                                if !isRegistered {
+                                    sandboxRepairMessage = prefs.tr(
+                                        "VieLotusIM chưa được đăng ký trong hệ thống TIS.",
+                                        "VieLotusIM is not yet registered with macOS TIS."
+                                    )
+                                } else if report.removedFiles > 0 {
+                                    let skippedNote = report.skippedRunningApps.isEmpty
+                                        ? ""
+                                        : prefs.fmt(
+                                            " (bỏ qua đang mở: %@)",
+                                            " (skipped running: %@)",
+                                            report.skippedRunningApps.prefix(3).joined(separator: ", ")
+                                        )
+                                    sandboxRepairMessage = prefs.fmt(
+                                        "Đã làm mới %d cache app Sandbox%@.",
+                                        "Refreshed %d sandbox app cache(s)%@.",
+                                        report.removedFiles,
+                                        skippedNote
+                                    )
+                                } else if !report.skippedRunningApps.isEmpty {
+                                    sandboxRepairMessage = prefs.fmt(
+                                        "Hãy đóng %@ rồi bấm lại để làm mới cache.",
+                                        "Quit %@ and retry to refresh its input cache.",
+                                        report.skippedRunningApps.prefix(3).joined(separator: ", ")
+                                    )
+                                } else {
+                                    sandboxRepairMessage = prefs.tr(
+                                        "Tất cả app Sandbox (Slack, WhatsApp...) đã đồng bộ.",
+                                        "All sandboxed apps (Slack, WhatsApp, etc.) are up to date."
+                                    )
+                                }
+                            }
+                        }
+                    } label: {
+                        Label(
+                            prefs.tr("Làm mới cache app Sandbox", "Refresh Sandbox App Cache"),
+                            systemImage: "arrow.clockwise.circle"
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .disabled(isRepairingSandboxCache)
+                    .help(prefs.tr(
+                        "Xóa cache IntlDataCache cũ trong app Sandbox (Slack, WhatsApp...) khi không hiện Sen Việt hoặc bị thoát khi đổi bộ gõ",
+                        "Clears stale IntlDataCache files inside sandboxed apps (Slack, WhatsApp, etc.) that fail to recognize VieLotusIM"
+                    ))
+
+                    if let msg = sandboxRepairMessage {
+                        Text(msg)
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.secondary)
+                            .lineLimit(2)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
             }
         }
-        .frame(width: 640, height: 400)
+        .frame(width: 640, height: 432)
         .tint(Color(red: 0.043, green: 0.302, blue: 0.263))
         .onAppear {
             reloadRunningApps()

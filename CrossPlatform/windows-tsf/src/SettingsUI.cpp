@@ -2437,7 +2437,7 @@ static void ImportSenVietSyncJson(HWND hwnd, VieLotusWindowsPrefs &prefs) {
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = hwnd;
-    ofn.lpstrFilter = L"SenBoard Backup (*.json;*.senviet.json)\0*.json;*.senviet.json\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFilter = L"SenBoard / UniKey / EVKey (*.json;*.senviet.json;*.txt)\0*.json;*.senviet.json;*.txt\0UniKey / EVKey (*.txt)\0*.txt\0All Files (*.*)\0*.*\0";
     ofn.lpstrFile = fileBuf;
     ofn.nMaxFile = MAX_PATH;
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
@@ -2458,8 +2458,18 @@ static void ImportSenVietSyncJson(HWND hwnd, VieLotusWindowsPrefs &prefs) {
     bool importedExtendedTelexW = false;
     bool hasModernOrthography = false;
     bool importedModernOrthography = true;
-    if (!ExtractMacroMapFromJson(rawJson, incoming, isSyncPkg, srcPlatform, &hasSmartBilingual, &importedSmartBilingual, &hasExtendedTelexW, &importedExtendedTelexW, &hasModernOrthography, &importedModernOrthography)) {
-        MessageBoxW(hwnd, win_l10n::TrKey(uiLang, L"T\u1EC7p sao l\u01B0u SenBoard kh\u00F4ng h\u1EE3p l\u1EC7 ho\u1EB7c phi\u00EAn b\u1EA3n ch\u01B0a h\u1ED7 tr\u1EE3.", L"Invalid SenBoard backup file or unsupported schema version."), L"SenBoard", MB_OK | MB_ICONWARNING | rtlFlags);
+    const std::wstring chosenPath(fileBuf);
+    const bool isTxtFile = (chosenPath.size() >= 4 &&
+        _wcsicmp(chosenPath.c_str() + chosenPath.size() - 4, L".txt") == 0);
+    bool parsedOk = false;
+    if (isTxtFile) {
+        parsedOk = (vielotus_tsf_guard::ParseUniKeyMacroText(rawJson, incoming) > 0);
+        srcPlatform = "unikey/evkey txt";
+    } else {
+        parsedOk = ExtractMacroMapFromJson(rawJson, incoming, isSyncPkg, srcPlatform, &hasSmartBilingual, &importedSmartBilingual, &hasExtendedTelexW, &importedExtendedTelexW, &hasModernOrthography, &importedModernOrthography);
+    }
+    if (!parsedOk) {
+        MessageBoxW(hwnd, win_l10n::TrKey(uiLang, L"T\u1EC7p sao l\u01B0u SenBoard ho\u1EB7c b\u1EA3ng g\u00F5 t\u1EAFt UniKey/EVKey kh\u00F4ng h\u1EE3p l\u1EC7.", L"Invalid SenBoard backup or UniKey/EVKey shortcut file."), L"SenBoard", MB_OK | MB_ICONWARNING | rtlFlags);
         return;
     }
 
@@ -2525,7 +2535,7 @@ static void ExportSenVietSyncJson(HWND hwnd, const VieLotusWindowsPrefs &prefs) 
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = hwnd;
-    ofn.lpstrFilter = L"SenBoard Backup (*.json)\0*.json\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFilter = L"SenBoard Backup (*.json)\0*.json\0UniKey / EVKey (*.txt)\0*.txt\0All Files (*.*)\0*.*\0";
     ofn.lpstrFile = fileBuf;
     ofn.nMaxFile = MAX_PATH;
     ofn.lpstrDefExt = L"json";
@@ -2543,6 +2553,32 @@ static void ExportSenVietSyncJson(HWND hwnd, const VieLotusWindowsPrefs &prefs) 
         }
     } else {
         PopulateWindowsDefaultMacros(viMap);
+    }
+
+    const std::wstring outPathStr(fileBuf);
+    const bool exportAsTxt = (ofn.nFilterIndex == 2) ||
+        (outPathStr.size() >= 4 && _wcsicmp(outPathStr.c_str() + outPathStr.size() - 4, L".txt") == 0);
+    if (exportAsTxt) {
+        const std::string txtOut = vielotus_tsf_guard::FormatUniKeyMacroText(viMap);
+        HANDLE hTxt = CreateFileW(fileBuf, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (hTxt == INVALID_HANDLE_VALUE) {
+            MessageBoxW(hwnd, win_l10n::TrKey(uiLang, L"Kh\u00F4ng th\u1EC3 ghi t\u1EC7p g\u00F5 t\u1EAFt .txt.", L"Failed to save .txt macro file."), L"SenBoard", MB_OK | MB_ICONERROR | rtlFlags);
+            return;
+        }
+        DWORD writtenTxt = 0;
+        BOOL okTxt = WriteFile(hTxt, txtOut.data(), static_cast<DWORD>(txtOut.size()), &writtenTxt, nullptr);
+        CloseHandle(hTxt);
+        if (!okTxt || writtenTxt != txtOut.size()) {
+            MessageBoxW(hwnd, win_l10n::TrKey(uiLang, L"L\u1ED7i khi ghi t\u1EC7p g\u00F5 t\u1EAFt .txt.", L"Error writing .txt macro file."), L"SenBoard", MB_OK | MB_ICONERROR | rtlFlags);
+            return;
+        }
+        MessageBoxW(
+            hwnd,
+            win_l10n::TrKey(uiLang, L"\u0110\u00E3 xu\u1EA5t b\u1EA3ng g\u00F5 t\u1EAFt UniKey/EVKey (.txt).", L"Exported UniKey/EVKey shortcut table (.txt)."),
+            L"SenBoard",
+            MB_OK | MB_ICONINFORMATION | rtlFlags
+        );
+        return;
     }
 
     long long epoch = static_cast<long long>(std::time(nullptr));

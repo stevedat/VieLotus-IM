@@ -1034,10 +1034,12 @@ static gboolean ibus_vielotus_engine_process_key_event(
                     bool suspect_ac = self->sur_guard.autocomplete_suspected &&
                                       vl_utf8_suffix_looks_like_autocomplete(
                                           vl_extract_suffix_after_cursor(sur_str, cursor_pos));
-                    bool use_direct_sur_del = !suspect_ac &&
+                    bool can_direct_sur_del = !suspect_ac &&
                                               !self->tier1_probe.failed &&
-                                              self->env_cfg.direct_bs_backend == VL_BS_AUTO;
-                    if (use_direct_sur_del) {
+                                              self->env_cfg.direct_bs_backend == VL_BS_AUTO &&
+                                              (engine->client_capabilities & IBUS_CAP_SURROUNDING_TEXT) &&
+                                              self->purpose != IBUS_INPUT_PURPOSE_TERMINAL;
+                    if (can_direct_sur_del) {
                         size_t sur_cp = vl_utf8_codepoint_count(sur_str);
                         if (del_offset == -(int32_t)del_len && del_len > 0 &&
                             cursor_pos >= del_len && (size_t)cursor_pos <= sur_cp) {
@@ -1057,14 +1059,14 @@ static gboolean ibus_vielotus_engine_process_key_event(
                                 now_us,
                                 self->sur_cache.seq
                             );
+                            self->sur_guard.expect_updates = true;
+                            self->sur_guard.last_key_time_us = now_us;
+                            ibus_engine_delete_surrounding_text(engine, (gint)del_offset, (guint)del_len);
+                            if (commit_buf[0] != '\0') {
+                                emit_commit_text(self, commit_buf);
+                            }
+                            return TRUE;
                         }
-                        self->sur_guard.expect_updates = true;
-                        self->sur_guard.last_key_time_us = now_us;
-                        ibus_engine_delete_surrounding_text(engine, (gint)del_offset, (guint)del_len);
-                        if (commit_buf[0] != '\0') {
-                            emit_commit_text(self, commit_buf);
-                        }
-                        return TRUE;
                     }
                     if (del_offset == -(int32_t)del_len && del_len > 0) {
                         self->sur_guard.expect_updates = true;
@@ -1105,6 +1107,16 @@ static gboolean ibus_vielotus_engine_process_key_event(
 
 static void ibus_vielotus_handle_focus_in_common(IBusEngine *engine, const gchar *client_id) {
     IBusVieLotusEngine *self = (IBusVieLotusEngine *)engine;
+    int64_t now_us = vl_monotonic_us();
+    /* Chromium/Chrome on Wayland can emit transient zwp_text_input_v3 disable/enable
+     * cycles during synthetic Backspace edits inside rich DOM editors (e.g. Froala).
+     * Preserve in-flight pending commit & queued keystrokes across that millisecond flicker. */
+    if (vl_should_ignore_engine_reset(
+            self->pending_commit != NULL,
+            self->synthetic_bs_guard_until_us,
+            now_us)) {
+        return;
+    }
     flush_pending_now(self, false);
     vl_key_queue_clear(&self->queue);
     self->synthetic_bs_guard_until_us = 0;
@@ -1187,6 +1199,13 @@ static void ibus_vielotus_engine_focus_in(IBusEngine *engine) {
 
 static void ibus_vielotus_handle_focus_out_common(IBusEngine *engine) {
     IBusVieLotusEngine *self = (IBusVieLotusEngine *)engine;
+    int64_t now_us = vl_monotonic_us();
+    if (vl_should_ignore_engine_reset(
+            self->pending_commit != NULL,
+            self->synthetic_bs_guard_until_us,
+            now_us)) {
+        return;
+    }
     self->synthetic_bs_guard_until_us = 0;
     flush_pending_now(self, true);
     vl_key_queue_clear(&self->queue);

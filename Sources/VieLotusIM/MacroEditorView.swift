@@ -245,13 +245,19 @@ struct MacroEditorView: View {
                 .controlSize(.small)
                 .fixedSize()
 
-                Button {
-                    exportSyncPackage()
+                Menu {
+                    Button(prefs.tr("Sao lưu SenBoard (.json)", "SenBoard Backup (.json)")) {
+                        exportSyncPackage()
+                    }
+                    Button(prefs.tr("Bảng gõ tắt UniKey / EVKey (.txt)", "UniKey / EVKey Table (.txt)")) {
+                        exportUniKeyTextFile()
+                    }
                 } label: {
                     Label(prefs.tr("Xuất sao lưu", "Export Backup"), systemImage: "square.and.arrow.up")
                 }
-                .buttonStyle(.bordered)
+                .menuStyle(.borderedButton)
                 .controlSize(.small)
+                .fixedSize()
 
                 Spacer()
 
@@ -670,15 +676,48 @@ struct MacroEditorView: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [UTType.json]
+        panel.allowedContentTypes = [UTType.json, UTType.plainText]
         panel.message = prefs.tr(
-            "Chọn tệp sao lưu SenBoard từ iOS, Android, Windows hoặc Linux.",
-            "Choose a SenBoard backup file from iOS, Android, Windows, or Linux."
+            "Chọn tệp sao lưu SenBoard (.json) hoặc bảng gõ tắt UniKey / EVKey (.txt).",
+            "Choose a SenBoard backup (.json) or UniKey / EVKey shortcut table (.txt)."
         )
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         do {
             let data = try Data(contentsOf: url)
+            if url.pathExtension.lowercased() == "txt" {
+                guard let text = MacroEngine.decodeUniKeyTextData(data) else {
+                    syncStatusIsError = true
+                    syncStatusMessage = prefs.tr(
+                        "Không thể đọc bảng mã tệp .txt đã chọn.",
+                        "Unable to decode the selected .txt file."
+                    )
+                    return
+                }
+                let importedCount = MacroEngine.shared.importUniKeyText(
+                    text,
+                    language: selectedLanguage,
+                    replaceExisting: mode == .replace
+                )
+                guard importedCount > 0 else {
+                    syncStatusIsError = true
+                    syncStatusMessage = prefs.tr(
+                        "Không tìm thấy mục gõ tắt hợp lệ nào (định dạng key:value) trong tệp .txt.",
+                        "No valid shortcut entries (key:value) were found in the .txt file."
+                    )
+                    return
+                }
+                loadData()
+                syncStatusIsError = false
+                syncStatusMessage = prefs.fmt(
+                    "Đã nhập %d gõ tắt UniKey/EVKey từ %@.",
+                    "Imported %d UniKey/EVKey shortcuts from %@.",
+                    importedCount,
+                    url.lastPathComponent
+                )
+                return
+            }
+
             let pkg = try SenBoardPortableSyncPackage.decodeJSONData(data)
             let summary = pkg.apply(to: MacroEngine.shared, quickPhraseStore: QuickPhraseStore.shared, mode: mode)
             prefs.smartBilingual = pkg.preferences.smartBilingual
@@ -696,6 +735,28 @@ struct MacroEditorView: View {
                 summary.totalMacrosApplied,
                 summary.quickPhrasesUpdated,
                 summary.sourcePlatform
+            )
+        } catch {
+            syncStatusIsError = true
+            syncStatusMessage = error.localizedDescription
+        }
+    }
+
+    private func exportUniKeyTextFile() {
+        let panel = NSSavePanel()
+        panel.canCreateDirectories = true
+        panel.allowedContentTypes = [UTType.plainText]
+        panel.nameFieldStringValue = "VieLotus-Macros-\(selectedLanguage.rawValue).txt"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let text = MacroEngine.shared.exportUniKeyText(language: selectedLanguage)
+            try Data(text.utf8).write(to: url, options: .atomic)
+            syncStatusIsError = false
+            syncStatusMessage = prefs.fmt(
+                "Đã xuất bảng gõ tắt UniKey/EVKey tới %@.",
+                "Exported UniKey/EVKey macro table to %@.",
+                url.lastPathComponent
             )
         } catch {
             syncStatusIsError = true

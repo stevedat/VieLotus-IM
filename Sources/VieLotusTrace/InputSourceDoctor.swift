@@ -408,6 +408,166 @@ public enum InputSourceDoctor {
         return found.sorted()
     }
 
+    /// Summary returned after inspecting or cleaning stale per-app sandbox `com.apple.IntlDataCache.le*` files.
+    /// Sandboxed macOS apps (e.g. Slack, WhatsApp) keep private copies of the system input-source cache inside
+    /// `~/Library/Containers/<bundle>/Data/Library/Caches/`. When stale, those apps may fail to list VieLotusIM
+    /// or crash when switching input sources until the cache file is regenerated on next launch.
+    public struct SandboxIntlCacheRepairReport: Equatable, Sendable {
+        public let inspectedFiles: Int
+        public let staleFilesFound: Int
+        public let removedFiles: Int
+        public let skippedRunningApps: [String]
+        public let failedRemovals: Int
+
+        public init(
+            inspectedFiles: Int,
+            staleFilesFound: Int,
+            removedFiles: Int,
+            skippedRunningApps: [String],
+            failedRemovals: Int
+        ) {
+            self.inspectedFiles = inspectedFiles
+            self.staleFilesFound = staleFilesFound
+            self.removedFiles = removedFiles
+            self.skippedRunningApps = skippedRunningApps
+            self.failedRemovals = failedRemovals
+        }
+    }
+
+    /// Locates stale `com.apple.IntlDataCache.le*` files inside sandboxed app containers that do not
+    /// reference `targetBundleID`. Strictly skips symlinks and never calls HIToolbox APIs.
+    public static func inspectStaleSandboxCaches(
+        containersDirectory: URL? = nil,
+        targetBundleID: String = InputSourceStatus.defaultBundleID
+    ) -> [URL] {
+        let fm = FileManager.default
+        let root = containersDirectory ?? fm.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Containers", isDirectory: true)
+        guard let containers = try? fm.contentsOfDirectory(
+            at: root,
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+
+        let needle = Data(targetBundleID.utf8)
+        let needleLower = Data(targetBundleID.lowercased().utf8)
+        var stale: [URL] = []
+
+        for containerURL in containers {
+            guard let vals = try? containerURL.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                  vals.isDirectory == true,
+                  vals.isSymbolicLink != true else {
+                continue
+            }
+            let cachesDir = containerURL
+                .appendingPathComponent("Data/Library/Caches", isDirectory: true)
+            guard let entries = try? fm.contentsOfDirectory(
+                at: cachesDir,
+                includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey],
+                options: []
+            ) else {
+                continue
+            }
+            for fileURL in entries {
+                guard fileURL.lastPathComponent.hasPrefix("com.apple.IntlDataCache.le") else { continue }
+                guard let fvals = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+                      fvals.isRegularFile == true,
+                      fvals.isSymbolicLink != true else {
+                    continue
+                }
+                if let size = fvals.fileSize, size > 16 * 1024 * 1024 {
+                    continue
+                }
+                guard let data = try? Data(contentsOf: fileURL, options: [.mappedIfSafe]) else {
+                    continue
+                }
+                let containsTarget = data.range(of: needle) != nil || data.range(of: needleLower) != nil
+                if !containsTarget {
+                    stale.append(fileURL)
+                }
+            }
+        }
+        return stale.sorted { $0.path < $1.path }
+    }
+
+    /// Removes stale sandboxed `com.apple.IntlDataCache.le*` files for non-running apps so macOS
+    /// regenerates them with VieLotusIM registered on next app launch.
+    /// Safe to call from any thread: verifies TIS registration on the main thread first.
+    @discardableResult
+    public static func repairStaleSandboxCaches(
+        containersDirectory: URL? = nil,
+        targetBundleID: String = InputSourceStatus.defaultBundleID,
+        skipRunningApps: Bool = true,
+        requireRegistered: Bool = true
+    ) -> SandboxIntlCacheRepairReport {
+        if requireRegistered {
+            let status = inspect(bundleID: targetBundleID)
+            guard status.isRegistered else {
+                return SandboxIntlCacheRepairReport(
+                    inspectedFiles: 0,
+                    staleFilesFound: 0,
+                    removedFiles: 0,
+                    skippedRunningApps: [],
+                    failedRemovals: 0
+                )
+            }
+        }
+
+        let runningByBundle: [String: String] = {
+            guard skipRunningApps else { return [:] }
+            var map: [String: String] = [:]
+            for app in NSWorkspace.shared.runningApplications where !app.isTerminated {
+                if let bid = app.bundleIdentifier?.lowercased(), !bid.isEmpty {
+                    map[bid] = app.localizedName ?? bid
+                }
+            }
+            return map
+        }()
+
+        let staleFiles = inspectStaleSandboxCaches(
+            containersDirectory: containersDirectory,
+            targetBundleID: targetBundleID
+        )
+        let fm = FileManager.default
+        var removed = 0
+        var failed = 0
+        var skippedNames: [String] = []
+
+        for fileURL in staleFiles {
+            let containerID = fileURL
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .lastPathComponent
+                .lowercased()
+
+            if skipRunningApps, let runningName = runningByBundle[containerID] {
+                if !skippedNames.contains(runningName) {
+                    skippedNames.append(runningName)
+                }
+                continue
+            }
+
+            do {
+                try fm.removeItem(at: fileURL)
+                removed += 1
+            } catch {
+                failed += 1
+            }
+        }
+
+        return SandboxIntlCacheRepairReport(
+            inspectedFiles: staleFiles.count,
+            staleFilesFound: staleFiles.count,
+            removedFiles: removed,
+            skippedRunningApps: skippedNames.sorted(),
+            failedRemovals: failed
+        )
+    }
+
     private static func stringProperty(_ source: TISInputSource, key: CFString) -> String? {
         guard let ptr = TISGetInputSourceProperty(source, key) else { return nil }
         let cfValue = Unmanaged<CFTypeRef>.fromOpaque(ptr).takeUnretainedValue()

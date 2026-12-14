@@ -5246,6 +5246,33 @@ int main(int argc, char **argv) {
         vielotus_destroy_session(svk);
     }
 
+    // UniKey / EVKey / ibus-bamboo `.txt` macro import/export parity check (UTF-8 BOM + UTF-16 LE BOM)
+    {
+        const std::string rawTxt =
+            "\xEF\xBB\xBF#DO NOT DELETE THIS LINE*** version=1 ***\r\n"
+            "; comment\r\n"
+            "VN:Vi\xE1\xBB\x87t Nam\r\n"
+            "tphcm = Th\xC3\xA0nh ph\xE1\xBB\x91 H\xE1\xBB\x93 Ch\xC3\xAD Minh\r\n"
+            "cty\tC\xC3\xB4ng ty\r\n";
+        std::map<std::string, std::string> parsed;
+        const size_t nParsed = vielotus_tsf_guard::ParseUniKeyMacroText(rawTxt, parsed);
+        checkP06("unikey_txt:utf8_bom_count", nParsed == 3 && parsed.size() == 3, "count=" + std::to_string(nParsed));
+        checkP06("unikey_txt:vn_value", parsed["vn"] == "Vi\xE1\xBB\x87t Nam", "got=" + parsed["vn"]);
+        checkP06("unikey_txt:eq_sep", parsed["tphcm"] == "Th\xC3\xA0nh ph\xE1\xBB\x91 H\xE1\xBB\x93 Ch\xC3\xAD Minh", "got=" + parsed["tphcm"]);
+        checkP06("unikey_txt:tab_sep", parsed["cty"] == "C\xC3\xB4ng ty", "got=" + parsed["cty"]);
+
+        const std::string formatted = vielotus_tsf_guard::FormatUniKeyMacroText(parsed);
+        std::map<std::string, std::string> roundTripped;
+        vielotus_tsf_guard::ParseUniKeyMacroText(formatted, roundTripped);
+        checkP06("unikey_txt:roundtrip", roundTripped == parsed, "roundtrip mismatch");
+
+        // UTF-16 LE BOM: "sg:Sai Gon"
+        const std::string utf16Le("\xFF\xFE" "s\0g\0:\0S\0a\0i\0 \0G\0o\0n\0", 22);
+        std::map<std::string, std::string> parsed16;
+        const size_t n16 = vielotus_tsf_guard::ParseUniKeyMacroText(utf16Le, parsed16);
+        checkP06("unikey_txt:utf16le_bom", n16 == 1 && parsed16["sg"] == "Sai Gon", "got=" + parsed16["sg"]);
+    }
+
     std::printf("  %-24s : %4d / %4d (%6.2f%%)\n", "SHARED JSON SPEC VECTORS", specPass, specTotal,
                 specTotal ? (100.0 * specPass / specTotal) : 0.0);
 

@@ -57,3 +57,9 @@
 
 # A terminal whose bundle id the built-in heuristic does not recognise yet:
 # com.example.newterm: markedText
+
+# Creative, 3D, or game apps where raw key shortcuts (e.g. Backspace in Media Pool or WASD)
+# should bypass IME composition completely:
+# com.blackmagic-design.DaVinciResolve: passthrough
+# org.blenderfoundation.blender: passthrough
+# com.valvesoftware.steam*: passthrough
