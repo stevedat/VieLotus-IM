@@ -64,6 +64,7 @@ final class VieLotusIMController: IMKInputController {
     private var explicitRangeAwaitingProbeVerification: Bool = false
     private var explicitRangeExpectedPostProbeLoc: Int = NSNotFound
     private var explicitRangeProbeChar: String = ""
+    static let systemLifecycleResetNotification = Notification.Name("org.vielotus.inputmethod.systemLifecycleReset")
     private static let explicitRangeStaleSelectionTimeoutNs: UInt64 = 350_000_000
     private var didEditMarkedTextInComposition: Bool = false
     private var isEditingInTerminalOverlay: Bool = false
@@ -341,6 +342,12 @@ final class VieLotusIMController: IMKInputController {
             name: Preferences.localPreferencesChangedNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleSystemLifecycleReset),
+            name: Self.systemLifecycleResetNotification,
+            object: nil
+        )
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(beginLabTrace(_:)), name: Self.labTraceStart, object: nil
         )
@@ -357,6 +364,34 @@ final class VieLotusIMController: IMKInputController {
     deinit {
         NotificationCenter.default.removeObserver(self)
         DistributedNotificationCenter.default().removeObserver(self)
+    }
+
+    @objc private func handleSystemLifecycleReset() {
+        // Cleanly clear all transient per-focus & composition state across sleep/hibernation/screen-lock/wake.
+        clearBrowserOmniboxSession()
+        session.reset()
+        session.clearContext()
+        latinSession.reset()
+        hasActiveMarkedText = false
+        precededByTechnicalDelimiter = false
+        followsDot = false
+        editCaretBack = Self.caretDisarmed
+        virtualCursorLocation = NSNotFound
+        compositionStartLocation = NSNotFound
+        lastCommittedWordStartLocation = NSNotFound
+        lastCommittedWordLength = 0
+        didEditMarkedTextInComposition = false
+        isEditingInTerminalOverlay = false
+        explicitRangeDisabledForCurrentFocus = false
+        chromiumDirectMismatchCount = 0
+        lastBackspaceTime = 0
+        backtickDepth = 0
+        resetSelectionDrift()
+        machineTypingDetector.reset()
+        lastClientIdentifier = nil
+        lastActiveClientObject = nil
+        cachedRawClientObject = nil
+        cachedWatchdogClientAdapter = nil
     }
 
     @objc private func beginLabTrace(_ notification: Notification) {
@@ -560,7 +595,8 @@ final class VieLotusIMController: IMKInputController {
             } else if Self.isBrowserOmniboxSession {
                 let now = monotonicClockNanoseconds()
                 Self.omniboxFocusTransitionsSinceShortcut += 1
-                if Self.omniboxFocusTransitionsSinceShortcut > 3 || (now - Self.lastOmniboxShortcutTime) > 10_000_000_000 {
+                let omniboxElapsed = now >= Self.lastOmniboxShortcutTime ? (now - Self.lastOmniboxShortcutTime) : UInt64.max
+                if Self.omniboxFocusTransitionsSinceShortcut > 3 || omniboxElapsed > 10_000_000_000 {
                     clearBrowserOmniboxSession()
                 }
             }
@@ -2831,7 +2867,7 @@ final class VieLotusIMController: IMKInputController {
         let now = monotonicClockNanoseconds()
         // Debounce duplicate IMK delivery (handle(keyCode=51) followed <25ms later by didCommand(deleteBackward:))
         // while allowing genuine OS key-repeat events (event.isARepeat == true) through without delay.
-        if !isRepeat && now - lastBackspaceTime < 25_000_000 {
+        if !isRepeat && now >= lastBackspaceTime && (now - lastBackspaceTime) < 25_000_000 {
             return true
         }
         lastBackspaceTime = now
@@ -3651,6 +3687,7 @@ final class VieLotusIMController: IMKInputController {
         isEditingInTerminalOverlay = false
         explicitRangeDisabledForCurrentFocus = false
         chromiumDirectMismatchCount = 0
+        lastBackspaceTime = 0
         resetSelectionDrift()
         lastClientIdentifier = nil
         lastActiveClientObject = sender as AnyObject
@@ -3692,7 +3729,8 @@ final class VieLotusIMController: IMKInputController {
         }
         if Self.isBrowserOmniboxSession {
             let now = monotonicClockNanoseconds()
-            if (now - Self.lastOmniboxShortcutTime) > 10_000_000_000 || Self.omniboxFocusTransitionsSinceShortcut > 1 {
+            let omniboxElapsed = now >= Self.lastOmniboxShortcutTime ? (now - Self.lastOmniboxShortcutTime) : UInt64.max
+            if omniboxElapsed > 10_000_000_000 || Self.omniboxFocusTransitionsSinceShortcut > 1 {
                 clearBrowserOmniboxSession()
             }
         }
@@ -3710,6 +3748,7 @@ final class VieLotusIMController: IMKInputController {
         isEditingInTerminalOverlay = false
         explicitRangeDisabledForCurrentFocus = false
         chromiumDirectMismatchCount = 0
+        lastBackspaceTime = 0
         resetSelectionDrift()
         lastClientIdentifier = nil
         lastActiveClientObject = nil

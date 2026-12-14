@@ -8,6 +8,7 @@ import VieLotusTrace
 final class VieLotusIMAppDelegate: NSObject, NSApplicationDelegate {
     private var server: IMKServer?
     private var memoryPressureSource: DispatchSourceMemoryPressure?
+    private var workspaceObservers: [NSObjectProtocol] = []
 
     override init() {
         super.init()
@@ -35,13 +36,54 @@ final class VieLotusIMAppDelegate: NSObject, NSApplicationDelegate {
         )
         pressureSource.setEventHandler {
             SmartBilingualDetector.purgeMemoryForLowMemoryWarning()
+            ClientAdapter.purgeTransientCaches()
         }
         pressureSource.resume()
         memoryPressureSource = pressureSource
+
+        // Handle macOS sleep, hibernation wake, screen lock, and Fast User Switch cleanly
+        // so weeks-long daemon uptime never retains stale composing buffers, stuck stall
+        // breakers, or stale SecureInput caches.
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        let sleepOrResignNames: [NSNotification.Name] = [
+            NSWorkspace.willSleepNotification,
+            NSWorkspace.screensDidSleepNotification,
+            NSWorkspace.sessionDidResignActiveNotification,
+        ]
+        for name in sleepOrResignNames {
+            let obs = wsCenter.addObserver(forName: name, object: nil, queue: .main) { _ in
+                ClientStallBreaker.shared.clear()
+                SecureInputMonitor.shared.invalidate()
+                ClientAdapter.purgeTransientCaches()
+                NotificationCenter.default.post(name: VieLotusIMController.systemLifecycleResetNotification, object: nil)
+                CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
+            }
+            workspaceObservers.append(obs)
+        }
+        let wakeOrResumeNames: [NSNotification.Name] = [
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification,
+        ]
+        for name in wakeOrResumeNames {
+            let obs = wsCenter.addObserver(forName: name, object: nil, queue: .main) { _ in
+                ClientStallBreaker.shared.clear()
+                SecureInputMonitor.shared.invalidate()
+                ClientAdapter.reloadPresentationRulesIfChanged()
+                MacroEngine.shared.reloadAllFromDiskIfChanged()
+                NotificationCenter.default.post(name: VieLotusIMController.systemLifecycleResetNotification, object: nil)
+            }
+            workspaceObservers.append(obs)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         NSLog("SenBoard (VieLotusIM): InputMethodKit server terminating")
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        for obs in workspaceObservers {
+            wsCenter.removeObserver(obs)
+        }
+        workspaceObservers.removeAll()
         memoryPressureSource?.cancel()
         memoryPressureSource = nil
         CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)

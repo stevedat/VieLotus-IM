@@ -220,6 +220,7 @@ public struct ClientAdapter {
 
     #if canImport(AppKit)
     private static let appFrameworkCheckLock = NSLock()
+    private static let maxChromiumCacheEntries = 512
     private static var isChromiumAppCache: [String: Bool] = [:]
 
     private static func isCachedElectronOrChromiumApp(bundleIdentifier: String) -> Bool {
@@ -253,11 +254,23 @@ public struct ClientAdapter {
         }
 
         appFrameworkCheckLock.lock()
+        if isChromiumAppCache.count >= maxChromiumCacheEntries {
+            isChromiumAppCache.removeAll(keepingCapacity: true)
+        }
         isChromiumAppCache[bundleIdentifier] = isChromium
         appFrameworkCheckLock.unlock()
         return isChromium
     }
     #endif
+
+    /// Releases transient app-classification caches (e.g. on macOS sleep or memory pressure).
+    public static func purgeTransientCaches() {
+        #if canImport(AppKit)
+        appFrameworkCheckLock.lock()
+        isChromiumAppCache.removeAll(keepingCapacity: false)
+        appFrameworkCheckLock.unlock()
+        #endif
+    }
     
     private static let dynamicModeLock = NSLock()
     private static var dynamicMarkedTextBundles: Set<String> = []

@@ -35,21 +35,24 @@ public protocol SecureInputProvider: Sendable {
 
 /// Default system provider for macOS.
 public final class SystemSecureInputProvider: SecureInputProvider, @unchecked Sendable {
+    #if os(macOS)
+    private typealias IsSecureEventInputEnabledFunc = @convention(c) () -> DarwinBoolean
+
+    /// Resolve HIToolbox `IsSecureEventInputEnabled` once per process lifetime to avoid
+    /// repeated `dlopen`/`dlsym`/`dlclose` dyld lock churn over multi-day typing sessions.
+    private static let isSecureEventInputEnabledFn: IsSecureEventInputEnabledFunc? = {
+        guard let handle = dlopen(nil, RTLD_NOW) else { return nil }
+        defer { dlclose(handle) }
+        guard let sym = dlsym(handle, "IsSecureEventInputEnabled") else { return nil }
+        return unsafeBitCast(sym, to: IsSecureEventInputEnabledFunc.self)
+    }()
+    #endif
+
     public init() {}
 
     public func queryState() -> SecureInputState {
         #if os(macOS)
-        // 1. Check HIToolbox IsSecureEventInputEnabled dynamically to maintain Core platform agnosticism
-        typealias IsSecureEventInputEnabledFunc = @convention(c) () -> DarwinBoolean
-        var isEnabled = false
-
-        if let handle = dlopen(nil, RTLD_NOW) {
-            defer { dlclose(handle) }
-            if let sym = dlsym(handle, "IsSecureEventInputEnabled") {
-                let fn = unsafeBitCast(sym, to: IsSecureEventInputEnabledFunc.self)
-                isEnabled = fn().boolValue
-            }
-        }
+        let isEnabled = Self.isSecureEventInputEnabledFn?().boolValue ?? false
 
         guard isEnabled else {
             return .inactive
@@ -93,14 +96,28 @@ public final class SystemSecureInputProvider: SecureInputProvider, @unchecked Se
 public final class SecureInputMonitor: @unchecked Sendable {
     public static let shared = SecureInputMonitor()
 
-    public var provider: SecureInputProvider
-
+    private let lock = NSLock()
+    private var _provider: SecureInputProvider
     private var lastState: SecureInputState = .inactive
     private var lastQueryNanos: UInt64 = 0
     private let queryThrottleNanos: UInt64 = 30_000_000 // 30ms throttle for rapid keystroke loops
 
+    public var provider: SecureInputProvider {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return _provider
+        }
+        set {
+            lock.lock()
+            _provider = newValue
+            lastQueryNanos = 0
+            lock.unlock()
+        }
+    }
+
     public init(provider: SecureInputProvider = SystemSecureInputProvider()) {
-        self.provider = provider
+        self._provider = provider
     }
 
     /// Fast-checked property indicating whether Secure Input is active.
@@ -108,22 +125,47 @@ public final class SecureInputMonitor: @unchecked Sendable {
         currentState.isActive
     }
 
-    /// Queries the current snapshot with a microsecond-level throttle.
+    /// Queries the current snapshot with a microsecond-level throttle (thread-safe & underflow-safe).
     public var currentState: SecureInputState {
         let now = DispatchTime.now().uptimeNanoseconds
-        if now - lastQueryNanos < queryThrottleNanos {
-            return lastState
+        lock.lock()
+        if lastQueryNanos > 0 && now >= lastQueryNanos && (now - lastQueryNanos) < queryThrottleNanos {
+            let cached = lastState
+            lock.unlock()
+            return cached
         }
+        let activeProvider = _provider
+        lock.unlock()
+
+        let fresh = activeProvider.queryState()
+        lock.lock()
         lastQueryNanos = now
-        lastState = provider.queryState()
-        return lastState
+        lastState = fresh
+        lock.unlock()
+        return fresh
     }
 
     /// Forces an immediate unthrottled refresh.
     @discardableResult
     public func refresh() -> SecureInputState {
-        lastQueryNanos = DispatchTime.now().uptimeNanoseconds
-        lastState = provider.queryState()
-        return lastState
+        let now = DispatchTime.now().uptimeNanoseconds
+        lock.lock()
+        let activeProvider = _provider
+        lock.unlock()
+
+        let fresh = activeProvider.queryState()
+        lock.lock()
+        lastQueryNanos = now
+        lastState = fresh
+        lock.unlock()
+        return fresh
+    }
+
+    /// Clears cached Secure Input state (e.g. on system sleep/wake or screen unlock).
+    public func invalidate() {
+        lock.lock()
+        lastQueryNanos = 0
+        lastState = .inactive
+        lock.unlock()
     }
 }

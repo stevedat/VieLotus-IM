@@ -133,6 +133,14 @@ extern "C" {
 
 static inline VL_COMMON_UNUSED int64_t vl_monotonic_us(void) {
     struct timespec ts;
+#if defined(CLOCK_BOOTTIME)
+    /* Prefer CLOCK_BOOTTIME on Linux so guard windows, uinput warmup, and idle
+     * timeouts advance across S3 suspend and S4 hibernation rather than stalling
+     * at pre-suspend timestamps upon resume. */
+    if (clock_gettime(CLOCK_BOOTTIME, &ts) == 0) {
+        return (int64_t)ts.tv_sec * 1000000LL + (int64_t)(ts.tv_nsec / 1000LL);
+    }
+#endif
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
         return 0;
     }

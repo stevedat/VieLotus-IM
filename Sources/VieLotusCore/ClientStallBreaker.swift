@@ -26,10 +26,16 @@ public final class ClientStallBreaker: @unchecked Sendable {
     private var degradedClients: [String: UInt64] = [:]
     private var inFlightOperations: [String: (token: UInt64, startNanos: UInt64)] = [:]
     private var nextOperationToken: UInt64 = 0
+    private static let maxTrackedClients = 256
 
     /// Fast-path boolean to skip dictionary lookups when no apps are degraded or in-flight.
     public private(set) var anyDegraded: Bool = false
     private var anyInFlight: Bool = false
+
+    /// Current number of tracked degraded client entries (for diagnostics/endurance testing).
+    public var degradedClientCount: Int {
+        withLock { degradedClients.count }
+    }
 
     /// Latency threshold in milliseconds before a client is flagged as stalled.
     public var stallThresholdMs: Double = 150.0
@@ -52,6 +58,28 @@ public final class ClientStallBreaker: @unchecked Sendable {
         #endif
     }
 
+    @inline(__always)
+    private static func saturatingDeadline(now: UInt64, durationSec: Double) -> UInt64 {
+        let clampedSec = max(0.0, durationSec)
+        let delta = clampedSec >= 3600.0 ? UInt64(3600) * 1_000_000_000 : UInt64(clampedSec * 1_000_000_000.0)
+        let (sum, overflow) = now.addingReportingOverflow(delta)
+        return overflow ? UInt64.max : sum
+    }
+
+    private func pruneExpiredLocked(now: UInt64) {
+        if !degradedClients.isEmpty {
+            degradedClients = degradedClients.filter { now < $0.value }
+            if degradedClients.count > Self.maxTrackedClients {
+                degradedClients.removeAll(keepingCapacity: true)
+            }
+        }
+        anyDegraded = !degradedClients.isEmpty
+        if inFlightOperations.count > Self.maxTrackedClients {
+            inFlightOperations.removeAll(keepingCapacity: true)
+            anyInFlight = false
+        }
+    }
+
     /// Checks if a client bundle is currently in a degraded pass-through state,
     /// or if an in-flight synchronous IPC call for that bundle has exceeded `stallThresholdMs`.
     public func isDegraded(bundleIdentifier: String?) -> Bool {
@@ -65,7 +93,8 @@ public final class ClientStallBreaker: @unchecked Sendable {
             if let inFlight = inFlightOperations[bundleID], now >= inFlight.startNanos {
                 let elapsedMs = Double(now - inFlight.startNanos) / 1_000_000.0
                 if elapsedMs > stallThresholdMs {
-                    let expireNanos = now + UInt64(degradationDurationSec * 1_000_000_000)
+                    pruneExpiredLocked(now: now)
+                    let expireNanos = Self.saturatingDeadline(now: now, durationSec: degradationDurationSec)
                     degradedClients[bundleID] = expireNanos
                     anyDegraded = true
                     return true
@@ -73,6 +102,10 @@ public final class ClientStallBreaker: @unchecked Sendable {
             }
 
             guard let expireTime = degradedClients[bundleID] else {
+                // Sweep stale entries from previously exited apps so `anyDegraded` can return to false.
+                if !degradedClients.isEmpty {
+                    pruneExpiredLocked(now: now)
+                }
                 return false
             }
 
@@ -80,9 +113,9 @@ public final class ClientStallBreaker: @unchecked Sendable {
                 return true
             }
 
-            // Expired — restore client
+            // Expired — restore client and sweep any other expired entries
             degradedClients.removeValue(forKey: bundleID)
-            anyDegraded = !degradedClients.isEmpty
+            pruneExpiredLocked(now: now)
             return false
         }
     }
@@ -91,10 +124,12 @@ public final class ClientStallBreaker: @unchecked Sendable {
     public func markDegraded(bundleIdentifier: String, durationSec: Double? = nil) {
         guard !bundleIdentifier.isEmpty else { return }
 
+        let now = DispatchTime.now().uptimeNanoseconds
         let duration = durationSec ?? degradationDurationSec
-        let expireNanos = DispatchTime.now().uptimeNanoseconds + UInt64(duration * 1_000_000_000)
+        let expireNanos = Self.saturatingDeadline(now: now, durationSec: duration)
 
         withLock {
+            pruneExpiredLocked(now: now)
             degradedClients[bundleIdentifier] = expireNanos
             anyDegraded = true
         }
@@ -146,7 +181,8 @@ public final class ClientStallBreaker: @unchecked Sendable {
                         anyInFlight = !inFlightOperations.isEmpty
                     }
                     if elapsedMs > stallThresholdMs {
-                        let expireNanos = end + UInt64(degradationDurationSec * 1_000_000_000)
+                        pruneExpiredLocked(now: end)
+                        let expireNanos = Self.saturatingDeadline(now: end, durationSec: degradationDurationSec)
                         degradedClients[bundleID] = expireNanos
                         anyDegraded = true
                     }
