@@ -1272,18 +1272,6 @@ void VieLotusEngine::attachStatusActions(InputContext *ic) {
         statusArea.addAction(StatusGroup::InputMethod, switchLangAction_.get());
     }
     const bool hasSettingsBin = !resolveSettingsBinaryPath().empty();
-    if (hasSettingsBin) {
-        const uint32_t clipMask = vl_supported_clipboard_modes(tid);
-        if ((clipMask & 0x1u) != 0u && clipNfdAction_) {
-            statusArea.addAction(StatusGroup::InputMethod, clipNfdAction_.get());
-        }
-        if ((clipMask & 0x2u) != 0u && clipTcvn3Action_) {
-            statusArea.addAction(StatusGroup::InputMethod, clipTcvn3Action_.get());
-        }
-        if ((clipMask & 0x4u) != 0u && clipVniAction_) {
-            statusArea.addAction(StatusGroup::InputMethod, clipVniAction_.get());
-        }
-    }
     if (settingsAction_ && (hasSettingsBin || hasFcitx5ConfigTool())) {
         statusArea.addAction(StatusGroup::InputMethod, settingsAction_.get());
     }

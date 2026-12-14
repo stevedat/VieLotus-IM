@@ -431,29 +431,6 @@ static void ibus_vielotus_build_prop_list(IBusVieLotusEngine *self) {
                              NULL);
     ibus_prop_list_append(self->prop_list, prop);
 
-
-    const uint32_t clip_mask = vl_supported_clipboard_modes(typing_lang);
-    if ((clip_mask & 1u) != 0u) {
-        label = ibus_text_new_from_static_string(
-            vl_ui_tr(ui_lang, "Chuẩn hóa Clipboard (NFD -> NFC)", "Normalize Clipboard (NFD -> NFC)")
-        );
-        prop = ibus_property_new("clipboard-nfd", PROP_TYPE_NORMAL, label, "edit-paste", NULL,
-                                 TRUE, TRUE, PROP_STATE_UNCHECKED, NULL);
-        ibus_prop_list_append(self->prop_list, prop);
-    }
-    if ((clip_mask & 2u) != 0u) {
-        label = ibus_text_new_from_static_string("Clipboard: TCVN3 -> Unicode");
-        prop = ibus_property_new("clipboard-tcvn3", PROP_TYPE_NORMAL, label, "edit-paste", NULL,
-                                 TRUE, TRUE, PROP_STATE_UNCHECKED, NULL);
-        ibus_prop_list_append(self->prop_list, prop);
-    }
-    if ((clip_mask & 4u) != 0u) {
-        label = ibus_text_new_from_static_string("Clipboard: VNI Windows -> Unicode");
-        prop = ibus_property_new("clipboard-vni", PROP_TYPE_NORMAL, label, "edit-paste", NULL,
-                                 TRUE, TRUE, PROP_STATE_UNCHECKED, NULL);
-        ibus_prop_list_append(self->prop_list, prop);
-    }
-
     label = ibus_text_new_from_static_string(
         vl_ui_tr(ui_lang, "Bảng cài đặt VieLotus (Settings)...", "VieLotus Settings...")
     );

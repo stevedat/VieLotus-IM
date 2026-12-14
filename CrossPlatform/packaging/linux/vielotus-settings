@@ -6769,13 +6769,10 @@ btn_typing_lang = Gtk.Button()
 btn_typing_lang.get_style_context().add_class("bento-btn")
 btn_typing_adv = Gtk.Button()
 btn_typing_adv.get_style_context().add_class("bento-btn")
-btn_clip_conv = Gtk.Button()
-btn_clip_conv.get_style_context().add_class("bento-btn")
 btn_manage_langs = Gtk.Button()
 btn_manage_langs.get_style_context().add_class("bento-btn")
 sec1_hdr.pack_start(btn_typing_lang, False, False, 0)
 sec1_hdr.pack_end(btn_manage_langs, False, False, 0)
-sec1_hdr.pack_end(btn_clip_conv, False, False, 0)
 sec1_hdr.pack_end(btn_typing_adv, False, False, 0)
 grp1_surface.pack_start(sec1_hdr, False, False, 0)
 grp1_surface.pack_start(make_hairline(False), False, False, 0)
@@ -6800,14 +6797,6 @@ def refresh_section_headers():
     else:
         btn_typing_adv.set_no_show_all(True)
         btn_typing_adv.hide()
-    modes = supported_clipboard_modes(tlang)
-    if modes:
-        btn_clip_conv.set_label(tr("Chuyển mã ▾", "Clipboard ▾"))
-        btn_clip_conv.set_no_show_all(False)
-        btn_clip_conv.show()
-    else:
-        btn_clip_conv.set_no_show_all(True)
-        btn_clip_conv.hide()
 
 hero_stack_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
 
@@ -7222,7 +7211,6 @@ def open_manage_langs_sheet(*_, auto_close=False):
     return dlg
 
 btn_typing_lang.connect("clicked", on_typing_lang_clicked)
-btn_clip_conv.connect("clicked", on_clip_conv_clicked)
 btn_manage_langs.connect("clicked", open_manage_langs_sheet)
 btn_typing_adv.connect("clicked", on_typing_adv_clicked)
 btn_telex.connect("clicked", lambda *_: on_select_im("telex"))

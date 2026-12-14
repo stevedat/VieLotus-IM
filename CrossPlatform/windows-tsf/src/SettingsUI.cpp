@@ -1047,13 +1047,9 @@ static HitRegion HitTestBentoUI(const BentoSettingsState *st, float xDip, float 
 
     if (st->selectedTab == 0) {
         const uint32_t activeLang = NormalizeTypingLanguage(st->prefs.typingLanguage);
-        const uint32_t clipMask = vielotus_win::WindowsNativeEngine::supportedClipboardModes(
-            static_cast<vielotus_win::TypingLanguage>(activeLang)
-        );
         // Group 1 top toolbar (inside grouped surface y=77..111)
         if (PtInDipRect(xDip, yDip, 32.0f, 81.0f, 154.0f, 26.0f)) return HitRegion::PillActiveLanguage;
-        if (activeLang == 0u && PtInDipRect(xDip, yDip, 314.0f, 81.0f, 86.0f, 26.0f)) return HitRegion::BtnTypingAdvanced;
-        if (clipMask != 0u && PtInDipRect(xDip, yDip, 408.0f, 81.0f, 118.0f, 26.0f)) return HitRegion::BtnClipboardConvert;
+        if (activeLang == 0u && PtInDipRect(xDip, yDip, 440.0f, 81.0f, 86.0f, 26.0f)) return HitRegion::BtnTypingAdvanced;
         if (PtInDipRect(xDip, yDip, 534.0f, 81.0f, 114.0f, 26.0f)) return HitRegion::BtnManageLanguages;
 
         // Group 1 middle typing band (y=111..181)
@@ -1514,7 +1510,7 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
                 if (activeLang == 0u) {
                     const bool customAdv = (!st->prefs.modernOrthography || st->prefs.extendedTelexW);
                     const bool advHovered = (st->hoveredRegion == HitRegion::BtnTypingAdvanced);
-                    RectF advBtn = M(314.0f * s, 82.0f * s, 86.0f * s, 24.0f * s);
+                    RectF advBtn = M(440.0f * s, 82.0f * s, 86.0f * s, 24.0f * s);
                     Color advFill = customAdv
                         ? Color(advHovered ? 64 : 42, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
                         : (advHovered
@@ -1530,21 +1526,6 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
                         ? win_l10n::TrKey(uiLang, L"\u2022 N\u00E2ng cao \u25BE", L"\u2022 Advanced \u25BE")
                         : win_l10n::TrKey(uiLang, L"N\u00E2ng cao \u25BE", L"Advanced \u25BE");
                     g.DrawString(advLabel, -1, &fPill, advBtn, &sfCenter, &advTextBrush);
-                }
-
-                const uint32_t clipMask = vielotus_win::WindowsNativeEngine::supportedClipboardModes(
-                    static_cast<vielotus_win::TypingLanguage>(activeLang)
-                );
-                if (clipMask != 0u) {
-                    RectF clipBtn = M(408.0f * s, 82.0f * s, 118.0f * s, 24.0f * s);
-                    FillRoundRect(
-                        g, clipBtn, 6.5f * s,
-                        st->hoveredRegion == HitRegion::BtnClipboardConvert
-                            ? (isDark ? Color(255, 48, 58, 55) : Color(255, 234, 240, 238))
-                            : (isDark ? Color(255, 38, 46, 44) : Color(255, 246, 247, 246))
-                    );
-                    DrawRoundRect(g, clipBtn, 6.5f * s, cardBorderCol, 1.0f * s);
-                    g.DrawString(win_l10n::StrClipboardButton(uiLang), -1, &fPill, clipBtn, &sfCenter, &primaryBrush);
                 }
 
                 RectF manageBtn = M(534.0f * s, 82.0f * s, 114.0f * s, 24.0f * s);

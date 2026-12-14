@@ -326,88 +326,7 @@ static void PopulateLangMenuEntries(
         addItem(vielotus_tsf_guard::kLangBarCmdLatinAutoAccent, latinAutoAccent, toggleLabel);
         addSep();
     }
-    const uint32_t clipMask = vielotus_win::WindowsNativeEngine::supportedClipboardModes(
-        static_cast<vielotus_win::TypingLanguage>(activeLang)
-    );
-    (void)clipMask;
     addItem(vielotus_tsf_guard::kLangBarCmdOpenSettings, false, win_l10n::StrOpenSettingsMenu(uiLang));
-}
-
-static void AppendWin32ClipboardSubmenu(HMENU hParentMenu, uint32_t activeLang, win_l10n::UiLang uiLang) {
-    const uint32_t clipMask = vielotus_win::WindowsNativeEngine::supportedClipboardModes(
-        static_cast<vielotus_win::TypingLanguage>(activeLang)
-    );
-    if (clipMask == 0u) return;
-    HMENU hSub = CreatePopupMenu();
-    if (!hSub) return;
-
-    bool hasUniGroup = false;
-    auto appendEntry = [&](uint32_t bit, UINT cmdId, const wchar_t *label) {
-        if ((clipMask & (1u << bit)) != 0u) {
-            AppendMenuW(hSub, MF_STRING, cmdId, label);
-            return true;
-        }
-        return false;
-    };
-    hasUniGroup |= appendEntry(0u, vielotus_tsf_guard::kLangBarCmdClipboardNfd, win_l10n::StrClipboardNfdMenu(uiLang));
-    hasUniGroup |= appendEntry(3u, vielotus_tsf_guard::kLangBarCmdClipboardStripDiacritics, win_l10n::StrClipboardStripDiacriticsMenu(uiLang));
-    hasUniGroup |= appendEntry(4u, vielotus_tsf_guard::kLangBarCmdClipboardUppercase, win_l10n::StrClipboardUppercaseMenu(uiLang));
-    hasUniGroup |= appendEntry(5u, vielotus_tsf_guard::kLangBarCmdClipboardLowercase, win_l10n::StrClipboardLowercaseMenu(uiLang));
-    hasUniGroup |= appendEntry(6u, vielotus_tsf_guard::kLangBarCmdClipboardTitleCase, win_l10n::StrClipboardTitleCaseMenu(uiLang));
-
-    const uint32_t legacyMask = (1u << 1) | (1u << 2) | (1u << 7) | (1u << 8);
-    if ((clipMask & legacyMask) != 0u) {
-        if (hasUniGroup) AppendMenuW(hSub, MF_SEPARATOR, 0, nullptr);
-        appendEntry(1u, vielotus_tsf_guard::kLangBarCmdClipboardTcvn3, win_l10n::StrClipboardTcvn3Menu(uiLang));
-        appendEntry(2u, vielotus_tsf_guard::kLangBarCmdClipboardVni, win_l10n::StrClipboardVniMenu(uiLang));
-        appendEntry(7u, vielotus_tsf_guard::kLangBarCmdClipboardUnicodeToTcvn3, win_l10n::StrClipboardToTcvn3Menu(uiLang));
-        appendEntry(8u, vielotus_tsf_guard::kLangBarCmdClipboardUnicodeToVni, win_l10n::StrClipboardToVniMenu(uiLang));
-    }
-
-    AppendMenuW(hParentMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(hSub), win_l10n::StrClipboardSubmenu(uiLang));
-    AppendMenuW(hParentMenu, MF_SEPARATOR, 0, nullptr);
-}
-
-static void AppendTfClipboardSubmenu(ITfMenu *pMenu, uint32_t activeLang, win_l10n::UiLang uiLang) {
-    if (!pMenu) return;
-    const uint32_t clipMask = vielotus_win::WindowsNativeEngine::supportedClipboardModes(
-        static_cast<vielotus_win::TypingLanguage>(activeLang)
-    );
-    if (clipMask == 0u) return;
-
-    const wchar_t *subTitle = win_l10n::StrClipboardSubmenu(uiLang);
-    ITfMenu *pSubMenu = nullptr;
-    const ULONG subLen = subTitle ? static_cast<ULONG>(wcslen(subTitle)) : 0u;
-    const HRESULT hrSub = pMenu->AddMenuItem(0, TF_LBMENUF_SUBMENU, nullptr, nullptr, subTitle, subLen, &pSubMenu);
-    ITfMenu *targetMenu = (SUCCEEDED(hrSub) && pSubMenu != nullptr) ? pSubMenu : pMenu;
-
-    bool hasUniGroup = false;
-    auto appendTf = [&](uint32_t bit, UINT cmdId, const wchar_t *label) {
-        if ((clipMask & (1u << bit)) != 0u) {
-            AddTfMenuEntry(targetMenu, cmdId, 0u, label);
-            return true;
-        }
-        return false;
-    };
-    hasUniGroup |= appendTf(0u, vielotus_tsf_guard::kLangBarCmdClipboardNfd, win_l10n::StrClipboardNfdMenu(uiLang));
-    hasUniGroup |= appendTf(3u, vielotus_tsf_guard::kLangBarCmdClipboardStripDiacritics, win_l10n::StrClipboardStripDiacriticsMenu(uiLang));
-    hasUniGroup |= appendTf(4u, vielotus_tsf_guard::kLangBarCmdClipboardUppercase, win_l10n::StrClipboardUppercaseMenu(uiLang));
-    hasUniGroup |= appendTf(5u, vielotus_tsf_guard::kLangBarCmdClipboardLowercase, win_l10n::StrClipboardLowercaseMenu(uiLang));
-    hasUniGroup |= appendTf(6u, vielotus_tsf_guard::kLangBarCmdClipboardTitleCase, win_l10n::StrClipboardTitleCaseMenu(uiLang));
-
-    const uint32_t legacyMask = (1u << 1) | (1u << 2) | (1u << 7) | (1u << 8);
-    if ((clipMask & legacyMask) != 0u) {
-        if (hasUniGroup) AddTfMenuEntry(targetMenu, 0u, TF_LBMENUF_SEPARATOR, nullptr);
-        appendTf(1u, vielotus_tsf_guard::kLangBarCmdClipboardTcvn3, win_l10n::StrClipboardTcvn3Menu(uiLang));
-        appendTf(2u, vielotus_tsf_guard::kLangBarCmdClipboardVni, win_l10n::StrClipboardVniMenu(uiLang));
-        appendTf(7u, vielotus_tsf_guard::kLangBarCmdClipboardUnicodeToTcvn3, win_l10n::StrClipboardToTcvn3Menu(uiLang));
-        appendTf(8u, vielotus_tsf_guard::kLangBarCmdClipboardUnicodeToVni, win_l10n::StrClipboardToVniMenu(uiLang));
-    }
-
-    if (pSubMenu) {
-        pSubMenu->Release();
-    }
-    AddTfMenuEntry(pMenu, 0, TF_LBMENUF_SEPARATOR, nullptr);
 }
 
 STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click, POINT pt, const RECT *prcArea) {
@@ -448,10 +367,7 @@ STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click, POINT pt, const RECT 
             m_pOwner->IsVniMode(),
             m_pOwner->IsLatinAutoAccent(),
             uiLang,
-            [hMenu, activeLang, uiLang](UINT cmdId, bool checked, const wchar_t *label) {
-                if (cmdId == vielotus_tsf_guard::kLangBarCmdOpenSettings) {
-                    AppendWin32ClipboardSubmenu(hMenu, activeLang, uiLang);
-                }
+            [hMenu](UINT cmdId, bool checked, const wchar_t *label) {
                 AppendMenuW(hMenu, MF_STRING | (checked ? MF_CHECKED : MF_UNCHECKED), cmdId, label);
             },
             [hMenu]() {
@@ -505,10 +421,7 @@ STDMETHODIMP CLangBarItemButton::InitMenu(ITfMenu *pMenu) {
         isVni,
         latinAutoAccent,
         uiLang,
-        [pMenu, activeLang, uiLang](UINT cmdId, bool checked, const wchar_t *label) {
-            if (cmdId == vielotus_tsf_guard::kLangBarCmdOpenSettings) {
-                AppendTfClipboardSubmenu(pMenu, activeLang, uiLang);
-            }
+        [pMenu](UINT cmdId, bool checked, const wchar_t *label) {
             AddTfMenuEntry(pMenu, cmdId, checked ? TF_LBMENUF_RADIOCHECKED : 0u, label);
         },
         [pMenu]() {

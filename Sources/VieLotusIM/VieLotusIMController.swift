@@ -3920,24 +3920,6 @@ final class VieLotusIMController: IMKInputController {
         perAppItem.state = Preferences.shared.rememberLanguagePerApp ? .on : .off
         menu.addItem(perAppItem)
 
-        let clipboardModes = currentLang.supportedClipboardCharsetModes
-
-        if !clipboardModes.isEmpty {
-            menu.addItem(.separator())
-            for mode in clipboardModes {
-                let idx = ClipboardCharsetMode.allCases.firstIndex(of: mode) ?? 0
-                let item = NSMenuItem(
-                    title: mode.localizedCompactMenuTitle,
-                    action: Self.clipboardMenuSelector(for: mode),
-                    keyEquivalent: ""
-                )
-                item.target = self
-                item.tag = 2000 + idx
-                item.representedObject = mode.rawValue
-                menu.addItem(item)
-            }
-        }
-
         menu.addItem(.separator())
 
         let settingsItem = NSMenuItem(
