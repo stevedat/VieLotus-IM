@@ -1050,43 +1050,50 @@ static HitRegion HitTestBentoUI(const BentoSettingsState *st, float xDip, float 
         const uint32_t clipMask = vielotus_win::WindowsNativeEngine::supportedClipboardModes(
             static_cast<vielotus_win::TypingLanguage>(activeLang)
         );
-        if (PtInDipRect(xDip, yDip, 166.0f, 56.0f, 58.0f, 20.0f)) return HitRegion::PillActiveLanguage;
-        if (activeLang == 0u && PtInDipRect(xDip, yDip, 286.0f, 56.0f, 80.0f, 20.0f)) return HitRegion::BtnTypingAdvanced;
-        if (clipMask != 0u && PtInDipRect(xDip, yDip, 374.0f, 56.0f, 132.0f, 20.0f)) return HitRegion::BtnClipboardConvert;
-        if (PtInDipRect(xDip, yDip, 514.0f, 56.0f, 146.0f, 20.0f)) return HitRegion::BtnManageLanguages;
+        // Group 1 top toolbar (inside grouped surface y=77..111)
+        if (PtInDipRect(xDip, yDip, 32.0f, 81.0f, 154.0f, 26.0f)) return HitRegion::PillActiveLanguage;
+        if (activeLang == 0u && PtInDipRect(xDip, yDip, 314.0f, 81.0f, 86.0f, 26.0f)) return HitRegion::BtnTypingAdvanced;
+        if (clipMask != 0u && PtInDipRect(xDip, yDip, 408.0f, 81.0f, 118.0f, 26.0f)) return HitRegion::BtnClipboardConvert;
+        if (PtInDipRect(xDip, yDip, 534.0f, 81.0f, 114.0f, 26.0f)) return HitRegion::BtnManageLanguages;
 
-        if (!st->conflictImeSummary.empty() && PtInDipRect(xDip, yDip, 340.0f, 158.0f, 320.0f, 20.0f)) {
+        // Group 1 middle typing band (y=111..181)
+        if (activeLang == 0u) {
+            if (PtInDipRect(xDip, yDip, 32.0f, 117.0f, 194.0f, 58.0f)) return HitRegion::CardTelex;
+            if (PtInDipRect(xDip, yDip, 226.0f, 117.0f, 194.0f, 58.0f)) return HitRegion::CardVni;
+            if (PtInDipRect(xDip, yDip, 434.0f, 111.0f, 226.0f, 70.0f)) return HitRegion::BarSenFlex;
+        } else {
+            if (PtInDipRect(xDip, yDip, 20.0f, 111.0f, 640.0f, 70.0f)) return HitRegion::CardGlobalLatinMode;
+        }
+
+        // Group 1 bottom Smart Bilingual band (y=181..235)
+        if (PtInDipRect(xDip, yDip, 20.0f, 181.0f, 640.0f, 54.0f)) return HitRegion::TileSmartBilingual;
+
+        // Section 2 conflict badge
+        if (!st->conflictImeSummary.empty() && PtInDipRect(xDip, yDip, 340.0f, 241.0f, 320.0f, 20.0f)) {
             return HitRegion::BadgeImeConflict;
         }
-        if (activeLang == 0u) {
-            if (PtInDipRect(xDip, yDip, 20.0f, 82.0f, 204.0f, 72.0f)) return HitRegion::CardTelex;
-            if (PtInDipRect(xDip, yDip, 238.0f, 82.0f, 204.0f, 72.0f)) return HitRegion::CardVni;
-            if (PtInDipRect(xDip, yDip, 456.0f, 82.0f, 204.0f, 72.0f)) return HitRegion::BarSenFlex;
-        } else {
-            if (PtInDipRect(xDip, yDip, 20.0f, 82.0f, 640.0f, 72.0f)) return HitRegion::CardGlobalLatinMode;
-        }
 
-        if (PtInDipRect(xDip, yDip, 202.0f, 188.0f, 68.0f, 24.0f)) return HitRegion::BtnMacroManage;
-        if (PtInDipRect(xDip, yDip, 20.0f, 180.0f, 314.0f, 66.0f)) return HitRegion::TileMacroToggle;
-        if (PtInDipRect(xDip, yDip, 346.0f, 180.0f, 314.0f, 66.0f)) return HitRegion::TileDevMode;
+        // Group 2 Left Panel (x=20..334, y=264..468, 3 rows x 68px)
+        if (PtInDipRect(xDip, yDip, 194.0f, 282.0f, 76.0f, 30.0f)) return HitRegion::BtnMacroManage;
+        if (PtInDipRect(xDip, yDip, 20.0f, 264.0f, 314.0f, 68.0f)) return HitRegion::TileMacroToggle;
+        if (PtInDipRect(xDip, yDip, 20.0f, 332.0f, 314.0f, 68.0f)) return HitRegion::TileDevMode;
 
         if (vielotus_tsf_guard::ShouldShowVietnameseQuickConsonantsTile(activeLang)) {
-            if (PtInDipRect(xDip, yDip, 32.0f, 290.0f, 138.0f, 24.0f)) return HitRegion::ChipQuickTelex;
-            if (PtInDipRect(xDip, yDip, 182.0f, 290.0f, 138.0f, 24.0f)) return HitRegion::ChipRelaxedCoda;
-            if (PtInDipRect(xDip, yDip, 20.0f, 256.0f, 157.0f, 66.0f)) return HitRegion::ChipQuickTelex;
-            if (PtInDipRect(xDip, yDip, 177.0f, 256.0f, 157.0f, 66.0f)) return HitRegion::ChipRelaxedCoda;
-            if (PtInDipRect(xDip, yDip, 346.0f, 256.0f, 314.0f, 66.0f)) return HitRegion::TileStartWithWindows;
-        } else {
-            if (PtInDipRect(xDip, yDip, 20.0f, 256.0f, 640.0f, 66.0f)) return HitRegion::TileStartWithWindows;
+            if (PtInDipRect(xDip, yDip, 32.0f, 434.0f, 140.0f, 26.0f)) return HitRegion::ChipQuickTelex;
+            if (PtInDipRect(xDip, yDip, 182.0f, 434.0f, 140.0f, 26.0f)) return HitRegion::ChipRelaxedCoda;
+            if (PtInDipRect(xDip, yDip, 20.0f, 400.0f, 157.0f, 68.0f)) return HitRegion::ChipQuickTelex;
+            if (PtInDipRect(xDip, yDip, 177.0f, 400.0f, 157.0f, 68.0f)) return HitRegion::ChipRelaxedCoda;
         }
 
-        if (PtInDipRect(xDip, yDip, 20.0f, 332.0f, 314.0f, 62.0f)) return HitRegion::TileSmartBilingual;
-        if (PtInDipRect(xDip, yDip, 346.0f, 332.0f, 314.0f, 62.0f)) return HitRegion::TileHideUnderline;
+        // Group 2 Right Panel (x=346..660, y=264..468, 3 rows x 68px)
+        if (PtInDipRect(xDip, yDip, 346.0f, 264.0f, 314.0f, 68.0f)) return HitRegion::TileHideUnderline;
+        if (PtInDipRect(xDip, yDip, 358.0f, 366.0f, 140.0f, 26.0f)) return HitRegion::TileToggleHotkey;
+        if (PtInDipRect(xDip, yDip, 508.0f, 366.0f, 140.0f, 26.0f)) return HitRegion::TilePerAppLanguage;
+        if (PtInDipRect(xDip, yDip, 346.0f, 332.0f, 157.0f, 68.0f)) return HitRegion::TileToggleHotkey;
+        if (PtInDipRect(xDip, yDip, 503.0f, 332.0f, 157.0f, 68.0f)) return HitRegion::TilePerAppLanguage;
+        if (PtInDipRect(xDip, yDip, 346.0f, 400.0f, 314.0f, 68.0f)) return HitRegion::TileStartWithWindows;
 
-        if (PtInDipRect(xDip, yDip, 20.0f, 404.0f, 314.0f, 62.0f)) return HitRegion::TileToggleHotkey;
-        if (PtInDipRect(xDip, yDip, 346.0f, 404.0f, 314.0f, 62.0f)) return HitRegion::TilePerAppLanguage;
-
-        if (PtInDipRect(xDip, yDip, 594.0f, 482.0f, 58.0f, 28.0f)) return HitRegion::BtnClearTestEdit;
+        if (PtInDipRect(xDip, yDip, 594.0f, 483.0f, 56.0f, 28.0f)) return HitRegion::BtnClearTestEdit;
     } else {
         if (PtInDipRect(xDip, yDip, 32.0f, 298.0f, 300.0f, 36.0f)) return HitRegion::RowFeedback;
         if (PtInDipRect(xDip, yDip, 344.0f, 298.0f, 304.0f, 36.0f)) return HitRegion::RowWebsite;
@@ -1095,100 +1102,90 @@ static HitRegion HitTestBentoUI(const BentoSettingsState *st, float xDip, float 
     return HitRegion::None;
 }
 
-static void DrawHeroInputCard(
+static void DrawPillSwitch(
     Graphics &g,
     float s,
     float canvasW,
     bool isRtl,
     bool isDark,
-    float x, float y, float w, float h,
-    bool isSelected,
-    bool isHovered,
-    const WCHAR *iconText,
-    const WCHAR *title,
-    const WCHAR *badge,
-    const WCHAR *subtitle,
-    Font &fTitle,
-    Font &fBadge,
-    Font &fSub,
-    StringFormat &sfLeft,
+    float swX,
+    float swY,
+    bool isOn,
+    const Color &accent
+) {
+    auto M = [&](float rx, float ry, float rw, float rh) -> RectF {
+        const auto mr = win_rtl::MirrorRect(rx, ry, rw, rh, canvasW, isRtl);
+        return RectF(mr.x, mr.y, mr.w, mr.h);
+    };
+    const float swW = 36.0f;
+    const float swH = 20.0f;
+    RectF swTrack = M(swX * s, swY * s, swW * s, swH * s);
+    Color trackCol = isOn
+        ? accent
+        : (isDark ? Color(255, 62, 72, 68) : Color(255, 208, 214, 212));
+    FillRoundRect(g, swTrack, 10.0f * s, trackCol);
+    const float knobD = 16.0f;
+    const float knobX = isOn ? (swX + swW - knobD - 2.0f) : (swX + 2.0f);
+    RectF knobRect = M(knobX * s, (swY + 2.0f) * s, knobD * s, knobD * s);
+    SolidBrush knobBrush(Color(255, 255, 255, 255));
+    g.FillEllipse(&knobBrush, knobRect);
+}
+
+static void DrawMultiSelectPill(
+    Graphics &g,
+    float s,
+    float canvasW,
+    bool isRtl,
+    bool isDark,
+    float x,
+    float y,
+    float w,
+    float h,
+    const WCHAR *label,
+    bool active,
+    bool hovered,
+    const Color &accent,
+    Font &fPill,
     StringFormat &sfCenter
 ) {
     auto M = [&](float rx, float ry, float rw, float rh) -> RectF {
         const auto mr = win_rtl::MirrorRect(rx, ry, rw, rh, canvasW, isRtl);
         return RectF(mr.x, mr.y, mr.w, mr.h);
     };
-    Color accent = isDark ? Color(255, 118, 223, 184) : Color(255, 11, 77, 67);
-    Color fill = isSelected
-        ? (isDark ? Color(255, 19, 52, 46) : Color(255, 236, 248, 244))
-        : (isHovered
-            ? (isDark ? Color(255, 44, 44, 58) : Color(255, 250, 250, 253))
-            : (isDark ? Color(255, 35, 35, 46) : Color(255, 255, 255, 255)));
-    Color border = isSelected
-        ? accent
-        : (isHovered
-            ? (isDark ? Color(255, 82, 82, 104) : Color(255, 195, 200, 210))
-            : (isDark ? Color(255, 56, 56, 72) : Color(255, 226, 226, 232)));
-    float borderW = isSelected ? (1.8f * s) : (1.0f * s);
-
-    DrawCard(g, M(x * s, y * s, w * s, h * s), 12.0f * s, fill, border, borderW);
-
-    RectF iconBox = M((x + 12.0f) * s, (y + 10.0f) * s, 24.0f * s, 24.0f * s);
-    FillRoundRect(
-        g, iconBox, 6.5f * s,
-        isSelected ? accent : (isDark ? Color(255, 50, 50, 64) : Color(255, 236, 236, 241))
-    );
-    SolidBrush iconTextBrush(
-        isSelected ? Color(255, 255, 255, 255) : (isDark ? Color(255, 175, 175, 188) : Color(255, 100, 100, 108))
-    );
-    g.DrawString(iconText, -1, &fBadge, iconBox, &sfCenter, &iconTextBrush);
-
-    SolidBrush primaryBrush(isDark ? Color(255, 245, 245, 247) : Color(255, 28, 28, 30));
-    RectF titleRect = M((x + 42.0f) * s, (y + 10.0f) * s, (w - 72.0f) * s, 24.0f * s);
-    g.DrawString(title, -1, &fTitle, titleRect, &sfLeft, &primaryBrush);
-
-    RectF chkRect = M((x + w - 28.0f) * s, (y + 14.0f) * s, 16.0f * s, 16.0f * s);
-    if (isSelected) {
-        SolidBrush accBrush(accent);
-        g.FillEllipse(&accBrush, chkRect);
-        Pen chkPen(Color(255, 255, 255, 255), 1.8f * s);
-        chkPen.SetStartCap(LineCapRound);
-        chkPen.SetEndCap(LineCapRound);
-        g.DrawLine(&chkPen, chkRect.X + 4.0f * s, chkRect.Y + 8.0f * s, chkRect.X + 7.0f * s, chkRect.Y + 11.0f * s);
-        g.DrawLine(&chkPen, chkRect.X + 7.0f * s, chkRect.Y + 11.0f * s, chkRect.X + 12.0f * s, chkRect.Y + 5.0f * s);
-    } else {
-        Pen circlePen(isDark ? Color(255, 92, 92, 110) : Color(255, 195, 195, 204), 1.4f * s);
-        g.DrawEllipse(&circlePen, chkRect);
-    }
-
-    float badgeW = 86.0f;
-    RectF badgeRect = M((x + 12.0f) * s, (y + 42.0f) * s, badgeW * s, 21.0f * s);
-    FillRoundRect(
-        g, badgeRect, 5.5f * s,
-        isSelected ? Color(52, accent.GetR(), accent.GetG(), accent.GetB()) : (isDark ? Color(255, 48, 48, 62) : Color(255, 240, 240, 245))
-    );
-    SolidBrush badgeBrush(isSelected ? accent : (isDark ? Color(255, 175, 175, 188) : Color(255, 95, 95, 102)));
-    g.DrawString(badge, -1, &fBadge, badgeRect, &sfCenter, &badgeBrush);
-
-    SolidBrush secBrush(isDark ? Color(255, 162, 162, 174) : Color(255, 110, 110, 115));
-    RectF subRect = M((x + 104.0f) * s, (y + 42.0f) * s, (w - 112.0f) * s, 21.0f * s);
-    g.DrawString(subtitle, -1, &fSub, subRect, &sfLeft, &secBrush);
+    RectF chipRect = M(x * s, y * s, w * s, h * s);
+    Color cFill = active
+        ? (isDark ? Color(255, 22, 54, 47) : Color(255, 229, 242, 238))
+        : (hovered
+            ? (isDark ? Color(255, 42, 50, 48) : Color(255, 236, 240, 239))
+            : (isDark ? Color(255, 34, 41, 39) : Color(255, 244, 246, 245)));
+    Color cBorder = active
+        ? Color(isDark ? 190 : 140, accent.GetR(), accent.GetG(), accent.GetB())
+        : (isDark ? Color(255, 58, 68, 65) : Color(255, 218, 224, 222));
+    FillRoundRect(g, chipRect, 6.5f * s, cFill);
+    DrawRoundRect(g, chipRect, 6.5f * s, cBorder, 1.0f * s);
+    SolidBrush cText(active ? accent : (isDark ? Color(255, 165, 175, 172) : Color(255, 96, 104, 102)));
+    std::wstring text = active ? (std::wstring(L"\u2713 ") + label) : std::wstring(label);
+    g.DrawString(text.c_str(), -1, &fPill, chipRect, &sfCenter, &cText);
 }
 
-static void DrawBentoFeatureTile(
+static void DrawGroupedInspectorRow(
     Graphics &g,
     float s,
     float canvasW,
     bool isRtl,
     bool isDark,
-    float x, float y, float w, float h,
+    float x,
+    float y,
+    float w,
+    float h,
     bool isActive,
     bool isHovered,
     const Color &accent,
     const WCHAR *iconGlyph,
     const WCHAR *title,
     const WCHAR *subtitle,
-    const WCHAR *actionPillText,
+    const WCHAR *actionBtnText,
+    bool actionBtnHovered,
     bool showToggleSwitch,
     Font &fTitle,
     Font &fSub,
@@ -1200,58 +1197,44 @@ static void DrawBentoFeatureTile(
         const auto mr = win_rtl::MirrorRect(rx, ry, rw, rh, canvasW, isRtl);
         return RectF(mr.x, mr.y, mr.w, mr.h);
     };
-    Color fill = isHovered
-        ? (isDark ? Color(255, 44, 44, 58) : Color(255, 250, 250, 253))
-        : (isDark ? Color(255, 35, 35, 46) : Color(255, 255, 255, 255));
-    Color border = isActive
-        ? Color(isDark ? 165 : 130, accent.GetR(), accent.GetG(), accent.GetB())
-        : (isDark ? Color(255, 56, 56, 72) : Color(255, 226, 226, 232));
-    DrawCard(g, M(x * s, y * s, w * s, h * s), 12.0f * s, fill, border, 1.1f * s);
+    if (isHovered) {
+        SolidBrush hovBrush(isDark ? Color(255, 36, 44, 41) : Color(255, 248, 250, 249));
+        g.FillRectangle(&hovBrush, M(x * s, y * s, w * s, h * s));
+    }
 
-    RectF iconBox = M((x + 12.0f) * s, (y + 10.0f) * s, 24.0f * s, 24.0f * s);
+    RectF iconBox = M((x + 12.0f) * s, (y + (h - 24.0f) * 0.5f) * s, 24.0f * s, 24.0f * s);
     Color iconBg = isActive
-        ? Color(isDark ? 55 : 38, accent.GetR(), accent.GetG(), accent.GetB())
-        : (isDark ? Color(255, 48, 48, 62) : Color(255, 238, 238, 243));
+        ? Color(isDark ? 48 : 30, accent.GetR(), accent.GetG(), accent.GetB())
+        : (isDark ? Color(255, 40, 48, 45) : Color(255, 240, 242, 241));
     FillRoundRect(g, iconBox, 6.5f * s, iconBg);
-    SolidBrush iconBrush(isActive ? accent : (isDark ? Color(255, 165, 165, 178) : Color(255, 120, 120, 128)));
+    SolidBrush iconBrush(isActive ? accent : (isDark ? Color(255, 152, 162, 159) : Color(255, 110, 118, 116)));
     g.DrawString(iconGlyph, -1, &fPill, iconBox, &sfCenter, &iconBrush);
 
-    const float pillW = (actionPillText && wcslen(actionPillText) <= 4) ? 44.0f : 68.0f;
-    float rightControlsW = showToggleSwitch ? (actionPillText ? (pillW + 58.0f) : 56.0f) : (pillW + 10.0f);
-    SolidBrush primaryBrush(isDark ? Color(255, 245, 245, 247) : Color(255, 28, 28, 30));
-    RectF titleRect = M((x + 42.0f) * s, (y + 10.0f) * s, (w - 48.0f - rightControlsW) * s, 22.0f * s);
+    const float btnW = (actionBtnText && actionBtnText[0] != L'\0') ? 74.0f : 0.0f;
+    float rightReserve = showToggleSwitch ? (btnW > 0.0f ? (btnW + 64.0f) : 56.0f) : (btnW > 0.0f ? (btnW + 20.0f) : 16.0f);
+    SolidBrush primaryBrush(isDark ? Color(255, 242, 245, 244) : Color(255, 24, 28, 27));
+    SolidBrush secBrush(isDark ? Color(255, 154, 165, 162) : Color(255, 104, 112, 110));
+
+    RectF titleRect = M((x + 44.0f) * s, (y + 14.0f) * s, (w - 48.0f - rightReserve) * s, 20.0f * s);
     g.DrawString(title, -1, &fTitle, titleRect, &sfLeft, &primaryBrush);
 
-    if (actionPillText && actionPillText[0] != L'\0') {
-        float pillX = showToggleSwitch ? (x + w - pillW - 56.0f) : (x + w - pillW - 12.0f);
-        RectF pillRect = M(pillX * s, (y + 11.0f) * s, pillW * s, 21.0f * s);
-        Color pillBg = isDark ? Color(255, 48, 48, 62) : Color(255, 238, 238, 244);
-        FillRoundRect(g, pillRect, 6.5f * s, pillBg);
-        DrawRoundRect(g, pillRect, 6.5f * s, isDark ? Color(255, 72, 72, 92) : Color(255, 216, 216, 226), 1.0f * s);
-        SolidBrush pillTextBrush(isActive ? accent : (isDark ? Color(255, 195, 195, 210) : Color(255, 80, 80, 92)));
-        g.DrawString(actionPillText, -1, &fPill, pillRect, &sfCenter, &pillTextBrush);
+    RectF subRect = M((x + 44.0f) * s, (y + 35.0f) * s, (w - 48.0f - (showToggleSwitch ? 56.0f : 16.0f)) * s, 18.0f * s);
+    g.DrawString(subtitle, -1, &fSub, subRect, &sfLeft, &secBrush);
+
+    if (btnW > 0.0f) {
+        float btnX = showToggleSwitch ? (x + w - btnW - 56.0f) : (x + w - btnW - 12.0f);
+        RectF btnRect = M(btnX * s, (y + (h - 24.0f) * 0.5f) * s, btnW * s, 24.0f * s);
+        Color btnBg = actionBtnHovered
+            ? (isDark ? Color(255, 48, 58, 55) : Color(255, 234, 240, 238))
+            : (isDark ? Color(255, 38, 46, 44) : Color(255, 246, 247, 246));
+        FillRoundRect(g, btnRect, 6.5f * s, btnBg);
+        DrawRoundRect(g, btnRect, 6.5f * s, isDark ? Color(255, 62, 74, 70) : Color(255, 216, 222, 220), 1.0f * s);
+        g.DrawString(actionBtnText, -1, &fPill, btnRect, &sfCenter, &primaryBrush);
     }
 
     if (showToggleSwitch) {
-        float swW = 36.0f;
-        float swH = 20.0f;
-        float swX = x + w - swW - 12.0f;
-        float swY = y + 11.5f;
-        RectF swTrack = M(swX * s, swY * s, swW * s, swH * s);
-        Color trackCol = isActive
-            ? accent
-            : (isDark ? Color(255, 68, 68, 84) : Color(255, 212, 212, 220));
-        FillRoundRect(g, swTrack, 10.0f * s, trackCol);
-        float knobD = 16.0f;
-        float knobX = isActive ? (swX + swW - knobD - 2.0f) : (swX + 2.0f);
-        RectF knobRect = M(knobX * s, (swY + 2.0f) * s, knobD * s, knobD * s);
-        SolidBrush knobBrush(Color(255, 255, 255, 255));
-        g.FillEllipse(&knobBrush, knobRect);
+        DrawPillSwitch(g, s, canvasW, isRtl, isDark, x + w - 48.0f, y + (h - 20.0f) * 0.5f, isActive, accent);
     }
-
-    SolidBrush secBrush(isDark ? Color(255, 162, 162, 174) : Color(255, 110, 110, 115));
-    RectF subRect = M((x + 12.0f) * s, (y + 39.0f) * s, (w - 24.0f) * s, 20.0f * s);
-    g.DrawString(subtitle, -1, &fSub, subRect, &sfLeft, &secBrush);
 }
 
 static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
@@ -1336,16 +1319,15 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
         sfCenter.SetFormatFlags(StringFormatFlagsNoWrap | rtlStrFlag);
         sfCenter.SetTrimming(StringTrimmingEllipsisCharacter);
 
-        Color canvasCol = isDark ? Color(255, 20, 20, 25) : Color(255, 245, 245, 247);
-        Color barCol = isDark ? Color(255, 28, 28, 36) : Color(255, 255, 255, 255);
-        Color cardCol = isDark ? Color(255, 35, 35, 46) : Color(255, 255, 255, 255);
-        Color cardBorderCol = isDark ? Color(255, 56, 56, 72) : Color(255, 226, 226, 232);
-        Color divCol = isDark ? Color(255, 46, 46, 58) : Color(255, 229, 229, 234);
-        Color fgPrimary = isDark ? Color(255, 245, 245, 247) : Color(255, 28, 28, 30);
-        Color fgSecondary = isDark ? Color(255, 162, 162, 174) : Color(255, 110, 110, 115);
+        Color canvasCol = isDark ? Color(255, 21, 25, 24) : Color(255, 246, 247, 246);
+        Color barCol = isDark ? Color(255, 28, 33, 31) : Color(255, 255, 255, 255);
+        Color cardCol = isDark ? Color(255, 30, 36, 34) : Color(255, 255, 255, 255);
+        Color cardBorderCol = isDark ? Color(255, 44, 54, 50) : Color(255, 226, 230, 228);
+        Color divCol = isDark ? Color(255, 40, 49, 46) : Color(255, 229, 233, 231);
+        Color fgPrimary = isDark ? Color(255, 242, 245, 244) : Color(255, 24, 28, 27);
+        Color fgSecondary = isDark ? Color(255, 154, 165, 162) : Color(255, 104, 112, 110);
         Color blueCol = isDark ? Color(255, 118, 223, 184) : Color(255, 11, 77, 67);
-        Color indigoCol = isDark ? Color(255, 96, 205, 168) : Color(255, 15, 108, 94);
-        Color tealCol = isDark ? Color(255, 118, 223, 184) : Color(255, 11, 77, 67);
+        Color indigoCol = blueCol;
 
         SolidBrush bgBrush(canvasCol);
         g.FillRectangle(&bgBrush, 0, 0, width, height);
@@ -1497,133 +1479,217 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
         g.DrawString(win_l10n::StrTabAbout(uiLang), -1, &fTab, tab1Rect, &sfCenter, &tab1Brush);
 
         if (st->selectedTab == 0) {
+            Pen hairlinePen(divCol, 1.0f * s);
+
+            // Section 1 heading (sentence case, calm inspector label)
             g.DrawString(
                 win_l10n::StrSectionLanguageTyping(uiLang),
-                -1, &fSecHdr, M(20.0f * s, 58.0f * s, 142.0f * s, 18.0f * s), &sfLeft, &secondaryBrush
+                -1, &fSecRight, M(22.0f * s, 58.0f * s, 360.0f * s, 16.0f * s), &sfLeft, &secondaryBrush
             );
 
-            // Active language quick pill [VI ▾]
-            RectF langModePill = M(166.0f * s, 56.0f * s, 58.0f * s, 20.0f * s);
-            FillRoundRect(
-                g, langModePill, 6.0f * s,
-                st->hoveredRegion == HitRegion::PillActiveLanguage
-                    ? Color(isDark ? 80 : 42, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
-                    : Color(isDark ? 55 : 24, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
-            );
-            DrawRoundRect(g, langModePill, 6.0f * s, Color(140, blueCol.GetR(), blueCol.GetG(), blueCol.GetB()), 1.0f * s);
-            std::wstring activeCodeStr = std::wstring(win_l10n::TypingLanguageCode(activeLang)) + L" \u25BE";
-            g.DrawString(activeCodeStr.c_str(), -1, &fSecRight, langModePill, &sfCenter, &blueBrush);
+            // =========================================================================
+            // GROUP 1: Single Grouped Native Surface (Toolbar + Typing + Smart Bilingual)
+            // =========================================================================
+            RectF grp1Rect = M(20.0f * s, 77.0f * s, 640.0f * s, 158.0f * s);
+            FillRoundRect(g, RectF(grp1Rect.X, grp1Rect.Y + 1.0f * s, grp1Rect.Width, grp1Rect.Height), 12.0f * s, Color(10, 0, 0, 0));
+            FillRoundRect(g, grp1Rect, 12.0f * s, cardCol);
+            {
+                GraphicsPath grp1Path;
+                AddRoundRectPath(grp1Path, grp1Rect, 12.0f * s);
+                g.SetClip(&grp1Path);
 
-            // Shared Typing Advanced button [Advanced ▾] (Telex & VNI tone placement + Extended Telex)
-            if (activeLang == 0u) {
-                const bool customAdv = (!st->prefs.modernOrthography || st->prefs.extendedTelexW);
-                const bool advHovered = (st->hoveredRegion == HitRegion::BtnTypingAdvanced);
-                const Color advAccent = isDark ? Color(255, 118, 223, 184) : Color(255, 11, 77, 67);
-                RectF advBtn = M(286.0f * s, 56.0f * s, 80.0f * s, 20.0f * s);
-                Color advFill = customAdv
-                    ? Color(advHovered ? 64 : 44, advAccent.GetR(), advAccent.GetG(), advAccent.GetB())
-                    : (advHovered
-                        ? (isDark ? Color(255, 58, 58, 76) : Color(255, 234, 240, 238))
-                        : (isDark ? Color(255, 42, 42, 54) : Color(255, 244, 246, 245)));
-                Color advBorder = customAdv
-                    ? Color(140, advAccent.GetR(), advAccent.GetG(), advAccent.GetB())
-                    : cardBorderCol;
-                FillRoundRect(g, advBtn, 6.0f * s, advFill);
-                DrawRoundRect(g, advBtn, 6.0f * s, advBorder, 1.0f * s);
-                SolidBrush advTextBrush(customAdv ? advAccent : (isDark ? Color(255, 232, 232, 238) : Color(255, 36, 40, 44)));
-                const wchar_t *advLabel = customAdv
-                    ? win_l10n::TrKey(uiLang, L"\u2022 N\u00E2ng cao \u25BE", L"\u2022 Advanced \u25BE")
-                    : win_l10n::TrKey(uiLang, L"N\u00E2ng cao \u25BE", L"Advanced \u25BE");
-                g.DrawString(advLabel, -1, &fPill, advBtn, &sfCenter, &advTextBrush);
-            }
-
-            // Filtered Clipboard conversion button (shown ONLY for VI / ES / PT / FR / DE / IT)
-            const uint32_t clipMask = vielotus_win::WindowsNativeEngine::supportedClipboardModes(
-                static_cast<vielotus_win::TypingLanguage>(activeLang)
-            );
-            if (clipMask != 0u) {
-                RectF clipBtn = M(374.0f * s, 56.0f * s, 132.0f * s, 20.0f * s);
+                // Band 1: Active language selector & right utility actions (y=77..111)
+                RectF langModePill = M(32.0f * s, 82.0f * s, 154.0f * s, 24.0f * s);
                 FillRoundRect(
-                    g, clipBtn, 6.0f * s,
-                    st->hoveredRegion == HitRegion::BtnClipboardConvert
-                        ? (isDark ? Color(255, 58, 58, 76) : Color(255, 234, 240, 238))
-                        : (isDark ? Color(255, 42, 42, 54) : Color(255, 244, 246, 245))
+                    g, langModePill, 6.5f * s,
+                    st->hoveredRegion == HitRegion::PillActiveLanguage
+                        ? Color(isDark ? 68 : 34, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
+                        : Color(isDark ? 42 : 18, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
                 );
-                DrawRoundRect(g, clipBtn, 6.0f * s, cardBorderCol, 1.0f * s);
-                g.DrawString(win_l10n::StrClipboardButton(uiLang), -1, &fSecRight, clipBtn, &sfCenter, &primaryBrush);
+                DrawRoundRect(g, langModePill, 6.5f * s, Color(isDark ? 120 : 88, blueCol.GetR(), blueCol.GetG(), blueCol.GetB()), 1.0f * s);
+                std::wstring activeLangLabel = std::wstring(win_l10n::TypingLanguageCode(activeLang))
+                    + L" \u2022 " + win_l10n::TypingLanguageNativeName(activeLang) + L" \u25BE";
+                g.DrawString(activeLangLabel.c_str(), -1, &fPill, langModePill, &sfCenter, &blueBrush);
+
+                if (activeLang == 0u) {
+                    const bool customAdv = (!st->prefs.modernOrthography || st->prefs.extendedTelexW);
+                    const bool advHovered = (st->hoveredRegion == HitRegion::BtnTypingAdvanced);
+                    RectF advBtn = M(314.0f * s, 82.0f * s, 86.0f * s, 24.0f * s);
+                    Color advFill = customAdv
+                        ? Color(advHovered ? 64 : 42, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
+                        : (advHovered
+                            ? (isDark ? Color(255, 48, 58, 55) : Color(255, 234, 240, 238))
+                            : (isDark ? Color(255, 38, 46, 44) : Color(255, 246, 247, 246)));
+                    Color advBorder = customAdv
+                        ? Color(140, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
+                        : cardBorderCol;
+                    FillRoundRect(g, advBtn, 6.5f * s, advFill);
+                    DrawRoundRect(g, advBtn, 6.5f * s, advBorder, 1.0f * s);
+                    SolidBrush advTextBrush(customAdv ? blueCol : fgPrimary);
+                    const wchar_t *advLabel = customAdv
+                        ? win_l10n::TrKey(uiLang, L"\u2022 N\u00E2ng cao \u25BE", L"\u2022 Advanced \u25BE")
+                        : win_l10n::TrKey(uiLang, L"N\u00E2ng cao \u25BE", L"Advanced \u25BE");
+                    g.DrawString(advLabel, -1, &fPill, advBtn, &sfCenter, &advTextBrush);
+                }
+
+                const uint32_t clipMask = vielotus_win::WindowsNativeEngine::supportedClipboardModes(
+                    static_cast<vielotus_win::TypingLanguage>(activeLang)
+                );
+                if (clipMask != 0u) {
+                    RectF clipBtn = M(408.0f * s, 82.0f * s, 118.0f * s, 24.0f * s);
+                    FillRoundRect(
+                        g, clipBtn, 6.5f * s,
+                        st->hoveredRegion == HitRegion::BtnClipboardConvert
+                            ? (isDark ? Color(255, 48, 58, 55) : Color(255, 234, 240, 238))
+                            : (isDark ? Color(255, 38, 46, 44) : Color(255, 246, 247, 246))
+                    );
+                    DrawRoundRect(g, clipBtn, 6.5f * s, cardBorderCol, 1.0f * s);
+                    g.DrawString(win_l10n::StrClipboardButton(uiLang), -1, &fPill, clipBtn, &sfCenter, &primaryBrush);
+                }
+
+                RectF manageBtn = M(534.0f * s, 82.0f * s, 114.0f * s, 24.0f * s);
+                FillRoundRect(
+                    g, manageBtn, 6.5f * s,
+                    st->hoveredRegion == HitRegion::BtnManageLanguages
+                        ? (isDark ? Color(255, 48, 58, 55) : Color(255, 234, 240, 238))
+                        : (isDark ? Color(255, 38, 46, 44) : Color(255, 246, 247, 246))
+                );
+                DrawRoundRect(g, manageBtn, 6.5f * s, cardBorderCol, 1.0f * s);
+                g.DrawString(win_l10n::StrManageLanguages(uiLang), -1, &fPill, manageBtn, &sfCenter, &primaryBrush);
+
+                // Hairline separator 1
+                g.DrawLine(&hairlinePen, 20.0f * s, 111.0f * s, 660.0f * s, 111.0f * s);
+
+                // Band 2: Typing Method Segmented Well + Tone-First (y=111..181)
+                if (activeLang == 0u) {
+                    // Paired segmented well for Telex / VNI
+                    RectF segWell = M(32.0f * s, 120.0f * s, 388.0f * s, 52.0f * s);
+                    FillRoundRect(g, segWell, 9.0f * s, isDark ? Color(255, 22, 27, 25) : Color(255, 241, 244, 243));
+
+                    auto drawTypingSegment = [&](float sx, bool selected, bool hovered, const WCHAR *title, const WCHAR *monoHint) {
+                        RectF segR = M(sx * s, 123.0f * s, 190.0f * s, 46.0f * s);
+                        if (selected) {
+                            FillRoundRect(g, segR, 7.0f * s, isDark ? Color(255, 35, 45, 42) : Color(255, 255, 255, 255));
+                            DrawRoundRect(g, segR, 7.0f * s, Color(isDark ? 190 : 165, blueCol.GetR(), blueCol.GetG(), blueCol.GetB()), 1.4f * s);
+                        } else if (hovered) {
+                            FillRoundRect(g, segR, 7.0f * s, isDark ? Color(255, 31, 38, 36) : Color(255, 248, 250, 249));
+                        }
+                        std::wstring head = selected ? (std::wstring(L"\u2713 ") + title) : std::wstring(title);
+                        SolidBrush headBr(selected ? blueCol : fgPrimary);
+                        g.DrawString(head.c_str(), -1, &fCardTitle, M((sx + 10.0f) * s, 126.0f * s, 170.0f * s, 20.0f * s), &sfLeft, &headBr);
+                        g.DrawString(monoHint, -1, &fMonoBadge, M((sx + 10.0f) * s, 147.0f * s, 170.0f * s, 17.0f * s), &sfLeft, &secondaryBrush);
+                    };
+
+                    drawTypingSegment(
+                        35.0f,
+                        !st->prefs.isVni,
+                        st->hoveredRegion == HitRegion::CardTelex,
+                        win_l10n::TrKey(uiLang, L"Telex", L"Telex"),
+                        L"s f r x j w \u00B7 vieetj \u2192 vi\u1EC7t"
+                    );
+                    drawTypingSegment(
+                        227.0f,
+                        st->prefs.isVni,
+                        st->hoveredRegion == HitRegion::CardVni,
+                        win_l10n::TrKey(uiLang, L"VNI", L"VNI"),
+                        L"1\u20135, 6\u20139 \u00B7 viet65 \u2192 vi\u1EC7t"
+                    );
+
+                    // Vertical hairline between paired method and independent Tone-First toggle
+                    RectF vSep = M(434.0f * s, 121.0f * s, 1.0f * s, 50.0f * s);
+                    g.DrawLine(&hairlinePen, vSep.X, vSep.Y, vSep.X, vSep.Y + vSep.Height);
+
+                    // Right ~38%: Tone-First independent toggle
+                    if (st->hoveredRegion == HitRegion::BarSenFlex) {
+                        SolidBrush hovBr(isDark ? Color(255, 36, 44, 41) : Color(255, 248, 250, 249));
+                        g.FillRectangle(&hovBr, M(435.0f * s, 111.0f * s, 225.0f * s, 70.0f * s));
+                    }
+                    g.DrawString(
+                        win_l10n::TrKey(uiLang, L"D\u1EA5u tr\u01B0\u1EDBc \u00E2m", L"Tone-First"),
+                        -1, &fTileTitle, M(448.0f * s, 125.0f * s, 152.0f * s, 20.0f * s), &sfLeft, &primaryBrush
+                    );
+                    g.DrawString(
+                        L"rrung \u2192 r\u1EE7ng",
+                        -1, &fMonoBadge, M(448.0f * s, 147.0f * s, 152.0f * s, 17.0f * s), &sfLeft, &secondaryBrush
+                    );
+                    DrawPillSwitch(g, s, canvasW, isRtl, isDark, 612.0f, 136.0f, st->prefs.senFlex, blueCol);
+                } else {
+                    const bool supportsAutoFix = (activeLang != 6u);
+                    const wchar_t *cardTitle = (activeLang == 1u)
+                        ? win_l10n::StrAutoFixLabel(uiLang)
+                        : ((activeLang == 6u) ? L"Bahasa Indonesia" : win_l10n::StrAutoAccentLabel(uiLang));
+                    const wchar_t *cardSub = (activeLang == 6u)
+                        ? win_l10n::StrIndonesianCleanSub(uiLang)
+                        : win_l10n::StrLatinAutoAccentExamples(activeLang);
+                    DrawGroupedInspectorRow(
+                        g, s, canvasW, isRtl, isDark,
+                        20.0f, 111.0f, 640.0f, 70.0f,
+                        supportsAutoFix ? st->prefs.latinAutoAccent : true,
+                        st->hoveredRegion == HitRegion::CardGlobalLatinMode,
+                        blueCol,
+                        win_l10n::TypingLanguageCode(activeLang),
+                        cardTitle,
+                        cardSub,
+                        nullptr,
+                        false,
+                        supportsAutoFix,
+                        fCardTitle, fSub, fPill, sfLeft, sfCenter
+                    );
+                }
+
+                // Hairline separator 2
+                g.DrawLine(&hairlinePen, 20.0f * s, 181.0f * s, 660.0f * s, 181.0f * s);
+
+                // Band 3: Full-width soft Emerald Smart Bilingual band (y=181..235)
+                const bool biOn = st->prefs.smartBilingual;
+                const bool biHov = (st->hoveredRegion == HitRegion::TileSmartBilingual);
+                Color biBg = biOn
+                    ? (isDark
+                        ? (biHov ? Color(255, 24, 52, 46) : Color(255, 20, 44, 39))
+                        : (biHov ? Color(255, 232, 244, 240) : Color(255, 239, 247, 244)))
+                    : (biHov
+                        ? (isDark ? Color(255, 36, 44, 41) : Color(255, 248, 250, 249))
+                        : cardCol);
+                SolidBrush biBgBrush(biBg);
+                g.FillRectangle(&biBgBrush, M(20.0f * s, 181.0f * s, 640.0f * s, 54.0f * s));
+
+                RectF biIcon = M(32.0f * s, 195.0f * s, 26.0f * s, 26.0f * s);
+                FillRoundRect(
+                    g, biIcon, 7.0f * s,
+                    biOn
+                        ? Color(isDark ? 65 : 36, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
+                        : (isDark ? Color(255, 42, 50, 47) : Color(255, 238, 241, 240))
+                );
+                SolidBrush biIconBr(biOn ? blueCol : fgSecondary);
+                g.DrawString(L"Bi", -1, &fPill, biIcon, &sfCenter, &biIconBr);
+
+                g.DrawString(
+                    win_l10n::StrSmartBilingualTitle(uiLang),
+                    -1, &fTileTitle, M(66.0f * s, 189.0f * s, 196.0f * s, 20.0f * s), &sfLeft, &primaryBrush
+                );
+                RectF recPill = M(264.0f * s, 190.0f * s, 96.0f * s, 18.0f * s);
+                FillRoundRect(
+                    g, recPill, 9.0f * s,
+                    Color(isDark ? 55 : 28, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
+                );
+                g.DrawString(
+                    win_l10n::TrKey(uiLang, L"Khuy\u00EAn d\u00F9ng", L"Recommended"),
+                    -1, &fVersion, recPill, &sfCenter, &blueBrush
+                );
+                g.DrawString(
+                    biOn ? win_l10n::StrSmartBilingualOnSub(uiLang) : win_l10n::StrSmartBilingualOffSub(uiLang),
+                    -1, &fSub, M(66.0f * s, 210.0f * s, 530.0f * s, 17.0f * s), &sfLeft, &secondaryBrush
+                );
+                DrawPillSwitch(g, s, canvasW, isRtl, isDark, 612.0f, 198.0f, biOn, blueCol);
+
+                g.ResetClip();
             }
+            DrawRoundRect(g, grp1Rect, 12.0f * s, cardBorderCol, 1.0f * s);
 
-            // Manage Languages button [Manage Languages]
-            RectF manageBtn = M(514.0f * s, 56.0f * s, 146.0f * s, 20.0f * s);
-            FillRoundRect(
-                g, manageBtn, 6.0f * s,
-                st->hoveredRegion == HitRegion::BtnManageLanguages
-                    ? (isDark ? Color(255, 58, 58, 76) : Color(255, 234, 240, 238))
-                    : (isDark ? Color(255, 42, 42, 54) : Color(255, 244, 246, 245))
-            );
-            DrawRoundRect(g, manageBtn, 6.0f * s, cardBorderCol, 1.0f * s);
-            g.DrawString(win_l10n::StrManageLanguages(uiLang), -1, &fSecRight, manageBtn, &sfCenter, &primaryBrush);
-
-            if (activeLang == 0u) {
-                DrawHeroInputCard(
-                    g, s, canvasW, isRtl, isDark, 20.0f, 82.0f, 204.0f, 72.0f,
-                    !st->prefs.isVni,
-                    st->hoveredRegion == HitRegion::CardTelex,
-                    L"TX",
-                    win_l10n::TrKey(uiLang, L"Chu\u1EA9n Telex", L"Telex"),
-                    L"s f r x j w",
-                    L"vieetj \u2192 vi\u1EC7t",
-                    fCardTitle, fMonoBadge, fSub, sfLeft, sfCenter
-                );
-
-                DrawHeroInputCard(
-                    g, s, canvasW, isRtl, isDark, 238.0f, 82.0f, 204.0f, 72.0f,
-                    st->prefs.isVni,
-                    st->hoveredRegion == HitRegion::CardVni,
-                    L"19",
-                    win_l10n::TrKey(uiLang, L"Chu\u1EA9n VNI", L"VNI"),
-                    L"1\u20135 \u2022 6\u20139",
-                    L"viet65 \u2192 vi\u1EC7t",
-                    fCardTitle, fMonoBadge, fSub, sfLeft, sfCenter
-                );
-
-                DrawHeroInputCard(
-                    g, s, canvasW, isRtl, isDark, 456.0f, 82.0f, 204.0f, 72.0f,
-                    st->prefs.senFlex,
-                    st->hoveredRegion == HitRegion::BarSenFlex,
-                    L"\u2726",
-                    win_l10n::TrKey(uiLang, L"D\u1EA5u tr\u01B0\u1EDBc \u00E2m", L"Tone-First"),
-                    L"rrung \u2192 r\u1EE7ng",
-                    st->prefs.senFlex
-                        ? win_l10n::TrKey(uiLang, L"\u0110ang b\u1EADt", L"On")
-                        : win_l10n::TrKey(uiLang, L"\u0110ang t\u1EAFt", L"Off"),
-                    fCardTitle, fMonoBadge, fSub, sfLeft, sfCenter
-                );
-            } else {
-                const bool supportsAutoFix = (activeLang != 6u);
-                const wchar_t *cardTitle = (activeLang == 1u)
-                    ? win_l10n::StrAutoFixLabel(uiLang)
-                    : ((activeLang == 6u) ? L"Bahasa Indonesia" : win_l10n::StrAutoAccentLabel(uiLang));
-                const wchar_t *cardSub = (activeLang == 6u)
-                    ? win_l10n::StrIndonesianCleanSub(uiLang)
-                    : win_l10n::StrLatinAutoAccentExamples(activeLang);
-                DrawBentoFeatureTile(
-                    g, s, canvasW, isRtl, isDark, 20.0f, 82.0f, 640.0f, 72.0f,
-                    supportsAutoFix ? st->prefs.latinAutoAccent : true,
-                    st->hoveredRegion == HitRegion::CardGlobalLatinMode,
-                    blueCol,
-                    win_l10n::TypingLanguageCode(activeLang),
-                    cardTitle,
-                    cardSub,
-                    win_l10n::TypingLanguageNativeName(activeLang),
-                    supportsAutoFix,
-                    fCardTitle, fSub, fPill, sfLeft, sfCenter
-                );
-            }
-
+            // Section 2 heading + optional semantic amber conflict badge
             g.DrawString(
                 win_l10n::StrSectionUtilities(uiLang),
-                -1, &fSecHdr, M(20.0f * s, 160.0f * s, 316.0f * s, 17.0f * s), &sfLeft, &secondaryBrush
+                -1, &fSecRight, M(22.0f * s, 243.0f * s, 316.0f * s, 16.0f * s), &sfLeft, &secondaryBrush
             );
             if (!st->conflictImeSummary.empty()) {
                 bool hov = (st->hoveredRegion == HitRegion::BadgeImeConflict);
@@ -1632,7 +1698,7 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
                     : (hov ? Color(255, 238, 198) : Color(255, 246, 224));
                 Color warnBorder = st->isDark ? Color(200, 255, 185, 45) : Color(217, 119, 6);
                 Color warnText = st->isDark ? Color(255, 214, 92) : Color(161, 78, 0);
-                RectF badgeRect = M(340.0f * s, 158.0f * s, 320.0f * s, 20.0f * s);
+                RectF badgeRect = M(340.0f * s, 241.0f * s, 320.0f * s, 20.0f * s);
                 FillRoundRect(g, badgeRect, 6.0f * s, warnBg);
                 DrawRoundRect(g, badgeRect, 6.0f * s, warnBorder, 1.0f);
                 SolidBrush warnBrush(warnText);
@@ -1651,210 +1717,236 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
                 );
                 g.DrawString(
                     warnMsg.c_str(), -1, &fSecRight,
-                    M(346.0f * s, 158.0f * s, 308.0f * s, 20.0f * s), &sfWarn, &warnBrush
+                    M(346.0f * s, 241.0f * s, 308.0f * s, 20.0f * s), &sfWarn, &warnBrush
                 );
             }
 
-            DrawBentoFeatureTile(
-                g, s, canvasW, isRtl, isDark, 20.0f, 180.0f, 314.0f, 66.0f,
-                st->prefs.macroEnabled,
-                st->hoveredRegion == HitRegion::TileMacroToggle || st->hoveredRegion == HitRegion::BtnMacroManage,
-                indigoCol,
-                L"GT",
-                win_l10n::TrKey(uiLang, L"B\u1EA3ng g\u00F5 t\u1EAFt (Macro)", L"Text Shortcuts"),
-                st->prefs.macroEnabled
-                    ? win_l10n::TrKey(uiLang, L"\u0110ang b\u1EADt \u2022 T\u1EF1 bung c\u1EE5m t\u1EEB vi\u1EBFt t\u1EAFt", L"On \u2022 Auto-expand abbreviations")
-                    : win_l10n::TrKey(uiLang, L"\u0110ang t\u1EAFt \u2022 B\u1EA5m c\u00F4ng t\u1EAFc \u0111\u1EC3 b\u1EADt", L"Off \u2022 Click switch to enable"),
-                win_l10n::TrKey(uiLang, L"Qu\u1EA3n l\u00FD \u2197", L"Manage \u2197"),
-                true,
-                fTileTitle, fSub, fPill, sfLeft, sfCenter
-            );
+            // =========================================================================
+            // GROUP 2 LEFT PANEL: Gõ tắt & Mẫu câu | Chế độ Code | Tốc gõ phụ âm
+            // =========================================================================
+            RectF leftPanel = M(20.0f * s, 264.0f * s, 314.0f * s, 204.0f * s);
+            FillRoundRect(g, RectF(leftPanel.X, leftPanel.Y + 1.0f * s, leftPanel.Width, leftPanel.Height), 12.0f * s, Color(10, 0, 0, 0));
+            FillRoundRect(g, leftPanel, 12.0f * s, cardCol);
+            {
+                GraphicsPath leftPath;
+                AddRoundRectPath(leftPath, leftPanel, 12.0f * s);
+                g.SetClip(&leftPath);
 
-            DrawBentoFeatureTile(
-                g, s, canvasW, isRtl, isDark, 346.0f, 180.0f, 314.0f, 66.0f,
-                st->prefs.developerMode,
-                st->hoveredRegion == HitRegion::TileDevMode,
-                tealCol,
-                L"<>",
-                win_l10n::TrKey(uiLang, L"Ch\u1EBF \u0111\u1ED9 Code / IDE", L"Code / IDE Mode"),
-                st->prefs.developerMode
-                    ? ((activeLang == 0u)
-                        ? win_l10n::TrKey(uiLang, L"T\u1EF1 ng\u1EAFt d\u1EA5u trong c\u1EB7p `code` & CLI", L"Auto-pause tones in `code` & CLI")
-                        : win_l10n::TrKey(uiLang, L"T\u1EF1 t\u1EA1m ng\u1EAFt x\u1EED l\u00FD trong `code` & CLI", L"Auto-pause processing in `code` & CLI"))
-                    : win_l10n::TrKey(uiLang, L"G\u00F5 \u0111a ng\u00F4n ng\u1EEF ti\u00EAu chu\u1EA9n", L"Standard multilingual typing"),
-                nullptr,
-                true,
-                fTileTitle, fSub, fPill, sfLeft, sfCenter
-            );
-
-            const bool showQuickConsonants = vielotus_tsf_guard::ShouldShowVietnameseQuickConsonantsTile(activeLang);
-            if (showQuickConsonants) {
-                bool anyChipActive = st->prefs.quickTelex || st->prefs.relaxedCoda;
-                bool tileHovered = (st->hoveredRegion == HitRegion::ChipQuickTelex || st->hoveredRegion == HitRegion::ChipRelaxedCoda);
-                Color orangeAcc = isDark ? Color(255, 251, 146, 60) : Color(255, 234, 88, 12);
-                Color tileFill = tileHovered
-                    ? (isDark ? Color(255, 44, 44, 58) : Color(255, 250, 250, 253))
-                    : cardCol;
-                Color tileBorder = anyChipActive
-                    ? Color(isDark ? 165 : 130, orangeAcc.GetR(), orangeAcc.GetG(), orangeAcc.GetB())
-                    : cardBorderCol;
-                DrawCard(g, M(20.0f * s, 256.0f * s, 314.0f * s, 66.0f * s), 12.0f * s, tileFill, tileBorder, 1.1f * s);
-
-                RectF iconBox = M(32.0f * s, 265.0f * s, 24.0f * s, 24.0f * s);
-                FillRoundRect(
-                    g, iconBox, 6.5f * s,
-                    anyChipActive ? Color(isDark ? 55 : 38, orangeAcc.GetR(), orangeAcc.GetG(), orangeAcc.GetB()) : (isDark ? Color(255, 48, 48, 62) : Color(255, 238, 238, 243))
+                // Row 1: Text Shortcuts (explicit Manage button + Switch)
+                DrawGroupedInspectorRow(
+                    g, s, canvasW, isRtl, isDark,
+                    20.0f, 264.0f, 314.0f, 68.0f,
+                    st->prefs.macroEnabled,
+                    st->hoveredRegion == HitRegion::TileMacroToggle || st->hoveredRegion == HitRegion::BtnMacroManage,
+                    blueCol,
+                    L"GT",
+                    win_l10n::TrKey(uiLang, L"G\u00F5 t\u1EAFt & M\u1EABu c\u00E2u", L"Text Shortcuts"),
+                    st->prefs.macroEnabled
+                        ? win_l10n::TrKey(uiLang, L"\u0110ang b\u1EADt \u2022 T\u1EF1 bung vi\u1EBFt t\u1EAFt", L"On \u2022 Auto-expand")
+                        : win_l10n::TrKey(uiLang, L"\u0110ang t\u1EAFt \u2022 B\u1EA5m \u0111\u1EC3 b\u1EADt", L"Off \u2022 Click to enable"),
+                    win_l10n::TrKey(uiLang, L"Qu\u1EA3n l\u00FD", L"Manage"),
+                    st->hoveredRegion == HitRegion::BtnMacroManage,
+                    true,
+                    fTileTitle, fSub, fPill, sfLeft, sfCenter
                 );
-                SolidBrush iconBr(anyChipActive ? orangeAcc : fgSecondary);
-                g.DrawString(L"\u26A1", -1, &fPill, iconBox, &sfCenter, &iconBr);
+                g.DrawLine(&hairlinePen, 20.0f * s, 332.0f * s, 334.0f * s, 332.0f * s);
+
+                // Row 2: Code / IDE Mode
+                DrawGroupedInspectorRow(
+                    g, s, canvasW, isRtl, isDark,
+                    20.0f, 332.0f, 314.0f, 68.0f,
+                    st->prefs.developerMode,
+                    st->hoveredRegion == HitRegion::TileDevMode,
+                    blueCol,
+                    L"<>",
+                    win_l10n::TrKey(uiLang, L"Ch\u1EBF \u0111\u1ED9 Code / IDE", L"Code / IDE Mode"),
+                    st->prefs.developerMode
+                        ? win_l10n::TrKey(uiLang, L"T\u1EF1 ng\u1EAFt d\u1EA5u trong `code` & CLI", L"Pause tones in `code` & CLI")
+                        : win_l10n::TrKey(uiLang, L"G\u00F5 \u0111a ng\u00F4n ng\u1EEF ti\u00EAu chu\u1EA9n", L"Standard multilingual typing"),
+                    nullptr,
+                    false,
+                    true,
+                    fTileTitle, fSub, fPill, sfLeft, sfCenter
+                );
+                g.DrawLine(&hairlinePen, 20.0f * s, 400.0f * s, 334.0f * s, 400.0f * s);
+
+                // Row 3: Quick Consonants (multi-select Emerald checkmark pills)
+                const bool showQuickConsonants = vielotus_tsf_guard::ShouldShowVietnameseQuickConsonantsTile(activeLang);
+                const bool anyConsonantActive = showQuickConsonants && (st->prefs.quickTelex || st->prefs.relaxedCoda);
+                RectF qcIcon = M(32.0f * s, 408.0f * s, 20.0f * s, 20.0f * s);
+                FillRoundRect(
+                    g, qcIcon, 5.5f * s,
+                    anyConsonantActive
+                        ? Color(isDark ? 48 : 30, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
+                        : (isDark ? Color(255, 40, 48, 45) : Color(255, 240, 242, 241))
+                );
+                SolidBrush qcIconBr(anyConsonantActive ? blueCol : fgSecondary);
+                g.DrawString(L"\u26A1", -1, &fVersion, qcIcon, &sfCenter, &qcIconBr);
 
                 g.DrawString(
-                    win_l10n::TrKey(uiLang, L"T\u1ED1c g\u00F5 ph\u1EE5 \u00E2m nhanh", L"Quick Consonants"),
-                    -1, &fTileTitle, M(62.0f * s, 266.0f * s, 218.0f * s, 20.0f * s), &sfLeft, &primaryBrush
+                    win_l10n::TrKey(uiLang, L"T\u1ED1c g\u00F5 ph\u1EE5 \u00E2m", L"Quick Consonants"),
+                    -1, &fTileTitle, M(58.0f * s, 408.0f * s, 224.0f * s, 20.0f * s), &sfLeft,
+                    showQuickConsonants ? &primaryBrush : &secondaryBrush
                 );
-                RectF viTagRect = M(292.0f * s, 267.0f * s, 30.0f * s, 18.0f * s);
-                FillRoundRect(g, viTagRect, 9.0f * s, isDark ? Color(255, 48, 48, 62) : Color(255, 236, 236, 242));
-                g.DrawString(L"VI", -1, &fPill, viTagRect, &sfCenter, &secondaryBrush);
+                RectF viTagRect = M(294.0f * s, 409.0f * s, 28.0f * s, 17.0f * s);
+                FillRoundRect(g, viTagRect, 8.5f * s, isDark ? Color(255, 40, 48, 45) : Color(255, 238, 241, 240));
+                g.DrawString(L"VI", -1, &fVersion, viTagRect, &sfCenter, &secondaryBrush);
 
-                auto drawConsonantChip = [&](float cx, const WCHAR *label, bool active, bool hovered) {
-                    RectF chipRect = M(cx * s, 291.0f * s, 140.0f * s, 23.0f * s);
-                    Color cFill = active
-                        ? Color(isDark ? 58 : 38, orangeAcc.GetR(), orangeAcc.GetG(), orangeAcc.GetB())
-                        : (hovered
-                            ? (isDark ? Color(255, 56, 56, 72) : Color(255, 234, 234, 240))
-                            : (isDark ? Color(255, 46, 46, 60) : Color(255, 242, 242, 247)));
-                    Color cBorder = active
-                        ? Color(190, orangeAcc.GetR(), orangeAcc.GetG(), orangeAcc.GetB())
-                        : (isDark ? Color(255, 70, 70, 88) : Color(255, 222, 222, 228));
-                    FillRoundRect(g, chipRect, 6.5f * s, cFill);
-                    DrawRoundRect(g, chipRect, 6.5f * s, cBorder, 1.0f * s);
-                    SolidBrush cText(active ? orangeAcc : fgSecondary);
-                    g.DrawString(label, -1, &fPill, chipRect, &sfCenter, &cText);
-                };
+                if (showQuickConsonants) {
+                    DrawMultiSelectPill(
+                        g, s, canvasW, isRtl, isDark,
+                        32.0f, 435.0f, 140.0f, 23.0f,
+                        win_l10n::TrKey(uiLang, L"\u0110\u1EA7u (cc/gg/qq)", L"Initial (cc/gg/qq)"),
+                        st->prefs.quickTelex,
+                        st->hoveredRegion == HitRegion::ChipQuickTelex,
+                        blueCol, fPill, sfCenter
+                    );
+                    DrawMultiSelectPill(
+                        g, s, canvasW, isRtl, isDark,
+                        182.0f, 435.0f, 140.0f, 23.0f,
+                        win_l10n::TrKey(uiLang, L"Cu\u1ED1i (-g/-h/-k)", L"Final (-g/-h/-k)"),
+                        st->prefs.relaxedCoda,
+                        st->hoveredRegion == HitRegion::ChipRelaxedCoda,
+                        blueCol, fPill, sfCenter
+                    );
+                } else {
+                    g.DrawString(
+                        win_l10n::TrKey(uiLang, L"Ch\u1EC9 \u00E1p d\u1EE5ng khi g\u00F5 Ti\u1EBFng Vi\u1EC7t", L"Applies to Vietnamese typing only"),
+                        -1, &fSub, M(32.0f * s, 436.0f * s, 290.0f * s, 18.0f * s), &sfLeft, &secondaryBrush
+                    );
+                }
 
-                drawConsonantChip(32.0f, win_l10n::TrKey(uiLang, L"\u0110\u1EA7u (cc/gg/qq)", L"Initial (cc/gg/qq)"), st->prefs.quickTelex, st->hoveredRegion == HitRegion::ChipQuickTelex);
-                drawConsonantChip(182.0f, win_l10n::TrKey(uiLang, L"Cu\u1ED1i (-g/-h/-k)", L"Final (-g/-h/-k)"), st->prefs.relaxedCoda, st->hoveredRegion == HitRegion::ChipRelaxedCoda);
+                g.ResetClip();
             }
+            DrawRoundRect(g, leftPanel, 12.0f * s, cardBorderCol, 1.0f * s);
 
-            Color greenAcc = isDark ? Color(255, 74, 222, 128) : Color(255, 22, 163, 74);
-            DrawBentoFeatureTile(
-                g, s, canvasW, isRtl, isDark,
-                showQuickConsonants ? 346.0f : 20.0f,
-                256.0f,
-                showQuickConsonants ? 314.0f : 640.0f,
-                66.0f,
-                st->prefs.startWithWindows,
-                st->hoveredRegion == HitRegion::TileStartWithWindows,
-                greenAcc,
-                L"SV",
-                win_l10n::TrKey(uiLang, L"Kh\u1EDFi \u0111\u1ED9ng c\u00F9ng h\u1EC7 th\u1ED1ng", L"Start with Windows"),
-                st->prefs.startWithWindows
-                    ? win_l10n::TrKey(uiLang, L"T\u1EF1 \u0111\u1ED9ng b\u1EADt khi m\u1EDF m\u00E1y (Auto) \u2022 Thu\u1EA7n TSF", L"Auto-enable on sign-in (Auto) \u2022 Pure TSF")
-                    : win_l10n::TrKey(uiLang, L"\u0110ang t\u1EAFt \u2022 B\u1EA5m c\u00F4ng t\u1EAFc \u0111\u1EC3 b\u1EADt t\u1EF1 \u0111\u1ED9ng", L"Off \u2022 Click switch to enable"),
-                st->prefs.startWithWindows ? L"AUTO" : win_l10n::TrKey(uiLang, L"T\u1EAET", L"OFF"),
-                true,
-                fTileTitle, fSub, fPill, sfLeft, sfCenter
-            );
+            // =========================================================================
+            // GROUP 2 RIGHT PANEL: Ẩn gạch chân | Phím tắt & theo app | Khởi động
+            // =========================================================================
+            RectF rightPanel = M(346.0f * s, 264.0f * s, 314.0f * s, 204.0f * s);
+            FillRoundRect(g, RectF(rightPanel.X, rightPanel.Y + 1.0f * s, rightPanel.Width, rightPanel.Height), 12.0f * s, Color(10, 0, 0, 0));
+            FillRoundRect(g, rightPanel, 12.0f * s, cardCol);
+            {
+                GraphicsPath rightPath;
+                AddRoundRectPath(rightPath, rightPanel, 12.0f * s);
+                g.SetClip(&rightPath);
 
-            DrawBentoFeatureTile(
-                g, s, canvasW, isRtl, isDark, 20.0f, 332.0f, 314.0f, 62.0f,
-                st->prefs.smartBilingual,
-                st->hoveredRegion == HitRegion::TileSmartBilingual,
-                tealCol,
-                L"Bi",
-                win_l10n::StrSmartBilingualTitle(uiLang),
-                st->prefs.smartBilingual
-                    ? win_l10n::StrSmartBilingualOnSub(uiLang)
-                    : win_l10n::StrSmartBilingualOffSub(uiLang),
-                nullptr,
-                true,
-                fTileTitle, fSub, fPill, sfLeft, sfCenter
-            );
+                // Row 1: Hide Underline (Direct Mode / TSF)
+                const wchar_t *hideUlSub = nullptr;
+                if (activeLang == 0u) {
+                    hideUlSub = st->prefs.hideUnderline
+                        ? win_l10n::TrKey(uiLang, L"Direct Mode \u2022 Kh\u00F4ng g\u1EA1ch ch\u00E2n", L"Direct Mode \u2022 Zero underline")
+                        : win_l10n::TrKey(uiLang, L"G\u1EA1ch ch\u00E2n TSF truy\u1EC1n th\u1ED1ng", L"Traditional TSF underline");
+                } else {
+                    hideUlSub = st->prefs.hideUnderline
+                        ? win_l10n::TrKey(uiLang, L"Ti\u1EBFng Vi\u1EC7t \u2022 Direct Mode", L"Vietnamese \u2022 Direct Mode")
+                        : win_l10n::TrKey(uiLang, L"Ti\u1EBFng Vi\u1EC7t \u2022 TSF m\u1EB7c \u0111\u1ECBnh", L"Vietnamese \u2022 Standard TSF");
+                }
+                DrawGroupedInspectorRow(
+                    g, s, canvasW, isRtl, isDark,
+                    346.0f, 264.0f, 314.0f, 68.0f,
+                    st->prefs.hideUnderline,
+                    st->hoveredRegion == HitRegion::TileHideUnderline,
+                    blueCol,
+                    L"Aa",
+                    win_l10n::TrKey(uiLang, L"\u1EA8n g\u1EA1ch ch\u00E2n khi g\u00F5", L"Hide Underline"),
+                    hideUlSub,
+                    nullptr,
+                    false,
+                    true,
+                    fTileTitle, fSub, fPill, sfLeft, sfCenter
+                );
+                g.DrawLine(&hairlinePen, 346.0f * s, 332.0f * s, 660.0f * s, 332.0f * s);
 
-            const wchar_t *hideUlSub = nullptr;
-            if (activeLang == 0u) {
-                hideUlSub = st->prefs.hideUnderline
-                    ? win_l10n::TrKey(uiLang, L"\u0110ang b\u1EADt \u2022 G\u00F5 tr\u1EF1c ti\u1EBFp kh\u00F4ng g\u1EA1ch ch\u00E2n", L"On \u2022 Direct typing without underline")
-                    : win_l10n::TrKey(uiLang, L"\u0110ang t\u1EAFt \u2022 G\u1EA1ch ch\u00E2n TSF truy\u1EC1n th\u1ED1ng", L"Off \u2022 Traditional TSF underline");
-            } else {
-                hideUlSub = st->prefs.hideUnderline
-                    ? win_l10n::TrKey(uiLang, L"Cho Ti\u1EBFng Vi\u1EC7t \u2022 \u0110ang b\u1EADt (Direct)", L"For Vietnamese \u2022 On (Direct)")
-                    : win_l10n::TrKey(uiLang, L"Cho Ti\u1EBFng Vi\u1EC7t \u2022 \u0110ang t\u1EAFt (TSF)", L"For Vietnamese \u2022 Off (TSF)");
+                // Row 2: Hotkey & Per-App Memory (2 inline multi-select Emerald pills)
+                const bool hotkeyEnabled = (st->prefs.toggleHotkeyMode == 0u);
+                const bool anySysPillActive = hotkeyEnabled || st->prefs.perAppLanguageMemory;
+                RectF hkIcon = M(358.0f * s, 340.0f * s, 20.0f * s, 20.0f * s);
+                FillRoundRect(
+                    g, hkIcon, 5.5f * s,
+                    anySysPillActive
+                        ? Color(isDark ? 48 : 30, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
+                        : (isDark ? Color(255, 40, 48, 45) : Color(255, 240, 242, 241))
+                );
+                SolidBrush hkIconBr(anySysPillActive ? blueCol : fgSecondary);
+                g.DrawString(L"HK", -1, &fVersion, hkIcon, &sfCenter, &hkIconBr);
+
+                g.DrawString(
+                    win_l10n::TrKey(uiLang, L"Ph\u00EDm t\u1EAFt & theo \u1EE9ng d\u1EE5ng", L"Shortcut & per-app"),
+                    -1, &fTileTitle, M(384.0f * s, 340.0f * s, 262.0f * s, 20.0f * s), &sfLeft, &primaryBrush
+                );
+                DrawMultiSelectPill(
+                    g, s, canvasW, isRtl, isDark,
+                    358.0f, 367.0f, 140.0f, 23.0f,
+                    L"Ctrl+Space",
+                    hotkeyEnabled,
+                    st->hoveredRegion == HitRegion::TileToggleHotkey,
+                    blueCol, fPill, sfCenter
+                );
+                DrawMultiSelectPill(
+                    g, s, canvasW, isRtl, isDark,
+                    508.0f, 367.0f, 140.0f, 23.0f,
+                    win_l10n::TrKey(uiLang, L"Nh\u1EDB theo app", L"Per-app"),
+                    st->prefs.perAppLanguageMemory,
+                    st->hoveredRegion == HitRegion::TilePerAppLanguage,
+                    blueCol, fPill, sfCenter
+                );
+                g.DrawLine(&hairlinePen, 346.0f * s, 400.0f * s, 660.0f * s, 400.0f * s);
+
+                // Row 3: Launch with Windows
+                DrawGroupedInspectorRow(
+                    g, s, canvasW, isRtl, isDark,
+                    346.0f, 400.0f, 314.0f, 68.0f,
+                    st->prefs.startWithWindows,
+                    st->hoveredRegion == HitRegion::TileStartWithWindows,
+                    blueCol,
+                    L"\u21BB",
+                    win_l10n::TrKey(uiLang, L"Kh\u1EDFi \u0111\u1ED9ng c\u00F9ng Windows", L"Launch with Windows"),
+                    st->prefs.startWithWindows
+                        ? win_l10n::TrKey(uiLang, L"T\u1EF1 \u0111\u1ED9ng s\u1EB5n s\u00E0ng \u2022 Thu\u1EA7n TSF", L"Auto-ready on sign-in \u2022 Pure TSF")
+                        : win_l10n::TrKey(uiLang, L"\u0110ang t\u1EAFt \u2022 B\u1EA5m \u0111\u1EC3 b\u1EADt", L"Off \u2022 Click to enable"),
+                    nullptr,
+                    false,
+                    true,
+                    fTileTitle, fSub, fPill, sfLeft, sfCenter
+                );
+
+                g.ResetClip();
             }
-            DrawBentoFeatureTile(
-                g, s, canvasW, isRtl, isDark, 346.0f, 332.0f, 314.0f, 62.0f,
-                st->prefs.hideUnderline,
-                st->hoveredRegion == HitRegion::TileHideUnderline,
-                blueCol,
-                L"Aa",
-                win_l10n::TrKey(uiLang, L"\u1EA8n g\u1EA1ch ch\u00E2n khi g\u00F5", L"Hide Underline"),
-                hideUlSub,
-                nullptr,
-                true,
-                fTileTitle, fSub, fPill, sfLeft, sfCenter
-            );
+            DrawRoundRect(g, rightPanel, 12.0f * s, cardBorderCol, 1.0f * s);
 
-            const bool hotkeyEnabled = (st->prefs.toggleHotkeyMode == 0u);
-            DrawBentoFeatureTile(
-                g, s, canvasW, isRtl, isDark, 20.0f, 404.0f, 314.0f, 62.0f,
-                hotkeyEnabled,
-                st->hoveredRegion == HitRegion::TileToggleHotkey,
-                indigoCol,
-                L"HK",
-                win_l10n::StrToggleHotkeyTitle(uiLang),
-                hotkeyEnabled
-                    ? win_l10n::StrToggleHotkeyOnSub(uiLang)
-                    : win_l10n::StrToggleHotkeyOffSub(uiLang),
-                nullptr,
-                true,
-                fTileTitle, fSub, fPill, sfLeft, sfCenter
-            );
-
-            DrawBentoFeatureTile(
-                g, s, canvasW, isRtl, isDark, 346.0f, 404.0f, 314.0f, 62.0f,
-                st->prefs.perAppLanguageMemory,
-                st->hoveredRegion == HitRegion::TilePerAppLanguage,
-                tealCol,
-                L"APP",
-                win_l10n::StrPerAppLangTitle(uiLang),
-                st->prefs.perAppLanguageMemory
-                    ? win_l10n::StrPerAppLangOnSub(uiLang)
-                    : win_l10n::StrPerAppLangOffSub(uiLang),
-                nullptr,
-                true,
-                fTileTitle, fSub, fPill, sfLeft, sfCenter
-            );
-
-            RectF stripRect = M(20.0f * s, 476.0f * s, 640.0f * s, 40.0f * s);
+            // =========================================================================
+            // LIVE SCRATCHPAD (y=478..518, aligned with hTestEdit at y=487)
+            // =========================================================================
+            RectF stripRect = M(20.0f * s, 478.0f * s, 640.0f * s, 40.0f * s);
             DrawCard(
                 g, stripRect, 10.0f * s,
                 cardCol,
-                isDark ? Color(255, 72, 76, 130) : Color(255, 198, 202, 248),
-                1.1f * s
+                cardBorderCol,
+                1.0f * s
             );
 
-            SolidBrush indigoBrush(indigoCol);
             g.DrawString(
                 win_l10n::TrKey(uiLang, L"\u2726 Th\u1EED g\u00F5:", L"\u2726 Test:"),
-                -1, &fBodyBold, M(32.0f * s, 476.0f * s, 76.0f * s, 40.0f * s), &sfLeft, &indigoBrush
+                -1, &fBodyBold, M(32.0f * s, 478.0f * s, 76.0f * s, 40.0f * s), &sfLeft, &blueBrush
             );
             if (!st->hTestEdit) {
                 g.DrawString(
                     st->prefs.isVni
                         ? L"tru7o7ng3 \u2192 tr\u01B0\u1EDFng \u2022 12ha2 \u2192 12h\u00E0 \u2022 window user"
                         : L"truowngr \u2192 tr\u01B0\u1EDFng \u2022 12haf \u2192 12h\u00E0 \u2022 window user",
-                    -1, &fSub, M(110.0f * s, 476.0f * s, 476.0f * s, 40.0f * s), &sfLeft, &secondaryBrush
+                    -1, &fSub, M(110.0f * s, 478.0f * s, 476.0f * s, 40.0f * s), &sfLeft, &secondaryBrush
                 );
             }
 
-            RectF clearBtn = M(594.0f * s, 483.0f * s, 56.0f * s, 26.0f * s);
+            RectF clearBtn = M(594.0f * s, 485.0f * s, 56.0f * s, 26.0f * s);
             FillRoundRect(
                 g, clearBtn, 6.5f * s,
                 st->hoveredRegion == HitRegion::BtnClearTestEdit
-                    ? (isDark ? Color(255, 58, 58, 76) : Color(255, 232, 234, 244))
-                    : (isDark ? Color(255, 46, 46, 60) : Color(255, 242, 242, 247))
+                    ? (isDark ? Color(255, 48, 58, 55) : Color(255, 234, 240, 238))
+                    : (isDark ? Color(255, 38, 46, 44) : Color(255, 244, 246, 245))
             );
-            DrawRoundRect(g, clearBtn, 6.5f * s, isDark ? Color(255, 70, 70, 88) : Color(255, 220, 220, 228), 1.0f * s);
+            DrawRoundRect(g, clearBtn, 6.5f * s, cardBorderCol, 1.0f * s);
             g.DrawString(win_l10n::TrKey(uiLang, L"Xo\u00E1 th\u1EED", L"Clear"), -1, &fPill, clearBtn, &sfCenter, &secondaryBrush);
         } else {
             SolidBrush indigoBrush(indigoCol);
@@ -4250,7 +4342,7 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
         DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &darkTitle, sizeof(darkTitle));
 
         float s = st->dpiScale;
-        st->hEditBgBrush = CreateSolidBrush(st->isDark ? RGB(35, 35, 46) : RGB(255, 255, 255));
+        st->hEditBgBrush = CreateSolidBrush(st->isDark ? RGB(30, 36, 34) : RGB(255, 255, 255));
         st->hEditFont = CreateFontW(
             -static_cast<int>(13.0f * s + 0.5f), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
@@ -4434,7 +4526,7 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
             st->isDark = IsWindowsDarkMode();
             if (st->isDark != oldDark) {
                 if (st->hEditBgBrush) DeleteObject(st->hEditBgBrush);
-                st->hEditBgBrush = CreateSolidBrush(st->isDark ? RGB(35, 35, 46) : RGB(255, 255, 255));
+                st->hEditBgBrush = CreateSolidBrush(st->isDark ? RGB(30, 36, 34) : RGB(255, 255, 255));
                 BOOL darkTitle = st->isDark ? TRUE : FALSE;
                 DwmSetWindowAttribute(hwnd, 20, &darkTitle, sizeof(darkTitle));
             }
@@ -4673,7 +4765,7 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
                         win_l10n::TypingLanguageNativeName(i)
                     );
                 }
-                POINT ptScreen{ static_cast<LONG>(166.0f * st->dpiScale), static_cast<LONG>(76.0f * st->dpiScale) };
+                POINT ptScreen{ static_cast<LONG>(32.0f * st->dpiScale), static_cast<LONG>(107.0f * st->dpiScale) };
                 ClientToScreen(hwnd, &ptScreen);
                 const UINT rtlMenuFlag = win_l10n::IsRtlUiLanguage(win_l10n::ResolveUiLanguage(st->prefs.uiLanguage)) ? TPM_LAYOUTRTL : 0u;
                 UINT cmd = static_cast<UINT>(TrackPopupMenuEx(hMenu, TPM_NONOTIFY | TPM_RETURNCMD | rtlMenuFlag, ptScreen.x, ptScreen.y, hwnd, nullptr));
@@ -4713,7 +4805,7 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
                         win_l10n::TypingLanguageNativeName(i)
                     );
                 }
-                POINT ptScreen{ static_cast<LONG>(514.0f * st->dpiScale), static_cast<LONG>(76.0f * st->dpiScale) };
+                POINT ptScreen{ static_cast<LONG>(534.0f * st->dpiScale), static_cast<LONG>(107.0f * st->dpiScale) };
                 ClientToScreen(hwnd, &ptScreen);
                 const UINT rtlMenuFlag = win_l10n::IsRtlUiLanguage(win_l10n::ResolveUiLanguage(st->prefs.uiLanguage)) ? TPM_LAYOUTRTL : 0u;
                 UINT cmd = static_cast<UINT>(TrackPopupMenuEx(hMenu, TPM_NONOTIFY | TPM_RETURNCMD | rtlMenuFlag, ptScreen.x, ptScreen.y, hwnd, nullptr));
@@ -4771,7 +4863,7 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
                         addClip(7u, 308u, win_l10n::StrClipboardToTcvn3Menu(uiLang));
                         addClip(8u, 309u, win_l10n::StrClipboardToVniMenu(uiLang));
                     }
-                    POINT ptScreen{ static_cast<LONG>(374.0f * st->dpiScale), static_cast<LONG>(76.0f * st->dpiScale) };
+                    POINT ptScreen{ static_cast<LONG>(408.0f * st->dpiScale), static_cast<LONG>(107.0f * st->dpiScale) };
                     ClientToScreen(hwnd, &ptScreen);
                     const UINT rtlMenuFlag = win_l10n::IsRtlUiLanguage(uiLang) ? TPM_LAYOUTRTL : 0u;
                     UINT cmd = static_cast<UINT>(TrackPopupMenuEx(hMenu, TPM_NONOTIFY | TPM_RETURNCMD | rtlMenuFlag, ptScreen.x, ptScreen.y, hwnd, nullptr));

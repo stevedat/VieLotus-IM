@@ -5801,28 +5801,32 @@ except Exception:
 
 if DARK:
     P = {
-        "win_bg": "#141419",
-        "bar_bg": "#1c1c24",
-        "bar_border": "#2e2e3a",
-        "card_bg": "#23232e",
-        "card_hover": "#2a2a38",
-        "card_border": "#383848",
-        "card_active_bg": "#122e28",
+        "win_bg": "#151918",
+        "bar_bg": "#1c211f",
+        "bar_border": "#28312e",
+        "card_bg": "#1e2422",
+        "card_hover": "#252d2a",
+        "card_border": "#2c3632",
+        "card_active_bg": "#142c27",
         "card_active_border": "#76dfb8",
-        "seg_track": "#292936",
-        "seg_active_bg": "#3a3a4c",
-        "seg_active_border": "#525268",
-        "fg_primary": "#f5f5f7",
-        "fg_secondary": "#a1a1aa",
+        "hairline": "#28312e",
+        "seg_track": "#161b1a",
+        "seg_active_bg": "#252f2c",
+        "seg_active_border": "#76dfb8",
+        "fg_primary": "#f2f5f4",
+        "fg_secondary": "#9aa5a2",
         "accent": "#76dfb8",
         "accent_btn_bg": "#0b4d43",
         "accent_btn_border": "#157364",
-        "accent_soft": "#14342d",
+        "accent_soft": "#16332d",
+        "bilingual_bg": "#142c27",
+        "bilingual_hover": "#193630",
+        "switch_off": "#3e4844",
         "indigo": "#76dfb8",
-        "indigo_soft": "#14342d",
+        "indigo_soft": "#16332d",
         "indigo_border": "#2a7562",
         "teal": "#76dfb8",
-        "teal_soft": "#14342d",
+        "teal_soft": "#16332d",
         "teal_border": "#2a7562",
         "orange": "#fb923c",
         "orange_soft": "#3b2818",
@@ -5830,56 +5834,60 @@ if DARK:
         "green": "#4ade80",
         "green_soft": "#193826",
         "green_border": "#2b7a4b",
-        "btn_bg": "#2e2e3c",
-        "btn_hover": "#3a3a4c",
-        "btn_border": "#48485c",
-        "chip_active_bg": "#3b2818",
-        "chip_active_border": "#fb923c",
-        "chip_active_fg": "#fdba74",
-        "entry_bg": "#181820",
-        "entry_border": "#484866",
-        "pill_bg": "#2c2c3a",
+        "btn_bg": "#262e2c",
+        "btn_hover": "#303a37",
+        "btn_border": "#3e4a46",
+        "chip_active_bg": "#16332d",
+        "chip_active_border": "#76dfb8",
+        "chip_active_fg": "#76dfb8",
+        "entry_bg": "#181d1b",
+        "entry_border": "#2c3632",
+        "pill_bg": "#262e2c",
     }
 else:
     P = {
-        "win_bg": "#f5f5f7",
+        "win_bg": "#f6f7f6",
         "bar_bg": "#ffffff",
-        "bar_border": "#e5e5ea",
+        "bar_border": "#e5e9e7",
         "card_bg": "#ffffff",
-        "card_hover": "#f8f8fc",
-        "card_border": "#e2e2e8",
-        "card_active_bg": "#ecf7f4",
+        "card_hover": "#f8faf9",
+        "card_border": "#e2e6e4",
+        "card_active_bg": "#eff7f4",
         "card_active_border": "#0b4d43",
-        "seg_track": "#ebebf0",
+        "hairline": "#e5e9e7",
+        "seg_track": "#f1f4f3",
         "seg_active_bg": "#ffffff",
-        "seg_active_border": "#d4d4dc",
-        "fg_primary": "#1c1c1e",
-        "fg_secondary": "#6e6e73",
+        "seg_active_border": "#0b4d43",
+        "fg_primary": "#181c1b",
+        "fg_secondary": "#68706e",
         "accent": "#0b4d43",
         "accent_btn_bg": "#0b4d43",
         "accent_btn_border": "#083b33",
-        "accent_soft": "#e4f4ef",
+        "accent_soft": "#e5f2ee",
+        "bilingual_bg": "#eff7f4",
+        "bilingual_hover": "#e7f3ef",
+        "switch_off": "#d0d6d4",
         "indigo": "#0b4d43",
-        "indigo_soft": "#e4f4ef",
+        "indigo_soft": "#e5f2ee",
         "indigo_border": "#8cc8b8",
         "teal": "#0b4d43",
-        "teal_soft": "#e4f4ef",
+        "teal_soft": "#e5f2ee",
         "teal_border": "#8cc8b8",
-        "orange": "#ea580c",
-        "orange_soft": "#fff1e6",
-        "orange_border": "#f7b286",
+        "orange": "#d97706",
+        "orange_soft": "#fef3c7",
+        "orange_border": "#f59e0b",
         "green": "#16a34a",
         "green_soft": "#e8f8ee",
         "green_border": "#9be0b4",
-        "btn_bg": "#f2f2f7",
-        "btn_hover": "#e6e6ef",
-        "btn_border": "#d6d6e0",
-        "chip_active_bg": "#fff1e6",
-        "chip_active_border": "#f97316",
-        "chip_active_fg": "#c2410c",
-        "entry_bg": "#f5f5f9",
-        "entry_border": "#b5d6cc",
-        "pill_bg": "#eff0f5",
+        "btn_bg": "#f4f6f5",
+        "btn_hover": "#eaeff0",
+        "btn_border": "#d8dedc",
+        "chip_active_bg": "#e5f2ee",
+        "chip_active_border": "#0b4d43",
+        "chip_active_fg": "#0b4d43",
+        "entry_bg": "#f6f7f6",
+        "entry_border": "#e2e6e4",
+        "pill_bg": "#eff2f1",
     }
 
 css = f"""
@@ -5983,6 +5991,123 @@ button.bento-card-teal:hover, button.bento-card-indigo:hover {{
 button.bento-card-green:hover {{
     background-color: {P["card_hover"]};
     background-image: none;
+}}
+.grp-surface {{
+    background-color: {P["card_bg"]};
+    border: 1px solid {P["card_border"]};
+    border-radius: 12px;
+    padding: 0;
+}}
+.grp-hairline {{
+    background-color: {P["hairline"]};
+    min-height: 1px;
+}}
+.grp-vhairline {{
+    background-color: {P["hairline"]};
+    min-width: 1px;
+}}
+.grp-toolbar {{
+    padding: 7px 12px;
+}}
+.grp-seg-well {{
+    background-color: {P["seg_track"]};
+    border-radius: 9px;
+    padding: 3px;
+}}
+button.grp-seg-item {{
+    background-color: transparent;
+    background-image: none;
+    border: 1.4px solid transparent;
+    border-radius: 7px;
+    padding: 6px 10px;
+    box-shadow: none;
+    text-shadow: none;
+    color: {P["fg_primary"]};
+}}
+button.grp-seg-item:hover {{
+    background-color: {P["card_hover"]};
+    background-image: none;
+}}
+button.grp-seg-item-active {{
+    background-color: {P["seg_active_bg"]};
+    background-image: none;
+    border: 1.4px solid {P["seg_active_border"]};
+    border-radius: 7px;
+    padding: 6px 10px;
+    box-shadow: none;
+    text-shadow: none;
+    color: {P["fg_primary"]};
+}}
+.grp-row {{
+    padding: 9px 12px;
+}}
+button.grp-row-btn {{
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    border-radius: 0;
+    padding: 9px 12px;
+    box-shadow: none;
+    text-shadow: none;
+    color: {P["fg_primary"]};
+}}
+button.grp-row-btn:hover {{
+    background-color: {P["card_hover"]};
+    background-image: none;
+}}
+button.grp-bilingual-on {{
+    background-color: {P["bilingual_bg"]};
+    background-image: none;
+    border: none;
+    border-radius: 0 0 11px 11px;
+    padding: 9px 12px;
+    box-shadow: none;
+    text-shadow: none;
+    color: {P["fg_primary"]};
+}}
+button.grp-bilingual-on:hover {{
+    background-color: {P["bilingual_hover"]};
+    background-image: none;
+}}
+button.grp-bilingual-off {{
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    border-radius: 0 0 11px 11px;
+    padding: 9px 12px;
+    box-shadow: none;
+    text-shadow: none;
+    color: {P["fg_primary"]};
+}}
+button.grp-bilingual-off:hover {{
+    background-color: {P["card_hover"]};
+    background-image: none;
+}}
+.grp-sw-on {{
+    background-color: {P["accent_btn_bg"]};
+    border-radius: 99px;
+    min-width: 34px;
+    min-height: 18px;
+    padding: 2px;
+}}
+.grp-sw-off {{
+    background-color: {P["switch_off"]};
+    border-radius: 99px;
+    min-width: 34px;
+    min-height: 18px;
+    padding: 2px;
+}}
+.grp-sw-knob {{
+    background-color: #ffffff;
+    border-radius: 99px;
+    min-width: 14px;
+    min-height: 14px;
+}}
+.grp-test-bar {{
+    background-color: {P["card_bg"]};
+    border: 1px solid {P["card_border"]};
+    border-radius: 10px;
+    padding: 5px 10px;
 }}
 .bento-card-warn {{
     background-color: {P["card_bg"]};
@@ -6206,14 +6331,14 @@ def _apply_gtk_direction():
         win.set_direction(d)
 _apply_gtk_direction()
 
-win = Gtk.Window(title=tr("VieLotus — Cài đặt", "VieLotus — Settings"))
+win = Gtk.Window(title=tr("SenBoard — Cài đặt", "SenBoard — Settings"))
 try:
     GLib.set_prgname("vielotus")
-    GLib.set_application_name("VieLotus")
+    GLib.set_application_name("SenBoard")
 except Exception:
     pass
-win.set_default_size(656, 536)
-win.set_size_request(656, 536)
+win.set_default_size(680, 562)
+win.set_size_request(680, 562)
 win.set_resizable(False)
 win.set_position(Gtk.WindowPosition.CENTER)
 win.get_style_context().add_class("bento-win")
@@ -6240,6 +6365,24 @@ def make_icon_badge(glyph_text, fg_color, style_class):
     lbl.set_valign(Gtk.Align.CENTER)
     eb.pack_start(lbl, True, True, 0)
     return eb
+
+def make_pill_switch(active):
+    track = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+    track.get_style_context().add_class("grp-sw-on" if active else "grp-sw-off")
+    track.set_valign(Gtk.Align.CENTER)
+    track.set_halign(Gtk.Align.CENTER)
+    knob = Gtk.Box()
+    knob.get_style_context().add_class("grp-sw-knob")
+    if active:
+        track.pack_end(knob, False, False, 0)
+    else:
+        track.pack_start(knob, False, False, 0)
+    return track
+
+def make_hairline(vertical=False):
+    sep = Gtk.Box()
+    sep.get_style_context().add_class("grp-vhairline" if vertical else "grp-hairline")
+    return sep
 
 def make_app_logo_widget(px_size=36):
     candidates = [
@@ -6277,7 +6420,7 @@ brand_vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
 brand_vbox.set_valign(Gtk.Align.CENTER)
 brand_top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
 title_lbl = Gtk.Label()
-title_lbl.set_markup(f"<span size='11500' weight='bold' foreground='{P['fg_primary']}'>VieLotus</span>")
+title_lbl.set_markup(f"<span size='11500' weight='bold' foreground='{P['fg_primary']}'>SenBoard</span>")
 title_lbl.set_xalign(0)
 ver_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
 ver_box.get_style_context().add_class("bento-ver-pill")
@@ -6290,7 +6433,7 @@ brand_top.pack_start(ver_box, False, False, 0)
 
 sub_lbl = Gtk.Label()
 sub_lbl.set_markup(
-    f"<span size='8600' foreground='{P['fg_secondary']}'>{tr('Bộ gõ tiếng Việt • IBus &amp; Fcitx5', 'Vietnamese Input Method • IBus &amp; Fcitx5')}</span>"
+    f"<span size='8600' foreground='{P['fg_secondary']}'>{tr('Bàn phím đa ngôn ngữ • 100% Offline • IBus &amp; Fcitx5', 'Multilingual Keyboard • 100% Offline • IBus &amp; Fcitx5')}</span>"
 )
 sub_lbl.set_xalign(0)
 brand_vbox.pack_start(brand_top, False, False, 0)
@@ -6601,22 +6744,27 @@ def refresh_footer_status():
     )
 
 # ==============================================================================
-# TAB 1: CÀI ĐẶT — Global Multilingual Bento Layout (macOS & Windows Parity)
-#   Row 1: Header toolbar ([Active Language ▾] | [Clipboard ▾] [Manage Languages])
-#          + Adaptive Typing Area (VI: Telex/VNI/Tone-First | Non-VI: Global Auto-Fix/Auto-Accent)
-#   Row 2: 2x2 Bento Grid (Bảng gõ tắt | Chế độ Code | Tốc gõ phụ âm | Tương thích App)
-#   Row 3: System Status + Launch at Login
-#   Row 4: Language-adaptive Quick Test Entry
+# TAB 1: CÀI ĐẶT — Ultra-Calm Grouped Native Inspector (macOS & Windows Parity)
+#   Group 1: Single hairline-divided panel (Language Toolbar + Telex/VNI|Tone-First + Smart Bilingual)
+#   Group 2: Two side-by-side grouped panels (3 stacked hairline rows each)
+#   Bottom:  Live Scratchpad (✦ Thử gõ)
 # ==============================================================================
 tab_settings = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
 tab_settings.set_margin_start(18)
 tab_settings.set_margin_end(18)
-tab_settings.set_margin_top(11)
+tab_settings.set_margin_top(10)
 tab_settings.set_margin_bottom(8)
 
-sec1_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
 sec1_left = Gtk.Label()
 sec1_left.set_xalign(0)
+sec1_left.set_margin_start(2)
+tab_settings.pack_start(sec1_left, False, False, 0)
+
+grp1_surface = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+grp1_surface.get_style_context().add_class("grp-surface")
+
+sec1_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+sec1_hdr.get_style_context().add_class("grp-toolbar")
 btn_typing_lang = Gtk.Button()
 btn_typing_lang.get_style_context().add_class("bento-btn")
 btn_typing_adv = Gtk.Button()
@@ -6625,19 +6773,19 @@ btn_clip_conv = Gtk.Button()
 btn_clip_conv.get_style_context().add_class("bento-btn")
 btn_manage_langs = Gtk.Button()
 btn_manage_langs.get_style_context().add_class("bento-btn")
-sec1_hdr.pack_start(sec1_left, False, False, 0)
 sec1_hdr.pack_start(btn_typing_lang, False, False, 0)
 sec1_hdr.pack_end(btn_manage_langs, False, False, 0)
 sec1_hdr.pack_end(btn_clip_conv, False, False, 0)
 sec1_hdr.pack_end(btn_typing_adv, False, False, 0)
-tab_settings.pack_start(sec1_hdr, False, False, 0)
+grp1_surface.pack_start(sec1_hdr, False, False, 0)
+grp1_surface.pack_start(make_hairline(False), False, False, 0)
 
 def refresh_section_headers():
     tlang = normalize_typing_language(cfg.get("TYPING_LANGUAGE", "vi"))
     code_s, native_s, _desc = LANG_META.get(tlang, ("VI", "Tiếng Việt", ""))
-    sec1_left.set_markup(f"<span size='7800' weight='bold' foreground='{P['fg_secondary']}'>{tr('NGÔN NGỮ &amp; KIỂU GÕ', 'LANGUAGE &amp; TYPING')}</span>")
+    sec1_left.set_markup(f"<span size='8600' weight='600' foreground='{P['fg_secondary']}'>{tr('Kiểu gõ &amp; ngôn ngữ', 'Language &amp; typing')}</span>")
     btn_typing_lang.set_label(f"{code_s} • {native_s} ▾")
-    btn_manage_langs.set_label(tr("Quản lý ngôn ngữ", "Manage Languages"))
+    btn_manage_langs.set_label(tr("Ngôn ngữ", "Languages"))
     if tlang == "vi":
         custom_adv = (cfg.get("MODERN_ORTHOGRAPHY", "true") == "false") or (cfg.get("EXTENDED_TELEX_W", "false") == "true")
         btn_typing_adv.set_label(tr("• Nâng cao ▾", "• Advanced ▾") if custom_adv else tr("Nâng cao ▾", "Advanced ▾"))
@@ -6654,7 +6802,7 @@ def refresh_section_headers():
         btn_typing_adv.hide()
     modes = supported_clipboard_modes(tlang)
     if modes:
-        btn_clip_conv.set_label(tr("Chuyển mã Clipboard ▾", "Clipboard ▾"))
+        btn_clip_conv.set_label(tr("Chuyển mã ▾", "Clipboard ▾"))
         btn_clip_conv.set_no_show_all(False)
         btn_clip_conv.show()
     else:
@@ -6663,9 +6811,14 @@ def refresh_section_headers():
 
 hero_stack_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
 
-hero_grid = Gtk.Grid()
-hero_grid.set_column_homogeneous(True)
-hero_grid.set_column_spacing(10)
+hero_grid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+seg_typing_well = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
+seg_typing_well.set_homogeneous(True)
+seg_typing_well.get_style_context().add_class("grp-seg-well")
+seg_typing_well.set_margin_start(12)
+seg_typing_well.set_margin_end(12)
+seg_typing_well.set_margin_top(9)
+seg_typing_well.set_margin_bottom(9)
 
 def on_typing_adv_clicked(widget):
     menu = Gtk.Menu()
@@ -6738,96 +6891,90 @@ def on_typing_adv_clicked(widget):
 btn_telex = Gtk.Button()
 btn_vni = Gtk.Button()
 btn_flex = Gtk.Button()
+btn_flex.get_style_context().add_class("grp-row-btn")
+btn_flex.set_size_request(214, -1)
+bilingual_sep = make_hairline(False)
 btn_bilingual = Gtk.Button()
-btn_bilingual.set_margin_top(8)
 global_hero_btn = Gtk.Button()
+global_hero_btn.get_style_context().add_class("grp-row-btn")
 
-def build_hero_card(glyph, title, code_pill, desc, active, is_toggle=False):
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
-    top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    badge_fg = "#ffffff" if active else P["fg_secondary"]
-    badge_cls = "bento-icon-accent" if active else "bento-icon-muted"
-    top_row.pack_start(make_icon_badge(glyph, badge_fg, badge_cls), False, False, 0)
-
-    l1 = Gtk.Label()
-    l1.set_markup(f"<span size='9600' weight='bold' foreground='{P['fg_primary']}'>{title}</span>")
-    l1.set_xalign(0)
-    top_row.pack_start(l1, True, True, 0)
-
-    if is_toggle:
-        pill_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        pill_box.get_style_context().add_class("bento-ver-pill" if active else "bento-status-off")
-        pill_box.set_valign(Gtk.Align.CENTER)
-        p_lbl = Gtk.Label()
-        p_col = P["accent"] if active else P["fg_secondary"]
-        p_lbl.set_markup(f"<span size='7500' weight='bold' foreground='{p_col}'>{tr('BẬT' if active else 'TẮT', 'ON' if active else 'OFF')}</span>")
-        pill_box.pack_start(p_lbl, False, False, 0)
-        top_row.pack_end(pill_box, False, False, 0)
-    else:
-        chk = Gtk.Label()
-        chk_mark = "●" if active else "○"
-        chk_col = P["accent"] if active else P["fg_secondary"]
-        chk.set_markup(f"<span size='10000' weight='bold' foreground='{chk_col}'>{chk_mark}</span>")
-        top_row.pack_end(chk, False, False, 0)
-
-    bot_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    code_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-    code_box.get_style_context().add_class("bento-code-accent" if active else "bento-code-muted")
-    code_lbl = Gtk.Label()
-    code_col = P["accent"] if active else P["fg_secondary"]
-    code_lbl.set_markup(f"<tt><span size='7800' weight='bold' foreground='{code_col}'>{code_pill}</span></tt>")
-    code_box.pack_start(code_lbl, False, False, 0)
-
-    l2 = Gtk.Label()
-    l2.set_markup(f"<span size='8300' foreground='{P['fg_secondary']}'>{desc}</span>")
-    l2.set_xalign(0)
-    bot_row.pack_start(code_box, False, False, 0)
-    bot_row.pack_start(l2, True, True, 0)
-
-    box.pack_start(top_row, False, False, 0)
-    box.pack_start(bot_row, False, False, 0)
+def build_typing_segment_box(title, mono_hint, active):
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    head = Gtk.Label()
+    t_col = P["accent"] if active else P["fg_primary"]
+    prefix = "✓ " if active else ""
+    head.set_markup(f"<span size='9600' weight='bold' foreground='{t_col}'>{prefix}{title}</span>")
+    head.set_xalign(0)
+    sub = Gtk.Label()
+    sub.set_markup(f"<tt><span size='7800' foreground='{P['fg_secondary']}'>{mono_hint}</span></tt>")
+    sub.set_xalign(0)
+    sub.set_ellipsize(Pango.EllipsizeMode.END)
+    sub.set_max_width_chars(24)
+    box.pack_start(head, False, False, 0)
+    box.pack_start(sub, False, False, 0)
     return box
+
+def build_flex_row_box(active):
+    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    vb.set_valign(Gtk.Align.CENTER)
+    tl = Gtk.Label()
+    tl.set_markup(f"<span size='9200' weight='bold' foreground='{P['fg_primary']}'>{tr('Dấu trước âm', 'Tone-First')}</span>")
+    tl.set_xalign(0)
+    sl = Gtk.Label()
+    sl.set_markup(f"<tt><span size='7800' foreground='{P['fg_secondary']}'>rrung → rủng</span></tt>")
+    sl.set_xalign(0)
+    vb.pack_start(tl, False, False, 0)
+    vb.pack_start(sl, False, False, 0)
+    row.pack_start(vb, True, True, 0)
+    row.pack_end(make_pill_switch(active), False, False, 0)
+    return row
 
 def refresh_bilingual_card():
     on = cfg.get("SMART_BILINGUAL", "true") != "false"
     ctx = btn_bilingual.get_style_context()
-    ctx.remove_class("bento-card")
-    ctx.remove_class("bento-card-teal")
-    ctx.add_class("bento-card-teal" if on else "bento-card")
+    ctx.remove_class("grp-bilingual-on")
+    ctx.remove_class("grp-bilingual-off")
+    ctx.add_class("grp-bilingual-on" if on else "grp-bilingual-off")
     old_c = btn_bilingual.get_child()
     if old_c is not None:
         btn_bilingual.remove(old_c)
-    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
     row.pack_start(
-        make_icon_badge("Bi", P["teal"] if on else P["fg_secondary"], "bento-icon-teal" if on else "bento-icon-muted"),
+        make_icon_badge("Bi", P["accent"] if on else P["fg_secondary"], "bento-icon-teal" if on else "bento-icon-muted"),
         False, False, 0,
     )
+    mid = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    mid.set_valign(Gtk.Align.CENTER)
+    top_l = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     tl = Gtk.Label()
     tl.set_markup(
         f"<span size='9200' weight='bold' foreground='{P['fg_primary']}'>"
-        f"{tr('Song ngữ thông minh (Anh–Việt)', 'Smart Bilingual (EN–VI)')}</span>"
+        f"{tr('Song ngữ thông minh', 'Smart Bilingual')}</span>"
     )
     tl.set_xalign(0)
+    rec_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+    rec_box.get_style_context().add_class("bento-ver-pill")
+    rec_box.set_valign(Gtk.Align.CENTER)
+    rec_lbl = Gtk.Label()
+    rec_lbl.set_markup(f"<span size='7400' weight='bold' foreground='{P['accent']}'>{tr('Khuyên dùng', 'Recommended')}</span>")
+    rec_box.pack_start(rec_lbl, False, False, 0)
+    top_l.pack_start(tl, False, False, 0)
+    top_l.pack_start(rec_box, False, False, 0)
     sl = Gtk.Label()
     sl.set_markup(
-        f"<span size='8200' foreground='{P['fg_secondary']}'>"
-        f"• {tr('Tự giữ từ tiếng Anh (word, test, code) khi đang gõ' if on else 'Đang tắt — Gõ Telex/VNI thuần truyền thống', 'Auto-restore English words while typing Telex/VNI' if on else 'Off — Pure traditional Telex/VNI')}</span>"
+        f"<span size='8100' foreground='{P['fg_secondary']}'>"
+        f"{tr('Tự giữ nguyên từ tiếng Anh &amp; code khi đang gõ Telex/VNI' if on else 'Đang tắt • Gõ Telex/VNI thuần truyền thống', 'Auto-preserve English words &amp; code while typing Telex/VNI' if on else 'Off • Pure traditional Telex/VNI')}</span>"
     )
     sl.set_xalign(0)
-    row.pack_start(tl, False, False, 0)
-    row.pack_start(sl, True, True, 0)
-
-    pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-    pill.get_style_context().add_class("bento-status-teal" if on else "bento-status-off")
-    pill.set_valign(Gtk.Align.CENTER)
-    pl = Gtk.Label()
-    pl.set_markup(
-        f"<span size='7500' weight='bold' foreground='{P['teal'] if on else P['fg_secondary']}'>"
-        f"{tr('BẬT' if on else 'TẮT', 'ON' if on else 'OFF')}</span>"
-    )
-    pill.pack_start(pl, False, False, 0)
-    row.pack_end(pill, False, False, 0)
+    sl.set_ellipsize(Pango.EllipsizeMode.END)
+    sl.set_max_width_chars(56)
+    mid.pack_start(top_l, False, False, 0)
+    mid.pack_start(sl, False, False, 0)
+    row.pack_start(mid, True, True, 0)
+    row.pack_end(make_pill_switch(on), False, False, 0)
     btn_bilingual.add(row)
+    btn_bilingual.show_all()
 
 def refresh_hero_cards():
     tlang = normalize_typing_language(cfg.get("TYPING_LANGUAGE", "vi"))
@@ -6836,29 +6983,37 @@ def refresh_hero_cards():
         global_hero_btn.set_no_show_all(True)
         global_hero_btn.hide()
         hero_grid.set_no_show_all(False)
+        bilingual_sep.set_no_show_all(False)
         btn_bilingual.set_no_show_all(False)
         is_vni = cfg["INPUT_METHOD"] == "vni"
         is_flex = cfg["GRAMMAR_PROFILE"] != "classic"
-        for btn, active, glyph, title, pill, desc, is_tog in (
-            (btn_telex, not is_vni, "TX", tr("Telex Tự Do", "Telex"), "s f r x j w", "vieetj → việt", False),
-            (btn_vni, is_vni, "19", tr("VNI (Số 1–9)", "VNI (1–9)"), "1–5 • 6–9", "viet65 → việt", False),
-            (btn_flex, is_flex, "✦", tr("Dấu trước âm", "Tone-First"), "rrung → rủng", tr("Đang bật" if is_flex else "Đang tắt", "On" if is_flex else "Off"), True),
+        for btn, active, title, mono_hint in (
+            (btn_telex, not is_vni, "Telex", "s f r x j w · vieetj → việt"),
+            (btn_vni, is_vni, "VNI", "1–5, 6–9 · viet65 → việt"),
         ):
             ctx = btn.get_style_context()
-            ctx.remove_class("bento-card")
-            ctx.remove_class("bento-card-active")
-            ctx.add_class("bento-card-active" if active else "bento-card")
+            ctx.remove_class("grp-seg-item")
+            ctx.remove_class("grp-seg-item-active")
+            ctx.add_class("grp-seg-item-active" if active else "grp-seg-item")
             child = btn.get_child()
             if child is not None:
                 btn.remove(child)
-            btn.add(build_hero_card(glyph, title, pill, desc, active, is_tog))
+            btn.add(build_typing_segment_box(title, mono_hint, active))
             btn.show_all()
+        f_child = btn_flex.get_child()
+        if f_child is not None:
+            btn_flex.remove(f_child)
+        btn_flex.add(build_flex_row_box(is_flex))
+        btn_flex.show_all()
         hero_grid.show_all()
+        bilingual_sep.show()
         refresh_bilingual_card()
         btn_bilingual.show_all()
     else:
         hero_grid.set_no_show_all(True)
         hero_grid.hide()
+        bilingual_sep.set_no_show_all(True)
+        bilingual_sep.hide()
         btn_bilingual.set_no_show_all(True)
         btn_bilingual.hide()
         global_hero_btn.set_no_show_all(False)
@@ -6866,29 +7021,37 @@ def refresh_hero_cards():
         if tlang == "id":
             active = True
             title = f"{native_s} — {tr('Chế độ Gõ Sạch', 'Clean Mode')}"
-            pill = "ID CLEAN"
             desc = tr("Gõ trực tiếp chuẩn tiếng Indonesia, không can thiệp dấu tự động", "Direct Indonesian Latin typing with zero unwanted accent interference")
             is_tog = False
         elif tlang == "en":
             active = cfg.get("LATIN_AUTO_ACCENT", "true") != "false"
-            title = f"{native_s} — {tr('Tự sửa lỗi & dấu nháy (Auto-Fix)', 'English Auto-Fix')}"
-            pill = "dont → don't"
-            desc = tr("Tự sửa từ gõ nhầm phổ biến ở ranh giới từ • Nhấn Backspace 1 lần để hoàn tác", "Restores common apostrophes & typos on Space • Press Backspace once to undo")
+            title = f"{native_s} — {tr('Tự sửa lỗi &amp; dấu nháy (Auto-Fix)', 'English Auto-Fix')}"
+            desc = f"dont → don't • {tr('Nhấn Backspace 1 lần để hoàn tác', 'Press Backspace once to undo')}"
             is_tog = True
         else:
             active = cfg.get("LATIN_AUTO_ACCENT", "true") != "false"
             title = f"{native_s} — {tr('Tự thêm dấu (Auto-Accent)', 'Auto-Accent')}"
-            pill = sample_s
-            desc = tr("Bổ sung dấu thanh/mũ đúng chuẩn khi gõ • Nhấn Backspace 1 lần để hoàn tác", "Restores native diacritics on word boundary • Press Backspace once to undo")
+            desc = f"{sample_s} • {tr('Nhấn Backspace 1 lần để hoàn tác', 'Press Backspace once to undo')}"
             is_tog = True
-        ctx = global_hero_btn.get_style_context()
-        ctx.remove_class("bento-card")
-        ctx.remove_class("bento-card-active")
-        ctx.add_class("bento-card-active" if active else "bento-card")
         child = global_hero_btn.get_child()
         if child is not None:
             global_hero_btn.remove(child)
-        global_hero_btn.add(build_hero_card(code_s, title, pill, desc, active, is_tog))
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
+        row.pack_start(make_icon_badge(code_s, P["accent"] if active else P["fg_secondary"], "bento-icon-teal" if active else "bento-icon-muted"), False, False, 0)
+        vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        tl = Gtk.Label()
+        tl.set_markup(f"<span size='9400' weight='bold' foreground='{P['fg_primary']}'>{title}</span>")
+        tl.set_xalign(0)
+        sl = Gtk.Label()
+        sl.set_markup(f"<span size='8200' foreground='{P['fg_secondary']}'>{desc}</span>")
+        sl.set_xalign(0)
+        sl.set_ellipsize(Pango.EllipsizeMode.END)
+        vb.pack_start(tl, False, False, 0)
+        vb.pack_start(sl, False, False, 0)
+        row.pack_start(vb, True, True, 0)
+        if is_tog:
+            row.pack_end(make_pill_switch(active), False, False, 0)
+        global_hero_btn.add(row)
         global_hero_btn.show_all()
 
 def on_select_im(mode):
@@ -7068,78 +7231,86 @@ btn_flex.connect("clicked", on_toggle_flex)
 btn_bilingual.connect("clicked", on_toggle_bilingual)
 global_hero_btn.connect("clicked", on_toggle_latin_auto)
 
-hero_grid.attach(btn_telex, 0, 0, 1, 1)
-hero_grid.attach(btn_vni, 1, 0, 1, 1)
-hero_grid.attach(btn_flex, 2, 0, 1, 1)
+seg_typing_well.pack_start(btn_telex, True, True, 0)
+seg_typing_well.pack_start(btn_vni, True, True, 0)
+hero_grid.pack_start(seg_typing_well, True, True, 0)
+hero_grid.pack_start(make_hairline(True), False, False, 0)
+hero_grid.pack_start(btn_flex, False, False, 0)
 hero_stack_box.pack_start(hero_grid, False, False, 0)
+hero_stack_box.pack_start(bilingual_sep, False, False, 0)
 hero_stack_box.pack_start(btn_bilingual, False, False, 0)
 hero_stack_box.pack_start(global_hero_btn, False, False, 0)
-tab_settings.pack_start(hero_stack_box, False, False, 0)
+grp1_surface.pack_start(hero_stack_box, False, False, 0)
+tab_settings.pack_start(grp1_surface, False, False, 0)
 refresh_hero_cards()
 
-# Row 2: TIỆN ÍCH & TƯƠNG THÍCH (2x2 Bento Grid)
+# Group 2: Tiện ích & tương thích (Two Side-by-Side Grouped Panels, 3 Rows Each)
 sec2_lbl = Gtk.Label()
 sec2_lbl.set_xalign(0)
+sec2_lbl.set_margin_start(2)
 def refresh_sec2_label():
-    sec2_lbl.set_markup(f"<span size='7800' weight='bold' foreground='{P['fg_secondary']}'>{tr('TIỆN ÍCH &amp; TƯƠNG THÍCH', 'UTILITIES &amp; COMPATIBILITY')}</span>")
+    sec2_lbl.set_markup(f"<span size='8600' weight='600' foreground='{P['fg_secondary']}'>{tr('Tiện ích &amp; tương thích', 'Utilities &amp; compatibility')}</span>")
 refresh_sec2_label()
 tab_settings.pack_start(sec2_lbl, False, False, 0)
 
 bento_grid = Gtk.Grid()
 bento_grid.set_column_homogeneous(True)
-bento_grid.set_row_homogeneous(True)
-bento_grid.set_column_spacing(10)
-bento_grid.set_row_spacing(9)
+bento_grid.set_column_spacing(12)
 
-# Tile 1: Bảng gõ tắt (Click left to toggle, click [Quản lý (N)] to open sheet)
-tile1 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
-t1_top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+left_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+left_panel.get_style_context().add_class("grp-surface")
+right_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+right_panel.get_style_context().add_class("grp-surface")
+
+# Left Row 1: Gõ tắt & Mẫu câu (Explicit [Quản lý] button + Pill Switch)
+tile1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+tile1.get_style_context().add_class("grp-row")
 t1_hit_top = Gtk.Button()
 t1_hit_top.get_style_context().add_class("bento-flat-hit")
 btn_macro_mgr = Gtk.Button()
 btn_macro_mgr.get_style_context().add_class("bento-btn")
-t1_top.pack_start(t1_hit_top, True, True, 0)
-t1_top.pack_end(btn_macro_mgr, False, False, 0)
-
-t1_hit_bot = Gtk.Button()
-t1_hit_bot.get_style_context().add_class("bento-flat-hit")
-tile1.pack_start(t1_top, False, False, 0)
-tile1.pack_start(t1_hit_bot, False, False, 0)
+btn_macro_mgr.set_valign(Gtk.Align.CENTER)
+btn_macro_switch = Gtk.Button()
+btn_macro_switch.get_style_context().add_class("bento-flat-hit")
+btn_macro_switch.set_valign(Gtk.Align.CENTER)
+tile1.pack_start(t1_hit_top, True, True, 0)
+tile1.pack_end(btn_macro_switch, False, False, 0)
+tile1.pack_end(btn_macro_mgr, False, False, 0)
 
 def refresh_tile1():
     on = cfg["MACRO_ENABLED"] != "false"
     count = len(macros_data)
-    ctx = tile1.get_style_context()
-    ctx.remove_class("bento-card")
-    ctx.remove_class("bento-card-indigo")
-    ctx.add_class("bento-card-indigo" if on else "bento-card")
-
     old_top = t1_hit_top.get_child()
     if old_top is not None:
         t1_hit_top.remove(old_top)
-    hb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    hb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
     hb.pack_start(
-        make_icon_badge("GT", P["indigo"] if on else P["fg_secondary"], "bento-icon-indigo" if on else "bento-icon-muted"),
+        make_icon_badge("GT", P["accent"] if on else P["fg_secondary"], "bento-icon-teal" if on else "bento-icon-muted"),
         False, False, 0,
     )
+    vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+    vb.set_valign(Gtk.Align.CENTER)
     tl = Gtk.Label()
-    tl.set_markup(f"<span size='9600' weight='bold' foreground='{P['fg_primary']}'>{tr('Bảng gõ tắt', 'Text Shortcuts')}</span>")
+    tl.set_markup(f"<span size='9200' weight='bold' foreground='{P['fg_primary']}'>{tr('Gõ tắt &amp; Mẫu câu', 'Text Shortcuts')}</span>")
     tl.set_xalign(0)
-    hb.pack_start(tl, True, True, 0)
+    tl.set_ellipsize(Pango.EllipsizeMode.END)
+    sl = Gtk.Label()
+    sl_text = tr("Đang bật • {count} mục", "On • {count} items").format(count=count) if on else tr("Đang tắt • Bấm để bật", "Off • Click to enable")
+    sl.set_markup(f"<span size='8000' foreground='{P['fg_secondary']}'>{sl_text}</span>")
+    sl.set_xalign(0)
+    sl.set_ellipsize(Pango.EllipsizeMode.END)
+    sl.set_max_width_chars(56)
+    vb.pack_start(tl, False, False, 0)
+    vb.pack_start(sl, False, False, 0)
+    hb.pack_start(vb, True, True, 0)
     t1_hit_top.add(hb)
 
-    old_bot = t1_hit_bot.get_child()
-    if old_bot is not None:
-        t1_hit_bot.remove(old_bot)
-    sl = Gtk.Label()
-    sl_text = tr("Đang bật • {count} cụm từ", "On • {count} shortcuts").format(count=count) if on else tr("Đang tắt • Bấm để bật", "Off • Click to enable")
-    sl.set_markup(
-        f"<span size='8300' foreground='{P['fg_secondary']}'>{sl_text}</span>"
-    )
-    sl.set_xalign(0)
-    t1_hit_bot.add(sl)
+    old_sw = btn_macro_switch.get_child()
+    if old_sw is not None:
+        btn_macro_switch.remove(old_sw)
+    btn_macro_switch.add(make_pill_switch(on))
 
-    btn_macro_mgr.set_label(tr("Quản lý ({count})", "Manage ({count})").format(count=count))
+    btn_macro_mgr.set_label(tr("Quản lý", "Manage"))
     tile1.show_all()
 
 def on_toggle_macro(*_):
@@ -7148,50 +7319,40 @@ def on_toggle_macro(*_):
     save_current_config()
 
 t1_hit_top.connect("clicked", on_toggle_macro)
-t1_hit_bot.connect("clicked", on_toggle_macro)
+btn_macro_switch.connect("clicked", on_toggle_macro)
 refresh_tile1()
 
-# Tile 2: Chế độ Code (Whole card clickable, BẬT / TẮT pill)
+# Left Row 2: Chế độ Code (Whole row clickable + Pill Switch)
 btn_tile2 = Gtk.Button()
+btn_tile2.get_style_context().add_class("grp-row-btn")
 def refresh_tile2():
     on = cfg["DEVELOPER_MODE"] == "true"
-    ctx = btn_tile2.get_style_context()
-    ctx.remove_class("bento-card")
-    ctx.remove_class("bento-card-teal")
-    ctx.add_class("bento-card-teal" if on else "bento-card")
     old_c = btn_tile2.get_child()
     if old_c is not None:
         btn_tile2.remove(old_c)
-    vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
-    top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    top.pack_start(
-        make_icon_badge("&lt;&gt;", P["teal"] if on else P["fg_secondary"], "bento-icon-teal" if on else "bento-icon-muted"),
+    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    row.pack_start(
+        make_icon_badge("&lt;&gt;", P["accent"] if on else P["fg_secondary"], "bento-icon-teal" if on else "bento-icon-muted"),
         False, False, 0,
     )
+    vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+    vb.set_valign(Gtk.Align.CENTER)
     tl = Gtk.Label()
-    tl.set_markup(f"<span size='9600' weight='bold' foreground='{P['fg_primary']}'>{tr('Chế độ Code', 'Code Mode')}</span>")
+    tl.set_markup(f"<span size='9200' weight='bold' foreground='{P['fg_primary']}'>{tr('Chế độ Code', 'Code Mode')}</span>")
     tl.set_xalign(0)
-    top.pack_start(tl, True, True, 0)
-
-    pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-    pill.get_style_context().add_class("bento-status-teal" if on else "bento-status-off")
-    pill.set_valign(Gtk.Align.CENTER)
-    pl = Gtk.Label()
-    pl.set_markup(
-        f"<span size='7500' weight='bold' foreground='{P['teal'] if on else P['fg_secondary']}'>{tr('BẬT' if on else 'TẮT', 'ON' if on else 'OFF')}</span>"
-    )
-    pill.pack_start(pl, False, False, 0)
-    top.pack_end(pill, False, False, 0)
-
     sub = Gtk.Label()
     sub.set_markup(
-        f"<span size='8300' foreground='{P['fg_secondary']}'>"
-        f"{tr('Tự ngắt dấu trong `code`' if on else 'Gõ đa ngôn ngữ bình thường', 'Auto-pause tones in `code`' if on else 'Standard multilingual typing')}</span>"
+        f"<span size='8000' foreground='{P['fg_secondary']}'>"
+        f"{tr('Tự ngắt dấu trong `code` &amp; CLI' if on else 'Gõ đa ngôn ngữ tiêu chuẩn', 'Pause tones in `code` &amp; CLI' if on else 'Standard multilingual typing')}</span>"
     )
     sub.set_xalign(0)
-    vb.pack_start(top, False, False, 0)
+    sub.set_ellipsize(Pango.EllipsizeMode.END)
+    sub.set_max_width_chars(24)
+    vb.pack_start(tl, False, False, 0)
     vb.pack_start(sub, False, False, 0)
-    btn_tile2.add(vb)
+    row.pack_start(vb, True, True, 0)
+    row.pack_end(make_pill_switch(on), False, False, 0)
+    btn_tile2.add(row)
     btn_tile2.show_all()
 
 def on_toggle_dev(*_):
@@ -7202,15 +7363,16 @@ def on_toggle_dev(*_):
 btn_tile2.connect("clicked", on_toggle_dev)
 refresh_tile2()
 
-# Tile 3: Tốc gõ phụ âm (2 clean chips: Đầu (cc/gg/qq) & Cuối (-g/-h/-k))
+# Left Row 3: Tốc gõ phụ âm (Multi-select Emerald checkmark pills)
 tile3 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+tile3.get_style_context().add_class("grp-row")
 t3_top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
 t3_chips = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
 t3_chips.set_homogeneous(True)
-chk_qt = Gtk.ToggleButton(label=tr("Đầu (cc/gg/qq)", "Initial (cc/gg/qq)"))
+chk_qt = Gtk.ToggleButton()
 chk_qt.get_style_context().add_class("bento-chip")
 chk_qt.set_active(cfg["QUICK_TELEX"] == "true")
-chk_rc = Gtk.ToggleButton(label=tr("Cuối (-g/-h/-k)", "Final (-g/-h/-k)"))
+chk_rc = Gtk.ToggleButton()
 chk_rc.get_style_context().add_class("bento-chip")
 chk_rc.set_active(cfg["RELAXED_CODA"] == "true")
 t3_chips.pack_start(chk_qt, True, True, 0)
@@ -7219,23 +7381,30 @@ tile3.pack_start(t3_top, False, False, 0)
 tile3.pack_start(t3_chips, False, False, 0)
 
 def refresh_tile3_chrome():
-    any_on = chk_qt.get_active() or chk_rc.get_active()
-    ctx = tile3.get_style_context()
-    ctx.remove_class("bento-card")
-    ctx.remove_class("bento-card-orange")
-    ctx.add_class("bento-card-orange" if any_on else "bento-card")
+    qt_on = chk_qt.get_active()
+    rc_on = chk_rc.get_active()
+    any_on = qt_on or rc_on
     for ch in list(t3_top.get_children()):
         t3_top.remove(ch)
     t3_top.pack_start(
-        make_icon_badge("⚡", P["orange"] if any_on else P["fg_secondary"], "bento-icon-orange" if any_on else "bento-icon-muted"),
+        make_icon_badge("⚡", P["accent"] if any_on else P["fg_secondary"], "bento-icon-teal" if any_on else "bento-icon-muted"),
         False, False, 0,
     )
     tl = Gtk.Label()
-    tl.set_markup(f"<span size='9600' weight='bold' foreground='{P['fg_primary']}'>{tr('Tốc gõ phụ âm', 'Quick Consonants')}</span>")
+    tl.set_markup(f"<span size='9200' weight='bold' foreground='{P['fg_primary']}'>{tr('Tốc gõ phụ âm', 'Quick Consonants')}</span>")
     tl.set_xalign(0)
     t3_top.pack_start(tl, True, True, 0)
-    chk_qt.set_label(tr("Đầu (cc/gg/qq)", "Initial (cc/gg/qq)"))
-    chk_rc.set_label(tr("Cuối (-g/-h/-k)", "Final (-g/-h/-k)"))
+    vi_tag = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+    vi_tag.get_style_context().add_class("bento-status-off")
+    vi_tag.set_valign(Gtk.Align.CENTER)
+    vi_lbl = Gtk.Label()
+    vi_lbl.set_markup(f"<span size='7200' weight='bold' foreground='{P['fg_secondary']}'>VI</span>")
+    vi_tag.pack_start(vi_lbl, False, False, 0)
+    t3_top.pack_end(vi_tag, False, False, 0)
+    qt_base = tr("Đầu (cc/gg/qq)", "Initial (cc/gg/qq)")
+    rc_base = tr("Cuối (-g/-h/-k)", "Final (-g/-h/-k)")
+    chk_qt.set_label(f"✓ {qt_base}" if qt_on else qt_base)
+    chk_rc.set_label(f"✓ {rc_base}" if rc_on else rc_base)
     tile3.show_all()
 
 def on_qt_toggled(btn):
@@ -7256,55 +7425,50 @@ chk_qt.connect("toggled", on_qt_toggled)
 chk_rc.connect("toggled", on_rc_toggled)
 refresh_tile3_chrome()
 
-# Tile 4: Tương thích App (macOS Adaptive Card Parity -> opens App Rules Sheet)
-tile4 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
-tile4.get_style_context().add_class("bento-card-indigo")
-t4_top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-t4_top.pack_start(make_icon_badge("✦", P["indigo"], "bento-icon-indigo"), False, False, 0)
+# Right Row 1: Tương thích ứng dụng -> opens App Rules Sheet
+tile4 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+tile4.get_style_context().add_class("grp-row")
+tile4.pack_start(make_icon_badge("✦", P["accent"], "bento-icon-teal"), False, False, 0)
+t4_vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+t4_vb.set_valign(Gtk.Align.CENTER)
 t4_lbl = Gtk.Label()
 t4_lbl.set_xalign(0)
-btn_app_customize = Gtk.Button(label=tr("Tuỳ chỉnh", "Configure"))
-btn_app_customize.get_style_context().add_class("bento-btn")
-t4_top.pack_start(t4_lbl, True, True, 0)
-t4_top.pack_end(btn_app_customize, False, False, 0)
-
+t4_lbl.set_ellipsize(Pango.EllipsizeMode.END)
 t4_sub = Gtk.Label()
 t4_sub.set_xalign(0)
+t4_sub.set_ellipsize(Pango.EllipsizeMode.END)
+t4_vb.pack_start(t4_lbl, False, False, 0)
+t4_vb.pack_start(t4_sub, False, False, 0)
+btn_app_customize = Gtk.Button(label=tr("Tuỳ chỉnh", "Configure"))
+btn_app_customize.get_style_context().add_class("bento-btn")
+btn_app_customize.set_valign(Gtk.Align.CENTER)
+tile4.pack_start(t4_vb, True, True, 0)
+tile4.pack_end(btn_app_customize, False, False, 0)
+
 def refresh_tile4():
-    t4_lbl.set_markup(f"<span size='9600' weight='bold' foreground='{P['fg_primary']}'>{tr('Tương thích App', 'App Compatibility')}</span>")
+    t4_lbl.set_markup(f"<span size='9200' weight='bold' foreground='{P['fg_primary']}'>{tr('Tương thích ứng dụng', 'App Compatibility')}</span>")
     btn_app_customize.set_label(tr("Tuỳ chỉnh", "Configure"))
     n_rules = len(app_rules)
     if n_rules > 0:
-        sub_txt = tr("Đã ghim {n} quy tắc ứng dụng riêng", "Pinned {n} custom app rules").format(n=n_rules)
+        sub_txt = tr("Đã ghim {n} quy tắc riêng", "Pinned {n} custom rules").format(n=n_rules)
     elif cfg.get("DIRECT_BS_BACKEND", "forward") != "forward":
         sub_txt = tr(
             "Zero-Underline ({backend} • {delay} µs)",
             "Zero-Underline ({backend} • {delay} µs)",
         ).format(backend=cfg["DIRECT_BS_BACKEND"], delay=cfg.get("DIRECT_BS_DELAY_US", "22000"))
     else:
-        sub_txt = tr("Zero-Underline Direct-Commit (ForwardKey)", "Zero-Underline Direct-Commit (ForwardKey)")
-    t4_sub.set_markup(f"<span size='8300' foreground='{P['fg_secondary']}'>{sub_txt}</span>")
+        sub_txt = tr("Zero-Underline Direct-Commit", "Zero-Underline Direct-Commit")
+    t4_sub.set_markup(f"<span size='8000' foreground='{P['fg_secondary']}'>{sub_txt}</span>")
 
 refresh_tile4()
-tile4.pack_start(t4_top, False, False, 0)
-tile4.pack_start(t4_sub, False, False, 0)
 
-bento_grid.attach(tile1, 0, 0, 1, 1)
-bento_grid.attach(btn_tile2, 1, 0, 1, 1)
-bento_grid.attach(tile3, 0, 1, 1, 1)
-bento_grid.attach(tile4, 1, 1, 1, 1)
-tab_settings.pack_start(bento_grid, False, False, 0)
-
-# Row 3: 2-Column System Status + Launch at Login (Auto/Off) — macOS & Windows Parity
-row3_grid = Gtk.Grid()
-row3_grid.set_column_homogeneous(True)
-row3_grid.set_column_spacing(10)
-
+# Right Row 2: Trạng thái bộ gõ + [Linux ⚙]
 status_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+status_card.get_style_context().add_class("grp-row")
 status_left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
 status_card.pack_start(status_left, True, True, 0)
 
-btn_linux_only = Gtk.Button(label=tr("Riêng Linux ⚙", "Linux Setup ⚙"))
+btn_linux_only = Gtk.Button(label=tr("Linux ⚙", "Linux ⚙"))
 btn_linux_only.get_style_context().add_class("bento-btn")
 btn_linux_only.set_valign(Gtk.Align.CENTER)
 btn_linux_only.set_tooltip_text(tr(
@@ -7314,26 +7478,22 @@ btn_linux_only.set_tooltip_text(tr(
 status_card.pack_end(btn_linux_only, False, False, 0)
 
 def refresh_status_card():
-    btn_linux_only.set_label(tr("Riêng Linux ⚙", "Linux Setup ⚙"))
+    btn_linux_only.set_label(tr("Linux ⚙", "Linux ⚙"))
     btn_linux_only.set_tooltip_text(tr(
         "Cài đặt đặc thù của Linux (IBus/Fcitx5, Wayland, Direct-Commit, Chẩn đoán)",
         "Linux-specific settings (IBus/Fcitx5, Wayland, Direct-Commit, Diagnostics)"
     ))
     state_kind, st_title, st_sub = detect_linux_ime_status()
-    ctx = status_card.get_style_context()
-    ctx.remove_class("bento-card-green")
-    ctx.remove_class("bento-card-warn")
-    ctx.add_class("bento-card-green" if state_kind == "ok" else "bento-card-warn")
     for ch in list(status_left.get_children()):
         status_left.remove(ch)
     if state_kind == "ok":
-        status_left.pack_start(make_icon_badge("✓", P["green"], "bento-icon-green"), False, False, 0)
+        status_left.pack_start(make_icon_badge("●", P["green"], "bento-icon-green"), False, False, 0)
     else:
         status_left.pack_start(make_icon_badge("!", P["orange"], "bento-icon-orange"), False, False, 0)
     vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
     vb.set_valign(Gtk.Align.CENTER)
     l_t = Gtk.Label()
-    l_t.set_markup(f"<span size='8900' weight='bold' foreground='{P['fg_primary']}'>{GLib.markup_escape_text(st_title)}</span>")
+    l_t.set_markup(f"<span size='9000' weight='bold' foreground='{P['fg_primary']}'>{GLib.markup_escape_text(st_title)}</span>")
     l_t.set_xalign(0)
     l_t.set_ellipsize(Pango.EllipsizeMode.END)
     l_s = Gtk.Label()
@@ -7346,49 +7506,39 @@ def refresh_status_card():
     status_left.pack_start(vb, True, True, 0)
     status_card.show_all()
 
+# Right Row 3: Khởi động cùng hệ thống
 btn_autostart = Gtk.Button()
+btn_autostart.get_style_context().add_class("grp-row-btn")
 
 def refresh_autostart_card():
     on = cfg["AUTOSTART"] != "false"
-    ctx = btn_autostart.get_style_context()
-    ctx.remove_class("bento-card")
-    ctx.remove_class("bento-card-green")
-    ctx.add_class("bento-card-green" if on else "bento-card")
     old_c = btn_autostart.get_child()
     if old_c is not None:
         btn_autostart.remove(old_c)
-    vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-    top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    top.pack_start(
-        make_icon_badge("↻", P["green"] if on else P["fg_secondary"], "bento-icon-green" if on else "bento-icon-muted"),
+    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    row.pack_start(
+        make_icon_badge("↻", P["accent"] if on else P["fg_secondary"], "bento-icon-teal" if on else "bento-icon-muted"),
         False, False, 0,
     )
+    vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+    vb.set_valign(Gtk.Align.CENTER)
     tl = Gtk.Label()
     tl.set_markup(f"<span size='9200' weight='bold' foreground='{P['fg_primary']}'>{tr('Khởi động cùng hệ thống', 'Launch at Login')}</span>")
     tl.set_xalign(0)
     tl.set_ellipsize(Pango.EllipsizeMode.END)
-    top.pack_start(tl, True, True, 0)
-
-    pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-    pill.get_style_context().add_class("bento-status-green" if on else "bento-status-off")
-    pill.set_valign(Gtk.Align.CENTER)
-    pl = Gtk.Label()
-    pl.set_markup(
-        f"<span size='7500' weight='bold' foreground='{P['green'] if on else P['fg_secondary']}'>{'AUTO' if on else tr('TẮT', 'OFF')}</span>"
-    )
-    pill.pack_start(pl, False, False, 0)
-    top.pack_end(pill, False, False, 0)
-
     sub = Gtk.Label()
     sub.set_markup(
         f"<span size='7900' foreground='{P['fg_secondary']}'>"
-        f"{tr('Tự động bật khi đăng nhập (Auto)' if on else 'Đang tắt • Bấm để bật tự động', 'Auto-enable at login (Auto)' if on else 'Off • Click to enable')}</span>"
+        f"{tr('Tự động sẵn sàng khi đăng nhập' if on else 'Đang tắt • Bấm để bật', 'Auto-ready at login' if on else 'Off • Click to enable')}</span>"
     )
     sub.set_xalign(0)
     sub.set_ellipsize(Pango.EllipsizeMode.END)
-    vb.pack_start(top, False, False, 0)
+    sub.set_max_width_chars(24)
+    vb.pack_start(tl, False, False, 0)
     vb.pack_start(sub, False, False, 0)
-    btn_autostart.add(vb)
+    row.pack_start(vb, True, True, 0)
+    row.pack_end(make_pill_switch(on), False, False, 0)
+    btn_autostart.add(row)
     btn_autostart.show_all()
 
 def on_toggle_autostart(*_):
@@ -7402,20 +7552,33 @@ btn_autostart.connect("clicked", on_toggle_autostart)
 refresh_status_card()
 refresh_autostart_card()
 
-row3_grid.attach(status_card, 0, 0, 1, 1)
-row3_grid.attach(btn_autostart, 1, 0, 1, 1)
-tab_settings.pack_start(row3_grid, False, False, 0)
+left_panel.pack_start(tile1, True, True, 0)
+left_panel.pack_start(make_hairline(False), False, False, 0)
+left_panel.pack_start(btn_tile2, True, True, 0)
+left_panel.pack_start(make_hairline(False), False, False, 0)
+left_panel.pack_start(tile3, True, True, 0)
 
-# Row 4: Full-Width Quick Test Bar
+right_panel.pack_start(tile4, True, True, 0)
+right_panel.pack_start(make_hairline(False), False, False, 0)
+right_panel.pack_start(status_card, True, True, 0)
+right_panel.pack_start(make_hairline(False), False, False, 0)
+right_panel.pack_start(btn_autostart, True, True, 0)
+
+bento_grid.attach(left_panel, 0, 0, 1, 1)
+bento_grid.attach(right_panel, 1, 0, 1, 1)
+tab_settings.pack_start(bento_grid, False, False, 0)
+
+# Live Scratchpad (✦ Thử gõ)
 test_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-test_bar.get_style_context().add_class("bento-card")
+test_bar.get_style_context().add_class("grp-test-bar")
 test_lbl = Gtk.Label()
 test_entry = Gtk.Entry()
 test_entry.set_direction(Gtk.TextDirection.LTR)
+test_entry.set_width_chars(24)
 test_entry.get_style_context().add_class("bento-entry")
 
 def refresh_test_entry_placeholder():
-    test_lbl.set_markup(f"<span size='8500' weight='bold' foreground='{P['indigo']}'>{tr('✦ Thử gõ:', '✦ Test:')}</span>")
+    test_lbl.set_markup(f"<span size='8500' weight='bold' foreground='{P['accent']}'>{tr('✦ Thử gõ:', '✦ Test:')}</span>")
     tlang = normalize_typing_language(cfg.get("TYPING_LANGUAGE", "vi"))
     cues = {
         "en": tr("Gõ thử (EN): dont → don't • becuase → because • Backspace để hoàn tác", "Test (EN): dont → don't • becuase → because • Backspace to undo"),
@@ -8827,6 +8990,7 @@ def make_info_card(glyph, glyph_fg, glyph_cls, card_cls, title, badge, badge_col
     lbl_sub = Gtk.Label()
     lbl_sub.set_markup(f"<span size='8300' foreground='{P['fg_secondary']}'>{desc}</span>")
     lbl_sub.set_line_wrap(True)
+    lbl_sub.set_max_width_chars(38)
     lbl_sub.set_xalign(0)
     card.pack_start(top_row, False, False, 0)
     card.pack_start(lbl_sub, False, False, 0)
@@ -8856,6 +9020,7 @@ def refresh_about_tab():
         f"{tr('\"Hãy để việc gõ là gõ — dù bạn gõ tiếng Việt, Anh hay 8 ngôn ngữ Latin; nhanh hay chậm; gõ là VieLotus.\"', '\"Just type naturally — across 8 global Latin languages, fast or slow; VieLotus handles the rest cleanly.\"')}</span>"
     )
     m_body.set_line_wrap(True)
+    m_body.set_max_width_chars(68)
     m_body.set_xalign(0)
 
     m_pills = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -8948,7 +9113,7 @@ refresh_footer_status()
 f_status.set_xalign(0)
 footer_bar.pack_start(f_status, True, True, 0)
 
-btn_lang = Gtk.Button(label=f"🌐 {ui_lang_short_badge()} ▾")
+btn_lang = Gtk.Button(label=f"{ui_lang_short_badge()} ▾")
 btn_lang.get_style_context().add_class("bento-btn")
 
 btn_f_fb = Gtk.Button(label=tr("Góp ý & Báo lỗi", "Feedback & Bugs"))
@@ -8959,9 +9124,9 @@ footer_bar.pack_end(btn_lang, False, False, 0)
 
 def refresh_all_ui_strings():
     _apply_gtk_direction()
-    win.set_title(tr("VieLotus — Cài đặt", "VieLotus — Settings"))
+    win.set_title(tr("SenBoard — Cài đặt", "SenBoard — Settings"))
     sub_lbl.set_markup(
-        f"<span size='8600' foreground='{P['fg_secondary']}'>{tr('Bộ gõ tiếng Việt • IBus &amp; Fcitx5', 'Vietnamese Input Method • IBus &amp; Fcitx5')}</span>"
+        f"<span size='8600' foreground='{P['fg_secondary']}'>{tr('Bàn phím đa ngôn ngữ • 100% Offline • IBus &amp; Fcitx5', 'Multilingual Keyboard • 100% Offline • IBus &amp; Fcitx5')}</span>"
     )
     btn_seg_settings.set_label(tr("Cài đặt", "Settings"))
     btn_seg_about.set_label(tr("Thông tin", "About"))
@@ -8978,7 +9143,7 @@ def refresh_all_ui_strings():
     btn_clear_test.set_label(tr("Xoá thử", "Clear"))
     refresh_about_tab()
     refresh_footer_status()
-    btn_lang.set_label(f"🌐 {ui_lang_short_badge()} ▾")
+    btn_lang.set_label(f"{ui_lang_short_badge()} ▾")
     btn_f_fb.set_label(tr("Góp ý & Báo lỗi", "Feedback & Bugs"))
 
 def on_select_ui_lang(code):

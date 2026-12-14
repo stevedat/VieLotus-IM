@@ -46,11 +46,6 @@ struct SettingsView: View {
         _selectedTab = State(initialValue: initialTab)
     }
 
-    private let bentoColumns = [
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12)
-    ]
-
     private var isDark: Bool {
         colorScheme == .dark
     }
@@ -62,7 +57,7 @@ struct SettingsView: View {
     }
 
     private var windowCanvasColor: Color {
-        isDark ? Color(red: 0.075, green: 0.090, blue: 0.088) : Color(red: 0.965, green: 0.965, blue: 0.953)
+        isDark ? Color(red: 0.082, green: 0.098, blue: 0.094) : Color(red: 0.965, green: 0.969, blue: 0.965)
     }
 
     private var barSurfaceColor: Color {
@@ -465,210 +460,371 @@ struct SettingsView: View {
                 )
             }
 
-            // Hàng 1: Ngôn ngữ & Chế độ gõ
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
-                    Text(prefs.tr("NGÔN NGỮ & CHẾ ĐỘ GÕ", "LANGUAGE & TYPING"))
-                        .font(.system(size: 10.5, weight: .bold))
-                        .tracking(0.5)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
+            // Nhóm 1: Kiểu gõ & ngôn ngữ (Hướng B — Grouped Native Inspector)
+            VStack(alignment: .leading, spacing: 7) {
+                Text(prefs.tr("Kiểu gõ & ngôn ngữ", "Typing & language"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
 
-                    Menu {
-                        ForEach(prefs.activeMenuLanguages) { lang in
-                            Button {
-                                prefs.selectLanguage(lang, forBundleID: VieLotusIMController.lastExternalAppBundleID)
-                            } label: {
-                                if prefs.desktopTypingLanguage == lang {
-                                    Label("\(lang.flagEmoji) \(lang.shortTitle(uiLanguage: prefs.resolvedUILanguage))", systemImage: "checkmark")
-                                } else {
-                                    Text("\(lang.flagEmoji) \(lang.shortTitle(uiLanguage: prefs.resolvedUILanguage))")
+                VStack(spacing: 0) {
+                    // Hàng trên trong Nhóm 1: chọn ngôn ngữ + Nâng cao + Quản lý ngôn ngữ
+                    HStack(spacing: 8) {
+                        Menu {
+                            ForEach(prefs.activeMenuLanguages) { lang in
+                                Button {
+                                    prefs.selectLanguage(lang, forBundleID: VieLotusIMController.lastExternalAppBundleID)
+                                } label: {
+                                    if prefs.desktopTypingLanguage == lang {
+                                        Label("\(lang.flagEmoji) \(lang.shortTitle(uiLanguage: prefs.resolvedUILanguage))", systemImage: "checkmark")
+                                    } else {
+                                        Text("\(lang.flagEmoji) \(lang.shortTitle(uiLanguage: prefs.resolvedUILanguage))")
+                                    }
                                 }
                             }
-                        }
 
-                        Divider()
+                            Divider()
+
+                            Button {
+                                showingMultilingualSheet = true
+                            } label: {
+                                Label(
+                                    prefs.tr("Thêm / Quản lý ngôn ngữ...", "Add / Manage Languages..."),
+                                    systemImage: "plus.circle"
+                                )
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text("\(prefs.desktopTypingLanguage.flagEmoji) \(prefs.desktopTypingLanguage.shortTitle(uiLanguage: prefs.resolvedUILanguage))")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(.primary)
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 8.5, weight: .semibold))
+                                    .foregroundColor(.secondary)
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(height: 26)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.03))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(cardBorderColor, lineWidth: 0.9)
+                            )
+                        }
+                        .menuStyle(.button)
+                        .buttonStyle(.plain)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .help(prefs.tr(
+                            "Chọn ngôn ngữ đã thêm (hoặc mở Quản lý ngôn ngữ để thêm/bớt)",
+                            "Switch among added languages (or open Manage Languages to add/remove)"
+                        ))
+
+                        Spacer(minLength: 6)
+
+                        if prefs.desktopTypingLanguage == .vietnamese {
+                            typingAdvancedHeaderButton
+                        }
 
                         Button {
                             showingMultilingualSheet = true
                         } label: {
-                            Label(
-                                prefs.tr("Thêm / Quản lý ngôn ngữ...", "Add / Manage Languages..."),
-                                systemImage: "plus.circle"
+                            HStack(spacing: 5) {
+                                Text(prefs.tr("Ngôn ngữ", "Languages"))
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(.primary)
+                                    .lineLimit(1)
+                                if !prefs.languageSwitchHotkey.shortBadge.isEmpty {
+                                    Text(prefs.languageSwitchHotkey.shortBadge)
+                                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                        .foregroundColor(brandAccent)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1.5)
+                                        .background(brandAccent.opacity(isDark ? 0.20 : 0.10))
+                                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                }
+                            }
+                            .padding(.horizontal, 9)
+                            .frame(height: 26)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(isDark ? Color.white.opacity(0.05) : Color.black.opacity(0.025))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(cardBorderColor, lineWidth: 0.9)
                             )
                         }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text("\(prefs.desktopTypingLanguage.flagEmoji) \(prefs.desktopTypingLanguage.shortTitle(uiLanguage: prefs.resolvedUILanguage))")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundColor(.primary)
-                                .lineLimit(1)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.system(size: 8.5, weight: .semibold))
-                                .foregroundColor(.secondary)
-                        }
-                        .padding(.horizontal, 9)
-                        .frame(height: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(cardSurfaceColor)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .strokeBorder(cardBorderColor, lineWidth: 1)
-                        )
+                        .buttonStyle(.plain)
+                        .fixedSize()
+                        .help(prefs.tr(
+                            "Thêm/bớt ngôn ngữ hiển thị, chỉnh phím tắt đổi nhanh và nhớ theo App",
+                            "Add/remove displayed languages, configure switch hotkey, and per-app memory"
+                        ))
                     }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help(prefs.tr(
-                        "Chọn ngôn ngữ đã thêm (hoặc mở Quản lý ngôn ngữ để thêm/bớt)",
-                        "Switch among added languages (or open Manage Languages to add/remove)"
-                    ))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
 
-                    Spacer(minLength: 6)
+                    hairlineDivider
 
                     if prefs.desktopTypingLanguage == .vietnamese {
-                        typingAdvancedHeaderButton
-                    }
-
-                    Button {
-                        showingMultilingualSheet = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "globe")
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundColor(brandAccent)
-                            Text(prefs.tr("Quản lý ngôn ngữ", "Manage Languages"))
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(.primary)
-                                .lineLimit(1)
-                            if !prefs.languageSwitchHotkey.shortBadge.isEmpty {
-                                Text(prefs.languageSwitchHotkey.shortBadge)
-                                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                    .foregroundColor(brandAccent)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1.5)
-                                    .background(brandAccent.opacity(isDark ? 0.20 : 0.11))
-                                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        // Hàng giữa trong Nhóm 1: Telex | VNI (segmented picker) + Dấu trước âm (toggle)
+                        HStack(spacing: 0) {
+                            HStack(spacing: 4) {
+                                inputMethodSegment(
+                                    method: .telex,
+                                    title: "Telex",
+                                    example: "s f r x j w · vieetj → việt",
+                                    helpText: prefs.tr("Bỏ dấu tự do • Z xoá dấu", "Free-tone typing • Z removes tone")
+                                )
+                                inputMethodSegment(
+                                    method: .vni,
+                                    title: "VNI",
+                                    example: "1–5, 6–9 · viet65 → việt",
+                                    helpText: nil
+                                )
                             }
-                        }
-                        .padding(.horizontal, 9)
-                        .frame(height: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(cardSurfaceColor)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .strokeBorder(cardBorderColor, lineWidth: 1)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .fixedSize()
-                    .help(prefs.tr(
-                        "Thêm/bớt ngôn ngữ hiển thị, chỉnh phím tắt đổi nhanh và nhớ theo App",
-                        "Add/remove displayed languages, configure switch hotkey, and per-app memory"
-                    ))
-                }
+                            .padding(3)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                                    .fill(isDark ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                                    .strokeBorder(cardBorderColor.opacity(0.7), lineWidth: 0.8)
+                            )
+                            .frame(maxWidth: .infinity)
 
-                if prefs.desktopTypingLanguage == .vietnamese {
-                    HStack(spacing: 12) {
-                        inputMethodCard(
-                            method: .telex,
-                            title: "Telex",
-                            badge: "s f r x j w",
-                            subtitle: "vieetj → việt",
-                            icon: "command.square.fill",
-                            helpText: prefs.tr("Bỏ dấu tự do • Z xoá dấu", "Free-tone typing • Z removes tone")
-                        )
-                        inputMethodCard(
-                            method: .vni,
-                            title: "VNI",
-                            badge: "1–5 • 6–9",
-                            subtitle: "viet65 → việt",
-                            icon: "number.square.fill",
-                            helpText: nil
-                        )
-                        senFlexCard
+                            Rectangle()
+                                .fill(cardBorderColor.opacity(0.85))
+                                .frame(width: 1)
+                                .padding(.vertical, 4)
+                                .padding(.horizontal, 14)
+
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(prefs.tr("Dấu trước âm", "Tone-first"))
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundColor(.primary)
+                                        .lineLimit(1)
+                                    Text("rrung → rủng")
+                                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 4)
+                                Toggle(
+                                    "",
+                                    isOn: Binding(
+                                        get: { prefs.grammarProfile == .senFlex },
+                                        set: { prefs.grammarProfile = $0 ? .senFlex : .classic }
+                                    )
+                                )
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                                .tint(brandAccent)
+                            }
+                            .frame(width: 214)
+                            .help(prefs.tr(
+                                "Bật để cho phép bỏ dấu trước nguyên âm (vd: rrung → rủng)",
+                                "Allow typing tone marks before the vowel (e.g. rrung → rủng)"
+                            ))
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+
+                        hairlineDivider
+
+                        // Hàng đáy trong Nhóm 1: Song ngữ thông minh (dải nhấn Emerald dịu)
+                        groupedSmartBilingualRow
+                    } else {
+                        groupedLatinAutoAccentRow
                     }
-                    smartBilingualRowCard
-                } else {
-                    latinAutoAccentRowCard
                 }
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(cardSurfaceColor)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(cardBorderColor, lineWidth: 1)
+                )
             }
 
-            // Hàng 2: Tiện ích & Tương thích (Bento Grid 2x2)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(prefs.tr("TIỆN ÍCH & TƯƠNG THÍCH", "UTILITIES & COMPATIBILITY"))
-                    .font(.system(size: 10.5, weight: .bold))
-                    .tracking(0.5)
+            // Nhóm 2: Tiện ích & tương thích (2 bảng nhóm song song, mỗi bảng 3 hàng kẻ mảnh)
+            VStack(alignment: .leading, spacing: 7) {
+                Text(prefs.tr("Tiện ích & tương thích", "Utilities & compatibility"))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
 
-                LazyVGrid(columns: bentoColumns, spacing: 12) {
-                    // Tile 1: Gõ tắt & Mẫu câu
-                    bentoFeatureCard(
-                        icon: "text.badge.plus",
-                        accent: brandAccent,
-                        title: prefs.tr("Gõ tắt & Mẫu câu", "Shortcuts & Phrases"),
-                        subtitle: prefs.macroEnabled
-                            ? prefs.fmt(
-                                "Đang bật • %d cụm (%@)",
-                                "On • %d items (%@)",
-                                macroCount,
-                                prefs.desktopTypingLanguage.shortBadge
-                            )
-                            : prefs.tr("Đang tắt • Bấm để bật", "Off • Click to enable"),
-                        isActive: prefs.macroEnabled,
-                        onToggle: { prefs.macroEnabled.toggle() }
-                    ) {
-                        compactActionButton(title: prefs.tr("Quản lý", "Manage")) {
-                            showingMacroEditor = true
+                HStack(alignment: .top, spacing: 12) {
+                    // Bảng trái: Gõ tắt & Mẫu câu | Chế độ Code | Tốc gõ phụ âm
+                    VStack(spacing: 0) {
+                        // Hàng 1: Gõ tắt & Mẫu câu (có cả nút Quản lý + công tắc Toggle rõ ràng)
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(prefs.tr("Gõ tắt & Mẫu câu", "Shortcuts & Phrases"))
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundColor(.primary)
+                                    .lineLimit(1)
+                                Text(prefs.fmt(
+                                    "%d cụm từ (%@)",
+                                    "%d items (%@)",
+                                    macroCount,
+                                    prefs.desktopTypingLanguage.shortBadge
+                                ))
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 6)
+                            compactActionButton(title: prefs.tr("Quản lý", "Manage")) {
+                                showingMacroEditor = true
+                            }
+                            Toggle("", isOn: $prefs.macroEnabled)
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                                .tint(brandAccent)
                         }
+                        .padding(.horizontal, 14)
+                        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+
+                        hairlineDivider
+
+                        // Hàng 2: Chế độ Code
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(prefs.tr("Chế độ Code", "Code Mode"))
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundColor(.primary)
+                                    .lineLimit(1)
+                                Text(prefs.developerMode
+                                    ? prefs.tr("Tự ngắt dấu trong `code` & terminal", "Auto-pause tones in `code` & terminal")
+                                    : prefs.tr("Tự ngắt dấu trong `code` & terminal", "Auto-pause tones in `code` & terminal"))
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.9)
+                            }
+                            Spacer(minLength: 6)
+                            Toggle("", isOn: $prefs.developerMode)
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                                .tint(brandAccent)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+
+                        hairlineDivider
+
+                        // Hàng 3: Tốc gõ phụ âm (VI) — 3 pill đa chọn kiểu checkbox
+                        groupedConsonantRow
                     }
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(cardSurfaceColor)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(cardBorderColor, lineWidth: 1)
+                    )
 
-                    // Tile 2: Chế độ Code
-                    bentoFeatureCard(
-                        icon: "chevron.left.forwardslash.chevron.right",
-                        accent: brandAccent,
-                        title: prefs.tr("Chế độ Code", "Code Mode"),
-                        subtitle: prefs.developerMode
-                            ? prefs.tr("Tự tạm ngắt xử lý trong `code`", "Auto-pause processing in `code`")
-                            : prefs.tr("Gõ đa ngôn ngữ tiêu chuẩn", "Standard multilingual typing"),
-                        isActive: prefs.developerMode,
-                        onToggle: { prefs.developerMode.toggle() }
-                    ) {
-                        Toggle("", isOn: $prefs.developerMode)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .controlSize(.mini)
-                            .tint(brandAccent)
+                    // Bảng phải: Tương thích ứng dụng | Trạng thái bộ gõ | Khởi động cùng macOS
+                    VStack(spacing: 0) {
+                        groupedAdaptiveRow
+                        hairlineDivider
+                        groupedSystemStatusRow
+                        hairlineDivider
+                        groupedLaunchAtLoginRow
                     }
-
-                    // Tile 3: Tốc gõ phụ âm (VI)
-                    bentoConsonantCard
-
-                    // Tile 4: Tương thích App
-                    bentoAdaptiveCard
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(cardSurfaceColor)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(cardBorderColor, lineWidth: 1)
+                    )
                 }
             }
 
-            // Hàng 3: Trạng thái Hệ thống & Khởi động cùng macOS
-            HStack(spacing: 12) {
-                systemStatusCompactCard
-                launchAtLoginCard
-            }
-
-            // Hàng 4: Thanh Thử gõ nhanh (Đa ngôn ngữ)
+            // Hàng 3: Thanh Thử gõ nhanh (Đa ngôn ngữ)
             quickTestBar
 
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
-        .padding(.top, 14)
-        .padding(.bottom, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+    }
+
+    private var hairlineDivider: some View {
+        Rectangle()
+            .fill(cardBorderColor.opacity(isDark ? 0.85 : 0.75))
+            .frame(height: 1)
+    }
+
+    private func inputMethodSegment(
+        method: InputMethodType,
+        title: String,
+        example: String,
+        helpText: String? = nil
+    ) -> some View {
+        let isSelected = (prefs.inputMethod == method)
+        return Button {
+            prefs.inputMethod = method
+        } label: {
+            VStack(alignment: .leading, spacing: 2.5) {
+                HStack(spacing: 4.5) {
+                    if isSelected {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(brandAccent)
+                    }
+                    Text(title)
+                        .font(.system(size: 12.5, weight: isSelected ? .bold : .semibold))
+                        .foregroundColor(isSelected ? .primary : .secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                Text(example)
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundColor(isSelected ? brandAccent : .secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6.5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                    .fill(isSelected ? (isDark ? brandAccent.opacity(0.22) : cardSurfaceColor) : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? brandAccent.opacity(isDark ? 0.65 : 0.45) : Color.clear,
+                        lineWidth: 1
+                    )
+            )
+            .shadow(
+                color: isSelected && !isDark ? Color.black.opacity(0.05) : Color.clear,
+                radius: 2,
+                y: 1
+            )
+        }
+        .buttonStyle(.plain)
+        .help(helpText ?? "")
     }
 
     private func compactActionButton(title: String, action: @escaping () -> Void) -> some View {
@@ -739,71 +895,6 @@ struct SettingsView: View {
         .popover(isPresented: $showingTypingAdvancedPopover, arrowEdge: .bottom) {
             typingAdvancedPopoverView
         }
-    }
-
-    private func inputMethodCard(
-        method: InputMethodType,
-        title: String,
-        badge: String,
-        subtitle: String,
-        icon: String,
-        helpText: String? = nil
-    ) -> some View {
-        let isSelected = (prefs.inputMethod == method)
-        return Button {
-            prefs.inputMethod = method
-        } label: {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 6) {
-                    Image(systemName: icon)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(isSelected ? brandAccent : .secondary)
-                    Text(title)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(.primary)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 14.5, weight: .bold))
-                        .foregroundColor(isSelected ? brandAccent : .secondary.opacity(0.45))
-                }
-
-                HStack(spacing: 6) {
-                    Text(badge)
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(isSelected ? brandAccent.opacity(0.16) : Color.secondary.opacity(0.12))
-                        .foregroundColor(isSelected ? brandAccent : .secondary)
-                        .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
-
-                    Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.9)
-                    Spacer(minLength: 0)
-                }
-            }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(isSelected ? brandAccent.opacity(isDark ? 0.16 : 0.08) : cardSurfaceColor)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(
-                        isSelected ? brandAccent : cardBorderColor,
-                        lineWidth: isSelected ? 1.5 : 0.9
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-        .help(helpText ?? "")
     }
 
     private func tonePlacementOptionRow(
@@ -929,101 +1020,32 @@ struct SettingsView: View {
         .frame(width: 340, alignment: .leading)
     }
 
-    private var senFlexCard: some View {
-        let isFlex = (prefs.grammarProfile == .senFlex)
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
-                Image(systemName: "wand.and.rays")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundColor(isFlex ? brandAccent : .secondary)
-                Text(prefs.tr("Dấu trước âm", "Tone-First"))
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.9)
-                Spacer(minLength: 4)
-                Toggle(
-                    "",
-                    isOn: Binding(
-                        get: { prefs.grammarProfile == .senFlex },
-                        set: { prefs.grammarProfile = $0 ? .senFlex : .classic }
-                    )
-                )
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .tint(brandAccent)
-            }
-
-            HStack(spacing: 6) {
-                Text("rrung → rủng")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(isFlex ? brandAccent.opacity(0.16) : Color.secondary.opacity(0.12))
-                    .foregroundColor(isFlex ? brandAccent : .secondary)
-                    .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
-
-                Text(isFlex ? prefs.tr("Đang bật", "On") : prefs.tr("Đang tắt", "Off"))
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-        }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(isFlex ? brandAccent.opacity(isDark ? 0.14 : 0.06) : cardSurfaceColor)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(
-                    isFlex ? brandAccent.opacity(isDark ? 0.65 : 0.45) : cardBorderColor,
-                    lineWidth: 1.0
-                )
-        )
-    }
-
-    private var smartBilingualRowCard: some View {
+    private var groupedSmartBilingualRow: some View {
         let isOn = prefs.smartBilingual
         return HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isOn ? brandAccent.opacity(0.16) : Color.secondary.opacity(0.12))
-                    .frame(width: 28, height: 28)
-                Image(systemName: "character.book.closed.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(isOn ? brandAccent : .secondary)
-            }
-
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(prefs.tr("Song ngữ thông minh", "Smart Bilingual"))
-                        .font(.system(size: 12.5, weight: .bold))
+                        .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(.primary)
                         .lineLimit(1)
-                    Text(isOn ? prefs.tr("MẶC ĐỊNH", "DEFAULT") : prefs.tr("TRUYỀN THỐNG", "CLASSIC"))
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
-                        .padding(.horizontal, 5.5)
+                    Text(isOn ? prefs.tr("Khuyên dùng", "Recommended") : prefs.tr("Truyền thống", "Classic"))
+                        .font(.system(size: 10, weight: .semibold))
+                        .padding(.horizontal, 6.5)
                         .padding(.vertical, 1.5)
-                        .background(isOn ? brandAccent.opacity(0.16) : Color.secondary.opacity(0.12))
+                        .background(isOn ? brandAccent.opacity(isDark ? 0.24 : 0.13) : Color.secondary.opacity(0.12))
                         .foregroundColor(isOn ? brandAccent : .secondary)
                         .clipShape(Capsule())
                 }
                 Text(
                     isOn
                         ? prefs.tr(
-                            "Đang bật • Tự giữ nguyên từ tiếng Anh & code khi gõ Telex/VNI",
-                            "On • Auto-keep English words & code while typing Telex/VNI"
+                            "Tự giữ nguyên từ tiếng Anh và mã lệnh khi gõ Telex/VNI",
+                            "Auto-keep English words and code while typing Telex/VNI"
                         )
                         : prefs.tr(
-                            "Đang tắt • Gõ Telex/VNI thuần truyền thống (không tự hồi từ tiếng Anh)",
-                            "Off • Pure traditional Telex/VNI (no automatic English word restore)"
+                            "Gõ Telex/VNI thuần truyền thống (không tự hồi từ tiếng Anh)",
+                            "Pure traditional Telex/VNI (no automatic English word restore)"
                         )
                 )
                 .font(.system(size: 11))
@@ -1040,20 +1062,13 @@ struct SettingsView: View {
                 .controlSize(.small)
                 .tint(brandAccent)
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(isOn ? brandAccent.opacity(isDark ? 0.12 : 0.05) : cardSurfaceColor)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(isOn ? brandAccent.opacity(isDark ? 0.55 : 0.35) : cardBorderColor, lineWidth: 1.0)
-        )
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+        .background(isOn ? brandAccent.opacity(isDark ? 0.14 : 0.065) : Color.clear)
     }
 
-    private var latinAutoAccentRowCard: some View {
+    private var groupedLatinAutoAccentRow: some View {
         let lang = prefs.desktopTypingLanguage
         let isPureOrId = (lang == .english || lang == .indonesian)
         let descriptionText: String = {
@@ -1078,17 +1093,17 @@ struct SettingsView: View {
 
         return HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(brandAccent.opacity(0.16))
-                    .frame(width: 36, height: 36)
+                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                    .fill(brandAccent.opacity(0.14))
+                    .frame(width: 34, height: 34)
                 Text(lang.shortBadge)
-                    .font(.system(size: 13.5, weight: .heavy, design: .rounded))
+                    .font(.system(size: 12.5, weight: .bold, design: .rounded))
                     .foregroundColor(brandAccent)
             }
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2.5) {
                 Text("\(lang.flagEmoji) \(lang.shortTitle(uiLanguage: prefs.resolvedUILanguage))")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundColor(.primary)
                 Text(descriptionText)
                     .font(.system(size: 11))
@@ -1110,146 +1125,65 @@ struct SettingsView: View {
             .fixedSize()
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(brandAccent.opacity(isDark ? 0.14 : 0.06))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(brandAccent.opacity(isDark ? 0.65 : 0.45), lineWidth: 1.1)
-        )
+        .background(brandAccent.opacity(isDark ? 0.12 : 0.05))
     }
 
-    private func bentoFeatureCard<Trailing: View>(
-        icon: String,
-        accent: Color,
-        title: String,
-        subtitle: String,
-        isActive: Bool,
-        onToggle: @escaping () -> Void,
-        @ViewBuilder trailing: () -> Trailing
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 7) {
-                Button(action: onToggle) {
-                    HStack(spacing: 7) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                                .fill(isActive ? accent.opacity(0.16) : Color.secondary.opacity(0.12))
-                                .frame(width: 24, height: 24)
-                            Image(systemName: icon)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(isActive ? accent : .secondary)
-                        }
-                        Text(title)
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(.primary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.9)
-                    }
-                }
-                .buttonStyle(.plain)
-
-                Spacer(minLength: 6)
-                trailing()
-            }
-
-            Button(action: onToggle) {
-                HStack {
-                    Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.9)
-                    Spacer(minLength: 0)
-                }
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(cardSurfaceColor)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(isActive ? accent.opacity(isDark ? 0.65 : 0.45) : cardBorderColor, lineWidth: 1.0)
-        )
-    }
-
-    private var bentoConsonantCard: some View {
-        let anyActive = prefs.quickTelex || prefs.relaxedCoda || prefs.genZMode
+    private var groupedConsonantRow: some View {
         let isVIActive = (prefs.desktopTypingLanguage == .vietnamese)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 7) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                        .fill(anyActive ? brandAccent.opacity(0.16) : Color.secondary.opacity(0.12))
-                        .frame(width: 24, height: 24)
-                    Image(systemName: "bolt.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(anyActive ? brandAccent : .secondary)
-                }
+        return HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Text(prefs.tr("Tốc gõ phụ âm", "Quick Consonants"))
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(.primary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.9)
+                    .minimumScaleFactor(0.88)
                 Text("VI")
                     .font(.system(size: 9, weight: .bold, design: .rounded))
-                    .padding(.horizontal, 5.5)
+                    .padding(.horizontal, 5)
                     .padding(.vertical, 1.5)
                     .background(Color.secondary.opacity(0.12))
                     .foregroundColor(.secondary)
-                    .clipShape(Capsule())
-                Spacer(minLength: 0)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
             }
 
-            HStack(spacing: 6) {
+            Spacer(minLength: 4)
+
+            HStack(spacing: 5) {
                 chipToggleButton(
-                    label: prefs.tr("Đầu (cc/gg/qq)", "Initial (cc/gg/qq)"),
-                    isOn: prefs.quickTelex
+                    label: prefs.tr("Đầu", "Initial"),
+                    isOn: prefs.quickTelex,
+                    helpText: prefs.tr("Phụ âm đầu nhanh: cc→ch, gg→gi, qq→qu", "Quick initial consonants: cc→ch, gg→gi, qq→qu")
                 ) {
                     prefs.quickTelex.toggle()
                 }
                 chipToggleButton(
-                    label: prefs.tr("Cuối (-g/-h/-k)", "Final (-g/-h/-k)"),
-                    isOn: prefs.relaxedCoda
+                    label: prefs.tr("Cuối", "Final"),
+                    isOn: prefs.relaxedCoda,
+                    helpText: prefs.tr("Phụ âm cuối nhanh: -g→-ng, -h→-nh, -k→-ch", "Quick final consonants: -g→-ng, -h→-nh, -k→-ch")
                 ) {
                     prefs.relaxedCoda.toggle()
                 }
                 chipToggleButton(
                     label: "f/j/w/z",
-                    isOn: prefs.genZMode
+                    isOn: prefs.genZMode,
+                    helpText: prefs.tr("Cho phép phụ âm đầu f, j, w, z", "Allow leading f, j, w, z consonants")
                 ) {
                     prefs.genZMode.toggle()
                 }
-                Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(cardSurfaceColor)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(anyActive ? brandAccent.opacity(isDark ? 0.65 : 0.45) : cardBorderColor, lineWidth: 1.0)
-        )
-        .opacity(isVIActive ? 1.0 : 0.62)
-        .help(prefs.tr("Áp dụng khi đang chọn Tiếng Việt", "Applies when Vietnamese is active"))
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+        .opacity(isVIActive ? 1.0 : 0.58)
     }
 
-    private var bentoAdaptiveCard: some View {
+    private var groupedAdaptiveRow: some View {
         let overrideCount = prefs.appModeOverrides.count
         let subtitleText: String = {
             if overrideCount > 0 {
-                return prefs.fmt("Đã tuỳ chỉnh %d ứng dụng", "%d custom app overrides", overrideCount)
+                return prefs.fmt("Ẩn gạch chân & quy tắc · %d tuỳ chỉnh", "App rules · %d custom", overrideCount)
             }
             switch prefs.presentationModePreference {
             case .automatic:
@@ -1263,43 +1197,90 @@ struct SettingsView: View {
             }
         }()
 
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 7) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                        .fill(brandAccent.opacity(0.15))
-                        .frame(width: 24, height: 24)
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(brandAccent)
-                }
-                Text(prefs.tr("Tương thích App", "App Compatibility"))
-                    .font(.system(size: 13, weight: .bold))
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(prefs.tr("Tương thích ứng dụng", "App Compatibility"))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                Text(subtitleText)
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.9)
-                Spacer(minLength: 6)
-                compactActionButton(title: prefs.tr("Tuỳ chỉnh", "Configure")) {
-                    showingAdaptiveSheet = true
-                }
             }
-
-            Text(subtitleText)
-                .font(.system(size: 11))
-                .foregroundColor(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.9)
+            Spacer(minLength: 6)
+            compactActionButton(title: prefs.tr("Tuỳ chỉnh", "Configure")) {
+                showingAdaptiveSheet = true
+            }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(cardSurfaceColor)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(brandAccent.opacity(isDark ? 0.45 : 0.28), lineWidth: 1.0)
-        )
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+    }
+
+    private var groupedSystemStatusRow: some View {
+        let isHealthy = (tisStatus.state == .active && !tisStatus.hasAnyInputConflict)
+        let statusTint: Color = tisStatusColor
+        let statusBadgeText: String = isHealthy
+            ? prefs.tr("● Đang hoạt động", "● Active")
+            : tisStatus.localizedSummaryTitle(language: prefs.resolvedUILanguage)
+
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2.5) {
+                HStack(spacing: 6) {
+                    Text(prefs.tr("Trạng thái bộ gõ", "Input Status"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                    Text(statusBadgeText)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(isHealthy ? (isDark ? Color(red: 0.20, green: 0.83, blue: 0.60) : Color(red: 0.08, green: 0.50, blue: 0.24)) : statusTint)
+                        .lineLimit(1)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(statusTint.opacity(isDark ? 0.18 : 0.11))
+                        .clipShape(Capsule())
+                }
+                Text(tisStatus.localizedSummarySubtitle(language: prefs.resolvedUILanguage))
+                    .font(.system(size: 11))
+                    .foregroundColor(tisStatus.hasAnyInputConflict ? .orange : .secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.88)
+            }
+            Spacer(minLength: 6)
+            compactActionButton(title: prefs.tr("Hệ thống ↗", "System ↗")) {
+                openSystemKeyboardSettings()
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+    }
+
+    private var groupedLaunchAtLoginRow: some View {
+        let isAuto = prefs.launchAtLogin
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(prefs.tr("Khởi động cùng macOS", "Launch at Login"))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                Text(isAuto
+                    ? prefs.tr("Tự động sẵn sàng khi đăng nhập", "Ready automatically at login")
+                    : prefs.tr("Đang tắt • Bật để khởi chạy tự động", "Off • Enable to start automatically"))
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.88)
+            }
+            Spacer(minLength: 6)
+            Toggle("", isOn: $prefs.launchAtLogin)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .tint(brandAccent)
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
     }
 
     private var tisStatusColor: Color {
@@ -1318,125 +1299,6 @@ struct SettingsView: View {
         }
     }
 
-    private var tisStatusIcon: String {
-        if tisStatus.hasAnyInputConflict {
-            return "exclamationmark.triangle.fill"
-        }
-        switch tisStatus.state {
-        case .active:
-            return "checkmark.seal.fill"
-        case .enabledAppleVietnameseActive:
-            return "exclamationmark.triangle.fill"
-        case .enabledNotSelected:
-            return "globe"
-        case .registeredNotEnabled, .notRegistered:
-            return "xmark.octagon.fill"
-        }
-    }
-
-    private var systemStatusCompactCard: some View {
-        let borderColor: Color = {
-            if tisStatus.hasAnyInputConflict {
-                return Color.orange.opacity(0.55)
-            }
-            switch tisStatus.state {
-            case .active:
-                return Color.green.opacity(0.45)
-            case .enabledAppleVietnameseActive:
-                return Color.orange.opacity(0.55)
-            case .registeredNotEnabled, .notRegistered:
-                return Color.red.opacity(0.45)
-            case .enabledNotSelected:
-                return cardBorderColor
-            }
-        }()
-
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 7) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                        .fill(tisStatusColor.opacity(0.16))
-                        .frame(width: 24, height: 24)
-                    Image(systemName: tisStatusIcon)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(tisStatusColor)
-                }
-                Text(tisStatus.localizedSummaryTitle(language: prefs.resolvedUILanguage))
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.9)
-                Spacer(minLength: 6)
-                compactActionButton(title: prefs.tr("Bàn phím ↗", "Keyboards ↗")) {
-                    openSystemKeyboardSettings()
-                }
-            }
-
-            Text(tisStatus.localizedSummarySubtitle(language: prefs.resolvedUILanguage))
-                .font(.system(size: 11))
-                .foregroundColor(tisStatus.hasAnyInputConflict ? .orange : .secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.88)
-        }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(cardSurfaceColor)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(borderColor, lineWidth: 1.0)
-        )
-    }
-
-    private var launchAtLoginCard: some View {
-        let isAuto = prefs.launchAtLogin
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 7) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                        .fill(isAuto ? brandAccent.opacity(0.16) : Color.secondary.opacity(0.12))
-                        .frame(width: 24, height: 24)
-                    Image(systemName: "power.circle.fill")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(isAuto ? brandAccent : .secondary)
-                }
-                Text(prefs.tr("Khởi động cùng macOS", "Launch at Login"))
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.9)
-                Spacer(minLength: 6)
-                Toggle("", isOn: $prefs.launchAtLogin)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .tint(brandAccent)
-            }
-
-            Text(isAuto
-                 ? prefs.tr("Tự động sẵn sàng khi đăng nhập", "Ready automatically at login")
-                 : prefs.tr("Đang tắt • Bật để khởi chạy tự động", "Off • Enable to start automatically"))
-                .font(.system(size: 11))
-                .foregroundColor(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.88)
-        }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(cardSurfaceColor)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(isAuto ? brandAccent.opacity(isDark ? 0.55 : 0.40) : cardBorderColor, lineWidth: 1.0)
-        )
-    }
-
     private var quickTestBar: some View {
         HStack(spacing: 8) {
             Text(prefs.tr("✦ Thử gõ:", "✦ Test:"))
@@ -1448,48 +1310,63 @@ struct SettingsView: View {
                 .font(.system(size: 12))
                 .frame(maxWidth: .infinity)
             if !quickTestText.isEmpty {
-                compactActionButton(title: prefs.tr("Xoá", "Clear")) {
+                Button {
                     quickTestText = ""
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .frame(width: 22, height: 22)
                 }
+                .buttonStyle(.plain)
+                .help(prefs.tr("Xoá nội dung thử", "Clear test text"))
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(cardSurfaceColor)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(brandAccent.opacity(isDark ? 0.45 : 0.28), lineWidth: 1.0)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(cardBorderColor, lineWidth: 1.0)
         )
     }
 
-    private func chipToggleButton(label: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+    private func chipToggleButton(
+        label: String,
+        isOn: Bool,
+        helpText: String? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 9.5, weight: .bold))
+            HStack(spacing: 3.5) {
+                if isOn {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .bold))
+                }
                 Text(label)
                     .font(.system(size: 10.5, weight: .semibold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.84)
+                    .minimumScaleFactor(0.85)
             }
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(
-                RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                    .fill(isOn ? brandAccent.opacity(isDark ? 0.22 : 0.14) : (isDark ? Color.white.opacity(0.08) : Color.secondary.opacity(0.10)))
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isOn ? brandAccent.opacity(isDark ? 0.24 : 0.12) : (isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.035)))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                    .strokeBorder(isOn ? brandAccent.opacity(0.45) : Color.clear, lineWidth: 0.8)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(isOn ? brandAccent.opacity(0.55) : cardBorderColor, lineWidth: 0.85)
             )
             .foregroundColor(isOn ? brandAccent : .secondary)
         }
         .buttonStyle(.plain)
+        .help(helpText ?? "")
     }
 
     private var aboutLanguagePillText: String {

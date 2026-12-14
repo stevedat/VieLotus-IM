@@ -270,15 +270,15 @@ inline const wchar_t *StrSubtitleHero(UiLang l) {
 }
 
 inline const wchar_t *StrSectionLanguageTyping(UiLang l) {
-    return TrKey(l, L"NG\u00D4N NG\u1EEE & KI\u1EC2U G\u00D5", L"LANGUAGE & TYPING");
+    return TrKey(l, L"Ki\u1EC3u g\u00F5 & ng\u00F4n ng\u1EEF", L"Language & typing");
 }
 
 inline const wchar_t *StrManageLanguages(UiLang l) {
-    return TrKey(l, L"Qu\u1EA3n l\u00FD ng\u00F4n ng\u1EEF", L"Manage Languages");
+    return TrKey(l, L"Ng\u00F4n ng\u1EEF", L"Languages");
 }
 
 inline const wchar_t *StrSectionUtilities(UiLang l) {
-    return TrKey(l, L"TI\u1EC6N \u00CDCH, CHUY\u1EC2N M\u00C3 & H\u1EC6 TH\u1ED0NG", L"UTILITIES, CLIPBOARD & SYSTEM");
+    return TrKey(l, L"Ti\u1EC7n \u00EDch & t\u01B0\u01A1ng th\u00EDch", L"Utilities & compatibility");
 }
 
 inline const wchar_t *StrOpenSettingsMenu(UiLang l) {
