@@ -4772,7 +4772,7 @@ int main(int argc, char **argv) {
                     !vl_resolve_engine_is_vni(nullptr, false, false);
                 checkP06("linux:engine-input-method-resolve", imResolveOk, imResolveOk ? "OK" : "MISMATCH");
 
-                // 9b. PresentationRules (typing-modes.yml) Clean-Room glob matcher
+                // 9b. PresentationRules (typing-modes.yml) Clean-Room glob matcher & Linux App-ID normalizer
                 const char *yamlSample =
                     "# Comment line\n"
                     "// Another comment\n"
@@ -4783,21 +4783,123 @@ int main(int argc, char **argv) {
                     "org.kde.kate: automatic\n"
                     "org.kde.*: markedText\n"
                     "*.slack: markedText\n"
-                    "org.*.ptyxis: directReplacement\n";
+                    "org.*.ptyxis: directReplacement\n"
+                    "firefox: directReplacement\n"
+                    "alacritty: passthrough\n";
                 vl_presentation_rules_t rules{};
                 vl_presentation_rules_init(&rules);
                 vl_presentation_rules_parse_text(&rules, yamlSample);
+                char normBuf[128]{};
+                bool normUnitOk =
+                    vl_normalize_linux_app_id("gtk4-im:org.gnome.Ptyxis.desktop", normBuf, sizeof(normBuf)) &&
+                    std::string(normBuf) == "org.gnome.ptyxis" &&
+                    vl_normalize_linux_app_id("  QT6-IM:org.kde.Kate.DESKTOP  ", normBuf, sizeof(normBuf)) &&
+                    std::string(normBuf) == "org.kde.kate" &&
+                    vl_normalize_linux_app_id("firefox_firefox.desktop", normBuf, sizeof(normBuf)) &&
+                    std::string(normBuf) == "firefox" &&
+                    vl_normalize_linux_app_id("gtk3-im:chromium_chromium", normBuf, sizeof(normBuf)) &&
+                    std::string(normBuf) == "chromium" &&
+                    vl_normalize_linux_app_id("snap.firefox.firefox", normBuf, sizeof(normBuf)) &&
+                    std::string(normBuf) == "firefox" &&
+                    vl_normalize_linux_app_id("flatpak:gtk4-im:com.mitchellh.ghostty.desktop", normBuf, sizeof(normBuf)) &&
+                    std::string(normBuf) == "com.mitchellh.ghostty" &&
+                    vl_normalize_linux_app_id("/usr/bin/Alacritty", normBuf, sizeof(normBuf)) &&
+                    std::string(normBuf) == "alacritty" &&
+                    vl_normalize_linux_app_id("my_custom_app", normBuf, sizeof(normBuf)) &&
+                    std::string(normBuf) == "my_custom_app" &&
+                    !vl_normalize_linux_app_id("   ", normBuf, sizeof(normBuf));
                 bool rulesOk =
-                    (rules.count == 6) &&
+                    normUnitOk &&
+                    (rules.count == 8) &&
                     (vl_presentation_rules_resolve(&rules, "com.apple.Preview") == VL_PRESENTATION_DIRECT_REPLACEMENT) &&
                     (vl_presentation_rules_resolve(&rules, "org.remmina.Remmina") == VL_PRESENTATION_PASSTHROUGH) &&
                     (vl_presentation_rules_resolve(&rules, "org.kde.kate") == VL_PRESENTATION_AUTOMATIC) &&
-                    (vl_presentation_rules_resolve(&rules, "org.kde.konsole") == VL_PRESENTATION_MARKED_TEXT) &&
+                    // First-match-wins over normalized ID: qt6-im:org.kde.Kate.desktop hits `org.kde.kate: automatic`
+                    // BEFORE later `org.kde.*: markedText`.
+                    (vl_presentation_rules_resolve(&rules, "qt6-im:org.kde.Kate.desktop") == VL_PRESENTATION_AUTOMATIC) &&
+                    (vl_presentation_rules_resolve(&rules, "qt6-im:org.kde.konsole.desktop") == VL_PRESENTATION_MARKED_TEXT) &&
                     (vl_presentation_rules_resolve(&rules, "com.tinyspeck.slack") == VL_PRESENTATION_MARKED_TEXT) &&
-                    (vl_presentation_rules_resolve(&rules, "org.gnome.Ptyxis") == VL_PRESENTATION_DIRECT_REPLACEMENT) &&
-                    (vl_presentation_rules_resolve(&rules, "firefox") == VL_PRESENTATION_AUTOMATIC);
+                    (vl_presentation_rules_resolve(&rules, "gtk4-im:org.gnome.Ptyxis.desktop") == VL_PRESENTATION_DIRECT_REPLACEMENT) &&
+                    (vl_presentation_rules_resolve(&rules, "firefox_firefox.desktop") == VL_PRESENTATION_DIRECT_REPLACEMENT) &&
+                    (vl_presentation_rules_resolve(&rules, "snap.firefox.firefox") == VL_PRESENTATION_DIRECT_REPLACEMENT) &&
+                    (vl_presentation_rules_resolve(&rules, "/usr/bin/alacritty") == VL_PRESENTATION_PASSTHROUGH) &&
+                    (vl_presentation_rules_resolve(&rules, "unknown-app") == VL_PRESENTATION_AUTOMATIC);
                 checkP06("linux:presentation-rules", rulesOk,
-                         "count=" + std::to_string(rules.count));
+                         "count=" + std::to_string(rules.count) + " norm=" + (normUnitOk ? "OK" : "FAIL"));
+
+                // 9b2. Closed-loop Tier-1 partial-delete probe & Tier-2 adaptive post-BS delay verifier
+                {
+                    // Tier-1 healthy 2-step delete -> commit must NEVER false-positive
+                    vl_tier1_probe_t tp{};
+                    vl_tier1_probe_clear(&tp);
+                    vl_tier1_probe_arm(&tp, "viêt", 2, "ệt", "việt", 1000, 10);
+                    bool needHeal = false;
+                    // Step 1 intermediate echo after delete(-2): "vi" (inserted has not arrived yet)
+                    bool step1Trip = vl_tier1_probe_observe(&tp, "vi", 2, 2, 1050, 11, &needHeal);
+                    bool stillPending = tp.probe_pending && !tp.failed && !step1Trip && !needHeal;
+                    // Step 2 final echo after commit("ệt"): "việt"
+                    bool step2Trip = vl_tier1_probe_observe(&tp, "việt", 4, 4, 1100, 12, &needHeal);
+                    bool t1HealthyOk = stillPending && !step2Trip && !tp.failed && !tp.probe_pending;
+
+                    // Tier-1 short/partial delete (UTF-8 byte-vs-char bug: deleted 1 of 2 codepoints -> "viêệt")
+                    vl_tier1_probe_clear(&tp);
+                    vl_tier1_probe_arm(&tp, "viêt", 2, "ệt", "việt", 2000, 20);
+                    bool partialTrip = vl_tier1_probe_observe(&tp, "viêệt", 5, 5, 2100, 21, &needHeal);
+                    bool t1PartialOk = partialTrip && tp.failed && needHeal && (tp.heal_bs == 3);
+
+                    // Tier-1 full dropped delete (0 of 2 deleted -> "viêtệt")
+                    vl_tier1_probe_clear(&tp);
+                    vl_tier1_probe_arm(&tp, "viêt", 2, "ệt", "việt", 3000, 30);
+                    bool dropTrip = vl_tier1_probe_observe(&tp, "viêtệt", 6, 6, 3100, 31, &needHeal);
+                    bool t1DropOk = dropTrip && tp.failed && needHeal && (tp.heal_bs == 4);
+
+                    // Tier-2 verifier: healthy -> boost stays 0; short delete -> +8ms; reorder -> +16ms; cap 40ms; clean streak decays
+                    vl_tier2_verifier_t tv{};
+                    vl_tier2_verifier_clear(&tv);
+                    vl_tier2_verifier_stage(&tv, "viêt", 2, "ệt", "việt");
+                    vl_tier2_verifier_arm_on_commit(&tv, 1000, 10);
+                    // Intermediate delete-only echo "vi" stays pending
+                    vl_tier2_verdict_t vPend = vl_tier2_verifier_observe(&tv, "vi", 2, 2, 1020, 11);
+                    vl_tier2_verdict_t vClean = vl_tier2_verifier_observe(&tv, "việt", 4, 4, 1040, 12);
+                    bool t2CleanOk = (vPend == VL_TIER2_VERDICT_PENDING) &&
+                                     (vClean == VL_TIER2_VERDICT_CLEAN) &&
+                                     (tv.adaptive_boost_ms == 0u);
+
+                    // Dropped/short BS in Tier-2: "viêtệt" -> +8ms
+                    vl_tier2_verifier_stage(&tv, "viêt", 2, "ệt", "việt");
+                    vl_tier2_verifier_arm_on_commit(&tv, 2000, 20);
+                    vl_tier2_verdict_t vShort = vl_tier2_verifier_observe(&tv, "viêtệt", 6, 6, 2050, 21);
+                    bool t2ShortOk = (vShort == VL_TIER2_VERDICT_SHORT_DELETE) &&
+                                     (tv.adaptive_boost_ms == 8u) &&
+                                     (tv.short_del_hits == 1u);
+
+                    // BS-after-commit reorder in Tier-2: 1 BS ran before commit, 1 BS ate 't' -> "viêệ" -> +16ms
+                    vl_tier2_verifier_stage(&tv, "viêt", 2, "ệt", "việt");
+                    vl_tier2_verifier_arm_on_commit(&tv, 3000, 30);
+                    vl_tier2_verdict_t vReord = vl_tier2_verifier_observe(&tv, "viêệ", 4, 4, 3050, 31);
+                    bool t2ReorderOk = (vReord == VL_TIER2_VERDICT_REORDER) &&
+                                       (tv.adaptive_boost_ms == 16u) &&
+                                       (tv.reorder_hits == 1u);
+
+                    // Adaptive delay helper respects boost and explicit zero
+                    uint32_t baseDelay = vl_compute_post_bs_delay_ms(22000u, 2);
+                    uint32_t boostedDelay = vl_compute_post_bs_delay_ms_adaptive(22000u, 2, tv.adaptive_boost_ms);
+                    uint32_t zeroDelay = vl_compute_post_bs_delay_ms_adaptive(0u, 2, tv.adaptive_boost_ms);
+                    bool t2DelayOk = (boostedDelay == baseDelay + 16u) && (zeroDelay == 0u);
+
+                    // 12 consecutive clean deliveries decay boost by 4ms (16 -> 12)
+                    for (uint32_t i = 0; i < VL_TIER2_DECAY_STREAK; ++i) {
+                        vl_tier2_verifier_stage(&tv, "a", 1, "á", "á");
+                        vl_tier2_verifier_arm_on_commit(&tv, 4000 + (int64_t)i * 100, 40 + i * 2);
+                        (void)vl_tier2_verifier_observe(&tv, "á", 1, 1, 4050 + (int64_t)i * 100, 41 + i * 2);
+                    }
+                    bool t2DecayOk = (tv.adaptive_boost_ms == 12u);
+
+                    checkP06("linux:closed-loop-delivery-verifier",
+                             t1HealthyOk && t1PartialOk && t1DropOk && t2CleanOk && t2ShortOk && t2ReorderOk && t2DelayOk && t2DecayOk,
+                             std::string("t1=") + (t1HealthyOk && t1PartialOk && t1DropOk ? "OK" : "FAIL") +
+                                 " t2=" + (t2CleanOk && t2ShortOk && t2ReorderOk && t2DelayOk && t2DecayOk ? "OK" : "FAIL"));
+                }
 
                 // 9c. Developer Mode backtick inline & fenced code FSM
                 vl_dev_code_state_t dev{};

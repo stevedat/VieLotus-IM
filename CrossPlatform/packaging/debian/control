@@ -38,17 +38,18 @@ Depends:
  libvielotus0 (= ${binary:Version}),
  ${shlibs:Depends},
  ${misc:Depends},
- ibus (>= 1.5),
- python3,
- python3-gi,
- gir1.2-gtk-3.0
-Recommends: im-config, ibus-gtk3, ibus-gtk4, zenity, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
+ ibus (>= 1.5)
+Recommends: vielotus-settings (>= ${source:Version}), im-config, ibus-gtk3, ibus-gtk4, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
 Enhances: ibus, language-selector-common
 Description: VieLotus (VieLotusIM) input method plugin for IBus
  Native zero-underline IBus input method engine (ibus-engine-vielotus) for
  VieLotus (VieLotusIM), supporting Telex and VNI with free-tone SEN Flex
  composition and Smart Bilingual English-Vietnamese restoration on GNOME and
  IBus desktops.
+ .
+ This package contains only the headless C engine and IBus component metadata
+ without Python or GTK dependencies; install vielotus-settings for the desktop
+ settings GUI and CLI activation helper.
 
 Package: fcitx5-vielotus
 Architecture: any
@@ -57,8 +58,7 @@ Depends:
  ${shlibs:Depends},
  ${misc:Depends},
  fcitx5
-Recommends: im-config, fcitx5-config-qt, fcitx5-frontend-gtk3, fcitx5-frontend-gtk4, fcitx5-frontend-qt5, fcitx5-frontend-qt6, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
-Suggests: ibus-vielotus
+Recommends: vielotus-settings (>= ${source:Version}), im-config, fcitx5-config-qt, fcitx5-frontend-gtk3, fcitx5-frontend-gtk4, fcitx5-frontend-qt5, fcitx5-frontend-qt6, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
 Enhances: fcitx5, language-selector-common
 Description: VieLotus (VieLotusIM) input method plugin for Fcitx5
  Native zero-underline Fcitx5 input method addon (vielotus.so) for VieLotus
@@ -66,12 +66,32 @@ Description: VieLotus (VieLotusIM) input method plugin for Fcitx5
  and Smart Bilingual English-Vietnamese restoration on KDE Plasma and Fcitx5
  desktops.
 
+Package: vielotus-settings
+Architecture: all
+Multi-Arch: foreign
+Depends:
+ python3,
+ python3-gi,
+ gir1.2-gtk-3.0,
+ ${misc:Depends}
+Recommends: ibus-vielotus | fcitx5-vielotus, zenity, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
+Breaks: ibus-vielotus (<< 2.1.5-1~)
+Replaces: ibus-vielotus (<< 2.1.5-1~)
+Enhances: ibus-vielotus, fcitx5-vielotus
+Description: VieLotus (VieLotusIM) desktop settings GUI and CLI helper
+ Architecture-independent GTK3 desktop control panel, CLI activation tool,
+ diagnostics (--doctor), clipboard encoding converter, and portable macro
+ sync utility (vielotus-settings) shared by both ibus-vielotus and
+ fcitx5-vielotus without pulling in the other input method framework.
+
 Package: vielotus
 Section: metapackages
 Architecture: all
 Depends: ibus-vielotus (>= ${source:Version}) | fcitx5-vielotus (>= ${source:Version}), ${misc:Depends}
+Recommends: vielotus-settings (>= ${source:Version})
 Description: Vietnamese Input Method metapackage (IBus and Fcitx5)
  Convenience metapackage for VieLotus (VieLotusIM) that installs the IBus
- and/or Fcitx5 Vietnamese input method engines alongside the shared C-ABI core.
+ and/or Fcitx5 Vietnamese input method engines alongside the shared C-ABI core
+ and desktop settings utility (vielotus-settings).
  GNOME desktops use ibus-vielotus; KDE Plasma, LXQt, and Fcitx5 desktops can
- install fcitx5-vielotus directly without pulling in IBus.
+ install fcitx5-vielotus and vielotus-settings without pulling in IBus.

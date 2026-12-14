@@ -134,7 +134,12 @@ private:
     void scheduleDelayedCommit(const char *utf8, uint32_t delayMs);
     void emitForwardedKey(vl_queued_key_t qk);
     void emitBackspacesAndScheduleCommit(int totalBs, uint32_t scaledDelayMs);
-    void scheduleTier2BsAndCommit(int totalBs, const char *text, bool spaceClear);
+    void scheduleTier2BsAndCommit(
+        int totalBs,
+        const char *text,
+        bool spaceClear,
+        const char *probePrevShadow = nullptr
+    );
     void sinkCommit(const char *utf8);
     void sinkDeleteAndCommit(int bs, const char *utf8, const char *prevShadow);
     void maybeHealFailedTier1(
@@ -154,6 +159,7 @@ private:
     vl_sur_cache_t surCache_{};
     vl_sur_guard_t surGuard_{};
     vl_tier1_probe_t tier1Probe_{};
+    vl_tier2_verifier_t tier2Verifier_{};
     vl_key_queue_t queue_{};
 
     std::string pendingCommit_;

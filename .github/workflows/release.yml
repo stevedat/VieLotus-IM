@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 2.1.4)'
+        description: 'Release version (e.g. 2.1.5)'
         required: false
         default: ''
 
@@ -34,7 +34,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.4}"
+            VERSION="${VERSION:-2.1.5}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -88,7 +88,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.4}"
+            VERSION="${VERSION:-2.1.5}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -171,7 +171,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Sources/VieLotusIM/Info.plist)"
-            VERSION="${VERSION:-2.1.4}"
+            VERSION="${VERSION:-2.1.5}"
             TAG="v${VERSION}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -339,15 +339,14 @@ jobs:
 
           ## What's New in {os.environ["TAG"]}
 
-          - **Unified Grouped Native Inspector Settings UI (macOS, Windows & Linux):**
-            - Redesigned all three desktop Settings windows to share one clean, calm Lotus Emerald aesthetic with hairline-divided grouped panels, sentence-case headings, fixed Linux GTK3 geometry (`686×566`), and streamlined status menus & toolbars (clipboard conversion tools hidden from menus/toolbars while preserving `--convert-clipboard` CLI).
-          - **Unified Open-Syllable Deferred `d → đ` (`d...d`) Parity Across Swift & C++20:**
-            - **Smart Bilingual OFF:** Full parity for open-syllable deferred `d` (`dud → đu`, `dod → đo`, `did → đi`, `ded → đe`, `dad → đa`, diphthongs), tone-before/after-`d` (`dusd → đú`, `dieeufd → điều`, `duds → đú`), and open double-`d` cancel (`dudd → dud`, `dudde → dude`).
-            - **Smart Bilingual ON:** Keeps English words (`dud`, `did`, `deed`, `dood`, `doodle`, `didnt`, `disdain`) untouched while accurately transforming unambiguous toned/shaped Vietnamese stems (`dasd → đá`, `dafd → đà`, `defd → đè`, `dusd → đú`, `duwd → đư`, `daayd → đây`, `dieeufd → điều`) identically on macOS, Windows, and Linux.
-          - **Long-Uptime Sleep/Wake Endurance & Peer-Audited Hardening:**
-            - Hardened macOS (`SecureInputMonitor`, bounded `ClientStallBreaker` / `ClientAdapter` caches, `NSWorkspace` sleep/wake/screen-lock flush), Linux (`CLOCK_BOOTTIME` suspend/hibernation guard windows), and Windows TSF (fullscreen game guard), verified by multi-million-keystroke 3-platform soak tests (`docs/QA_ENDURANCE_REPORT.md`).
-            - Added UniKey/EVKey `.txt` macro import/export alongside `.senviet.json` portable sync across macOS, Windows, and Linux.
-          - **Carries Forward Full v2.1.3 Parity:** 8 offline typing languages (`VI / EN / ES / PT / FR / DE / ID / IT`), 15 UI languages (with Arabic RTL on Windows), Advanced Vietnamese orthography & Extended Telex `w`, and JIS/Korean/Chinese/European hardware keyboard layout preservation.
+          - **Modular Linux/Debian Packaging (`vielotus-settings`):**
+            - Split architecture-independent `vielotus-settings` (`Multi-Arch: foreign`) out of `ibus-vielotus` with `Breaks`/`Replaces` upgrade guards so KDE/Fcitx5 desktops install the Settings GUI and CLI helper without pulling in IBus, while both `ibus-vielotus` and `fcitx5-vielotus` remain lean native plugins with zero direct Python/GTK dependencies and `-arch`/`-indep` Debian buildd separation.
+          - **Canonical Linux App-ID Normalizer & Closed-Loop Delivery Verifier:**
+            - Added `vl_normalize_linux_app_id()` for toolkit-prefixed (`gtk4-im:`, `qt6-im:`), `.desktop`, Flatpak, and Snap client IDs with single-pass first-match-wins resolution in `typing-modes.yml`.
+            - Upgraded closed-loop Tier-1 partial-delete detection and added a Tier-2 adaptive post-BS delay verifier while preserving zero `preedit`/`InputPanel` ELF symbols, plus consistent `/usr/bin/python3` (`VL_PYTHON`), distro-package channel awareness, and `ibus-vielotus` system registry cache refresh hooks.
+          - **macOS Pure-TIS Registration Cleanup:**
+            - Folded pure-TIS `--register-source` directly into `VieLotusIM.app` and removed the standalone registration helper binary from `VieLotusIM.pkg`.
+          - **Carries Forward Full v2.1.4 Parity:** Unified Grouped Native Inspector Settings UI across macOS/Windows/Linux, open-syllable deferred `d → đ` (`d...d`) parity across Swift & C++20, long-uptime sleep/wake endurance hardening (`docs/QA_ENDURANCE_REPORT.md`), 8 offline typing languages (`VI / EN / ES / PT / FR / DE / ID / IT`), 15 UI languages, and UniKey/EVKey `.txt` macro sync.
           - Homebrew Tap (macOS): `brew install --cask stevedat/tap/vielotusim` (or `brew upgrade --cask vielotusim`).
 
           ## Swift CLI regression benchmark

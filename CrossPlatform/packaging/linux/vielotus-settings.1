@@ -1,17 +1,19 @@
-.TH VIELOTUS-SETTINGS 1 "December 2026" "VieLotusIM 2.1.4" "User Commands"
+.TH VIELOTUS-SETTINGS 1 "December 2026" "VieLotusIM 2.1.5" "User Commands"
 .SH NAME
 vielotus-settings \- configuration, macro/app rule manager, clipboard converter, and diagnostics utility for VieLotus (VieLotusIM)
 .SH SYNOPSIS
 .B vielotus-settings
 [\fIOPTION\fR]
 .SH DESCRIPTION
-\fBvielotus-settings\fR opens the native GTK3 Bento Inspector for VieLotus (VieLotusIM),
-aligned with the macOS and Windows settings layout. The main window provides
-two tabs (\fBSettings\fR and \fBAbout\fR) for Vietnamese keyboard configuration,
-Telex/VNI/Tone-First options, Quick Telex & Relaxed Coda abbreviations,
-Developer Mode backtick code bypass, language-filtered clipboard conversion, and inline live typing verification,
-plus modal sheets for Manage Languages, Text Shortcuts, App Compatibility Rules, Quick Feedback & Bug Reporter,
-and Linux Setup & System Diagnostics.
+\fBvielotus-settings\fR opens the native GTK3 Settings Inspector for VieLotus (VieLotusIM),
+aligned with the macOS and Windows settings layout and packaged independently
+in \fBvielotus-settings\fR for both IBus (\fBibus-vielotus\fR) and Fcitx5
+(\fBfcitx5-vielotus\fR). The window provides Vietnamese keyboard configuration
+(Telex/VNI, orthography, Smart Bilingual, Extended Telex, Quick Telex, Relaxed
+Coda, Developer Mode backtick code bypass), inline live typing verification,
+Manage Languages, Text Shortcuts (including \fB.senviet.json\fR and UniKey/EVKey
+\fB.txt\fR sync), App Compatibility Rules, Quick Feedback & Bug Reporter, and
+Linux Setup & System Diagnostics.
 Opening the window or changing VieLotus preferences only reads/writes VieLotus's own
 configuration files and never alters desktop default input methods, creates user autostart entries,
 or modifies active input sources unless explicitly requested via \fB\-\-activate\fR or toggled by the user.
@@ -32,13 +34,31 @@ Explicitly refresh IBus component cache and repair duplicate VieLotus entries in
 .TP
 \fB\-\-doctor\fR [\fB\-\-fix\fR]
 Inspect Wayland/X11 session variables, running IBus/Fcitx5 daemons, dynamic library linkage (\fBldd \-r\fR),
-and user configuration files. Pass \fB\-\-fix\fR to repair input source registration before reporting.
+packaging channel, and user configuration files. Pass \fB\-\-fix\fR to repair input source registration before reporting.
 .TP
 \fB\-\-convert\-clipboard\fR <\fInfd|tcvn3|vni\fR>
 Convert clipboard text to Unicode NFC according to the active typing language (NFD->NFC, TCVN3, or VNI Windows for Vietnamese; NFD->NFC for ES/PT/FR/DE/IT).
 .TP
+\fB\-\-import\-senviet\fR <\fIfile.senviet.json\fR> [\fB\-\-replace\fR]
+Import portable shortcuts from a \fB.senviet.json\fR sync package (merges by default; pass \fB\-\-replace\fR to overwrite).
+.TP
+\fB\-\-export\-senviet\fR [\fIfile.senviet.json\fR]
+Export current preferences and shortcuts to a portable \fB.senviet.json\fR sync package.
+.TP
+\fB\-\-import\-macros\-txt\fR <\fIfile.txt\fR> [\fB\-\-replace\fR]
+Import UniKey/EVKey text shortcuts (\fBkey:value\fR) into \fI~/.config/vielotus/macros.json\fR.
+.TP
+\fB\-\-export\-macros\-txt\fR [\fIfile.txt\fR]
+Export shortcuts in UniKey/EVKey text format.
+.TP
+\fB\-\-disable\fR
+Remove VieLotus's user session \fIenvironment.d\fR and login autostart entries without uninstalling system packages.
+.TP
+\fB\-\-check\-update\fR
+Print package-manager update guidance for the active packaging channel without performing background network requests.
+.TP
 \fB\-\-status\fR
-Print the canonical configuration values to standard output.
+Print canonical configuration values and \fBPACKAGE_CHANNEL\fR (\fBdistro\fR or \fBupstream\fR) to standard output.
 .SH FILES
 .TP
 .I ~/.config/vielotus/config.env

@@ -57,20 +57,60 @@ def main():
         "/usr/share/fcitx5/inputmethod/vielotus-telex.conf",
         "/usr/share/fcitx5/inputmethod/vielotus-vni.conf",
         "/usr/share/fcitx5/vielotus/typing-modes.yml",
+        "/usr/share/icons/hicolor/48x48/apps/fcitx-vielotus.png",
         "/usr/share/ibus/component/vielotus.xml",
         "/usr/share/ibus-vielotus/typing-modes.yml",
-        "/usr/share/doc/libvielotus0/examples/70-vielotus-uinput.rules",
-        "/usr/share/doc/libvielotus0/examples/vielotus-uinput.conf",
-        "/usr/share/doc/libvielotus0/README.Debian",
+        "/usr/share/icons/hicolor/48x48/apps/ibus-vielotus.png",
         "/usr/bin/vielotus-settings",
+        "/usr/share/vielotus/distro-package",
+        "/usr/share/icons/hicolor/48x48/apps/vielotus.png",
     ]
     for path in required_files:
         assert os.path.isfile(path) and os.path.getsize(path) > 0, f"Missing or empty {path}"
     assert os.path.islink("/usr/bin/vielotus"), "/usr/bin/vielotus symlink missing"
 
+    # Verify doc/example files are always shipped in libvielotus0's dpkg manifest;
+    # check on disk unless minimal container images set path-exclude=/usr/share/doc/*.
+    docs_excluded = False
+    for cfg in glob.glob("/etc/dpkg/dpkg.cfg.d/*"):
+        try:
+            if "path-exclude=/usr/share/doc/" in open(cfg, "r", encoding="utf-8", errors="ignore").read():
+                docs_excluded = True
+                break
+        except OSError:
+            pass
+    doc_files = [
+        "/usr/share/doc/libvielotus0/examples/70-vielotus-uinput.rules",
+        "/usr/share/doc/libvielotus0/examples/vielotus-uinput.conf",
+        "/usr/share/doc/libvielotus0/README.Debian",
+    ]
+    for doc_path in doc_files:
+        assert find_pkg_files("libvielotus0", doc_path), f"libvielotus0 manifest missing {doc_path}"
+        if not docs_excluded:
+            assert os.path.isfile(doc_path) and os.path.getsize(doc_path) > 0, f"Missing or empty {doc_path}"
+
+    # Verify distro-package channel detection in installed vielotus-settings
+    st_out = subprocess.check_output(["/usr/bin/vielotus-settings", "--status"], text=True)
+    assert "PACKAGE_CHANNEL=distro" in st_out.splitlines(), f"Expected PACKAGE_CHANNEL=distro:\n{st_out}"
+
+    # Verify modular split hygiene:
+    # - vielotus-settings owns /usr/bin/vielotus-settings (Architecture: all)
+    # - ibus-vielotus is pure headless C without Python/GTK hard Depends
+    # - fcitx5-vielotus does not depend on or suggest ibus-vielotus
+    settings_files = find_pkg_files("vielotus-settings", "/usr/bin/vielotus-settings")
+    assert settings_files, "vielotus-settings does not own /usr/bin/vielotus-settings"
+    ibus_deps = subprocess.check_output(["dpkg-query", "-W", "-f=${Depends}", "ibus-vielotus"], text=True)
+    for forbidden_dep in ("python3", "python3-gi", "gir1.2-gtk-3.0"):
+        assert forbidden_dep not in ibus_deps, f"ibus-vielotus must stay headless without {forbidden_dep}: {ibus_deps}"
+    fcitx_deps = subprocess.check_output(
+        ["dpkg-query", "-W", "-f=${Depends} ${Suggests}", "fcitx5-vielotus"], text=True
+    )
+    assert "ibus-vielotus" not in fcitx_deps, f"fcitx5-vielotus must not pull/suggest ibus-vielotus: {fcitx_deps}"
+
     ibus_xml = open("/usr/share/ibus/component/vielotus.xml", "r", encoding="utf-8").read()
     assert "<layout>default</layout>" in ibus_xml, "IBus component XML must use <layout>default</layout>"
     assert "<layout>us</layout>" not in ibus_xml, "IBus component XML must not hardcode <layout>us</layout>"
+    assert "<icon>ibus-vielotus</icon>" in ibus_xml, "IBus component XML must reference ibus-vielotus icon"
 
     print("plugin-symbols: PASS")
 

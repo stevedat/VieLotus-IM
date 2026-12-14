@@ -6,4 +6,4 @@ Depends: @, python3, binutils
 Restrictions: superficial
 
 Tests: settings-cli
-Depends: ibus-vielotus, python3
+Depends: vielotus-settings, python3

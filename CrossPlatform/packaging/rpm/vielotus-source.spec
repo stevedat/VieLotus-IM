@@ -1,5 +1,5 @@
 Name:           vielotus
-Version:        2.1.4
+Version:        2.1.5
 Release:        1%{?dist}
 Summary:        VieLotusIM (Sen Viet) — Next-Gen Vietnamese Input Method for IBus & Fcitx5
 License:        GPL-3.0-only AND FSFAP
@@ -114,6 +114,7 @@ install -Dm644 CrossPlatform/packaging/linux/org.vielotus.VieLotus.metainfo.xml 
 %{_prefix}/lib/ibus/ibus-engine-vielotus
 %{_datadir}/ibus/component/vielotus.xml
 %{_datadir}/ibus-vielotus/typing-modes.yml
+%{_datadir}/icons/hicolor/*/apps/ibus-vielotus.png
 %{_datadir}/applications/vielotus.desktop
 %{_datadir}/metainfo/org.vielotus.VieLotus.metainfo.xml
 
@@ -126,6 +127,9 @@ install -Dm644 CrossPlatform/packaging/linux/org.vielotus.VieLotus.metainfo.xml 
 %{_datadir}/icons/hicolor/*/apps/fcitx-vielotus.png
 
 %changelog
+* Mon Dec 14 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.5-1
+- Release 2.1.5: Modular Linux/Debian packaging split (vielotus-settings), canonical Linux App-ID normalizer, closed-loop Tier-1/Tier-2 delivery verifier, consistent VL_PYTHON handling, and ibus-vielotus icons
+
 * Mon Dec 14 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.4-1
 - Release 2.1.4: Unified Grouped Native Inspector Settings UI across macOS, Windows & Linux (streamlined menus/toolbars), unified open-syllable deferred stroke-d (d...d) Swift/C++20 engine parity, 3-platform sleep/wake endurance hardening, and UniKey/EVKey .txt macro sync
 

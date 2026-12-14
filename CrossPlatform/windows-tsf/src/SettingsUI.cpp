@@ -1365,7 +1365,7 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
 
         RectF verPill = M(155.0f * s, 10.0f * s, 48.0f * s, 17.0f * s);
         FillRoundRect(g, verPill, 8.5f * s, Color(isDark ? 55 : 36, blueCol.GetR(), blueCol.GetG(), blueCol.GetB()));
-        g.DrawString(L"v2.1.4", -1, &fVersion, verPill, &sfCenter, &blueBrush);
+        g.DrawString(L"v2.1.5", -1, &fVersion, verPill, &sfCenter, &blueBrush);
 
         RectF modePill = M(208.0f * s, 10.0f * s, 128.0f * s, 17.0f * s);
         FillRoundRect(g, modePill, 8.5f * s, isDark ? Color(255, 28, 54, 42) : Color(255, 232, 250, 238));
@@ -2914,8 +2914,8 @@ static std::wstring GetWindowsDiagnosticsSummary(const VieLotusWindowsPrefs &pre
         ARRAYSIZE(summary),
         win_l10n::TrKey(
             uiLang,
-            L"SenBoard v2.1.4 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 D\u1EA5u tr\u01B0\u1EDBc \u00E2m: %s \u2022 G\u00F5 t\u1EAFt: %s",
-            L"SenBoard v2.1.4 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 Tone-First: %s \u2022 Macros: %s"
+            L"SenBoard v2.1.5 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 D\u1EA5u tr\u01B0\u1EDBc \u00E2m: %s \u2022 G\u00F5 t\u1EAFt: %s",
+            L"SenBoard v2.1.5 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 Tone-First: %s \u2022 Macros: %s"
         ),
         (buildNum >= 22000) ? L"11" : L"10",
         static_cast<unsigned long>(buildNum),
@@ -3009,8 +3009,8 @@ static std::wstring BuildFeedbackIssueTitle(FeedbackDialogState *st) {
     } else {
         title += win_l10n::TrKey(
             uiLang,
-            L"B\u00E1o c\u00E1o t\u1EEB ng\u01B0\u1EDDi d\u00F9ng SenBoard v2.1.4",
-            L"User report from SenBoard v2.1.4"
+            L"B\u00E1o c\u00E1o t\u1EEB ng\u01B0\u1EDDi d\u00F9ng SenBoard v2.1.5",
+            L"User report from SenBoard v2.1.5"
         );
     }
     return title;
@@ -3498,7 +3498,7 @@ static LRESULT CALLBACK VieLotusFeedbackWndProc(HWND hwnd, UINT msg, WPARAM wPar
                 L"word_bug", L"app_compat", L"feature_request", L"general_feedback"
             };
             int catIdx = (st->category >= 0 && st->category < 4) ? st->category : 0;
-            std::wstring url = L"https://senboard.app/feedback?platform=windows&v=2.1.4&im=";
+            std::wstring url = L"https://senboard.app/feedback?platform=windows&v=2.1.5&im=";
             url += st->prefs.isVni ? L"vni" : L"telex";
             url += L"&bilingual=";
             url += st->prefs.smartBilingual ? L"1" : L"0";
@@ -3616,8 +3616,8 @@ static void SyncUpdateDialogNotesEdit(UpdateDialogState *st) {
     } else if (st->status == vielotus_win_updater::WinUpdateStatus::UpToDate) {
         notesW = win_l10n::TrKey(
             uiLang,
-            L"SenBoard hi\u1EC7n \u0111ang \u1EDF phi\u00EAn b\u1EA3n m\u1EDBi nh\u1EA5t (v2.1.4).\n\nB\u1EA1n c\u00F3 th\u1EC3 b\u1EA5m \"Ki\u1EC3m tra l\u1EA1i\" b\u1EA5t c\u1EE9 l\u00FAc n\u00E0o \u0111\u1EC3 ki\u1EC3m tra b\u1EA3n ph\u00E1t h\u00E0nh m\u1EDBi.",
-            L"SenBoard is already up to date (v2.1.4).\n\nYou can click \"Check Again\" anytime to check for new releases."
+            L"SenBoard hi\u1EC7n \u0111ang \u1EDF phi\u00EAn b\u1EA3n m\u1EDBi nh\u1EA5t (v2.1.5).\n\nB\u1EA1n c\u00F3 th\u1EC3 b\u1EA5m \"Ki\u1EC3m tra l\u1EA1i\" b\u1EA5t c\u1EE9 l\u00FAc n\u00E0o \u0111\u1EC3 ki\u1EC3m tra b\u1EA3n ph\u00E1t h\u00E0nh m\u1EDBi.",
+            L"SenBoard is already up to date (v2.1.5).\n\nYou can click \"Check Again\" anytime to check for new releases."
         );
     } else if (st->status == vielotus_win_updater::WinUpdateStatus::Error) {
         notesW = st->errorMsg.empty()
@@ -3755,8 +3755,8 @@ static void RenderUpdateDialogUI(HWND hwnd, HDC hdc, UpdateDialogState *st) {
         } else if (st->status == WinUpdateStatus::UpToDate) {
             subLine = win_l10n::TrKey(
                 uiLang,
-                L"B\u1EA1n \u0111ang d\u00F9ng phi\u00EAn b\u1EA3n m\u1EDBi nh\u1EA5t (v2.1.4).",
-                L"You are running the latest version (v2.1.4)."
+                L"B\u1EA1n \u0111ang d\u00F9ng phi\u00EAn b\u1EA3n m\u1EDBi nh\u1EA5t (v2.1.5).",
+                L"You are running the latest version (v2.1.5)."
             );
             subBrush = &greenBrush;
         } else if (st->status == WinUpdateStatus::Error) {

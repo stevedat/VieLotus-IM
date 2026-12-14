@@ -16,8 +16,8 @@ curl -fsSL https://stevedat.github.io/VieLotus-IM/install.sh | sh -s -- --activa
 
 Chọn đúng gói theo môi trường desktop đang dùng (tránh kéo nhầm IBus lên KDE/LXQt):
 
-- **GNOME (Ubuntu / Debian GNOME):** `sudo apt install ibus-vielotus` (hoặc `sudo apt install vielotus`)
-- **KDE Plasma, LXQt, Sway, Hyprland (Fcitx5):** `sudo apt install fcitx5-vielotus` (cài thêm `ibus-vielotus` nếu muốn dùng ứng dụng giao diện `vielotus-settings`)
+- **GNOME (Ubuntu / Debian GNOME):** `sudo apt install ibus-vielotus` (gói khuyên dùng `vielotus-settings` sẽ tự cài kèm; dùng `--no-install-recommends` nếu muốn cài thuần C không GUI)
+- **KDE Plasma, LXQt, Sway, Hyprland (Fcitx5):** `sudo apt install fcitx5-vielotus` (gói khuyên dùng `vielotus-settings` cài bảng cài đặt & CLI mà không kéo theo IBus)
 - **XFCE, Cinnamon, MATE, Budgie:** cài `ibus-vielotus` nếu đang dùng IBus, hoặc `fcitx5-vielotus` nếu dùng Fcitx5
 
 Dùng PPA trên Ubuntu khi phiên bản Ubuntu và kiến trúc máy có trong [Launchpad](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus):
@@ -35,7 +35,7 @@ sudo apt install fcitx5-vielotus # KDE Plasma / LXQt / Fcitx5
 Tải đúng gói `vielotus_<version>_<arch>.deb` từ bản phát hành mới nhất (`amd64` cho x86_64, `arm64` cho ARM64 — biên dịch trên Ubuntu 24.04 / glibc 2.39; với Debian 12 / Ubuntu 22.04 hãy dùng trình cài đặt tự động ở trên để tự biên dịch bản địa), rồi cài bằng APT:
 
 ```sh
-version=2.1.4
+version=2.1.5
 arch=amd64 # dùng arm64 cho máy ARM64
 sudo apt install "./vielotus_${version}_${arch}.deb"
 ```

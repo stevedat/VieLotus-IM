@@ -9,7 +9,7 @@
 
 #define MyAppName "SenBoard (Powered by VieLotus Engine)"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.1.4"
+  #define MyAppVersion "2.1.5"
 #endif
 #ifndef MyAppArch
   #define MyAppArch "x64"

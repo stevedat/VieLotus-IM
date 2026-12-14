@@ -7,7 +7,7 @@ DEB_HOST_MULTIARCH ?= $(shell dpkg-architecture -qDEB_HOST_MULTIARCH)
 %:
 	dh $@
 
-override_dh_auto_build:
+override_dh_auto_build-arch:
 	dh_auto_configure --buildsystem=cmake+ninja --sourcedirectory=CrossPlatform/capi-native --builddirectory=build-core -- \
 		-DCMAKE_INSTALL_LIBDIR=lib/$(DEB_HOST_MULTIARCH) \
 		-DVIELOTUS_ENABLE_GLOBAL_LATIN=ON
@@ -25,7 +25,10 @@ override_dh_auto_build:
 		-DVIELOTUS_LIB_PATH=$(CURDIR)/build-core/libVieLotusCAPI.so
 	dh_auto_build --buildsystem=cmake+ninja --builddirectory=build-ibus
 
-override_dh_auto_install:
+override_dh_auto_build-indep:
+	@true
+
+override_dh_auto_install-arch:
 	DESTDIR=$(CURDIR)/debian/libvielotus0 cmake --install build-core
 	install -Dm644 $(CURDIR)/CrossPlatform/packaging/linux/70-vielotus-uinput.rules \
 		$(CURDIR)/debian/libvielotus0/usr/share/doc/libvielotus0/examples/70-vielotus-uinput.rules
@@ -33,27 +36,32 @@ override_dh_auto_install:
 		$(CURDIR)/debian/libvielotus0/usr/share/doc/libvielotus0/examples/vielotus-uinput.conf
 	DESTDIR=$(CURDIR)/debian/fcitx5-vielotus cmake --install build-fcitx5
 	DESTDIR=$(CURDIR)/debian/ibus-vielotus cmake --install build-ibus
+
+override_dh_auto_install-indep:
 	if [ -f Resources/typing-modes.yml ]; then \
-		install -Dm644 Resources/typing-modes.yml $(CURDIR)/debian/ibus-vielotus/usr/share/vielotus/typing-modes.yml; \
-		install -Dm644 Resources/typing-modes.yml $(CURDIR)/debian/ibus-vielotus/usr/share/vielotus/VietLotusIM_VieLotusCore.resources/typing-modes.yml; \
+		install -Dm644 Resources/typing-modes.yml $(CURDIR)/debian/vielotus-settings/usr/share/vielotus/typing-modes.yml; \
+		install -Dm644 Resources/typing-modes.yml $(CURDIR)/debian/vielotus-settings/usr/share/vielotus/VietLotusIM_VieLotusCore.resources/typing-modes.yml; \
 	elif [ -f Sources/VieLotusCore/Resources/typing-modes.yml ]; then \
-		install -Dm644 Sources/VieLotusCore/Resources/typing-modes.yml $(CURDIR)/debian/ibus-vielotus/usr/share/vielotus/typing-modes.yml; \
-		install -Dm644 Sources/VieLotusCore/Resources/typing-modes.yml $(CURDIR)/debian/ibus-vielotus/usr/share/vielotus/VietLotusIM_VieLotusCore.resources/typing-modes.yml; \
+		install -Dm644 Sources/VieLotusCore/Resources/typing-modes.yml $(CURDIR)/debian/vielotus-settings/usr/share/vielotus/typing-modes.yml; \
+		install -Dm644 Sources/VieLotusCore/Resources/typing-modes.yml $(CURDIR)/debian/vielotus-settings/usr/share/vielotus/VietLotusIM_VieLotusCore.resources/typing-modes.yml; \
 	fi
+	install -d $(CURDIR)/debian/vielotus-settings/usr/share/vielotus
+	printf 'debian\n' > $(CURDIR)/debian/vielotus-settings/usr/share/vielotus/distro-package
+	chmod 0644 $(CURDIR)/debian/vielotus-settings/usr/share/vielotus/distro-package
 	install -Dm755 CrossPlatform/packaging/linux/vielotus-settings \
-		$(CURDIR)/debian/ibus-vielotus/usr/bin/vielotus-settings
-	ln -sf vielotus-settings $(CURDIR)/debian/ibus-vielotus/usr/bin/vielotus
+		$(CURDIR)/debian/vielotus-settings/usr/bin/vielotus-settings
+	ln -sf vielotus-settings $(CURDIR)/debian/vielotus-settings/usr/bin/vielotus
 	install -Dm644 CrossPlatform/packaging/linux/vielotus.desktop \
-		$(CURDIR)/debian/ibus-vielotus/usr/share/applications/vielotus.desktop
+		$(CURDIR)/debian/vielotus-settings/usr/share/applications/vielotus.desktop
 	install -Dm644 CrossPlatform/packaging/linux/org.vielotus.VieLotus.metainfo.xml \
-		$(CURDIR)/debian/ibus-vielotus/usr/share/metainfo/org.vielotus.VieLotus.metainfo.xml
+		$(CURDIR)/debian/vielotus-settings/usr/share/metainfo/org.vielotus.VieLotus.metainfo.xml
 	install -Dm644 CrossPlatform/packaging/linux/vielotus-settings.1 \
-		$(CURDIR)/debian/ibus-vielotus/usr/share/man/man1/vielotus-settings.1
-	ln -sf vielotus-settings.1 $(CURDIR)/debian/ibus-vielotus/usr/share/man/man1/vielotus.1
+		$(CURDIR)/debian/vielotus-settings/usr/share/man/man1/vielotus-settings.1
+	ln -sf vielotus-settings.1 $(CURDIR)/debian/vielotus-settings/usr/share/man/man1/vielotus.1
 	for sz in 16x16 24x24 32x32 48x48 64x64 128x128 256x256 512x512; do \
 		if [ -f CrossPlatform/linux-icons/hicolor_$${sz}_apps/vielotus.png ]; then \
 			install -Dm644 CrossPlatform/linux-icons/hicolor_$${sz}_apps/vielotus.png \
-				$(CURDIR)/debian/ibus-vielotus/usr/share/icons/hicolor/$${sz}/apps/vielotus.png; \
+				$(CURDIR)/debian/vielotus-settings/usr/share/icons/hicolor/$${sz}/apps/vielotus.png; \
 		fi; \
 	done
 

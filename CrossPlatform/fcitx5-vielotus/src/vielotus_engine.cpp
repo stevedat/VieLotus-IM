@@ -169,6 +169,7 @@ VieLotusState::VieLotusState(VieLotusEngine *engine, InputContext *ic)
     std::memset(&surCache_, 0, sizeof(surCache_));
     std::memset(&surGuard_, 0, sizeof(surGuard_));
     std::memset(&tier1Probe_, 0, sizeof(tier1Probe_));
+    std::memset(&tier2Verifier_, 0, sizeof(tier2Verifier_));
     std::memset(&queue_, 0, sizeof(queue_));
 
     vl_direct_core_init(&core_, vielotus_create_session());
@@ -182,6 +183,7 @@ VieLotusState::~VieLotusState() {
     vl_sur_cache_clear(&surCache_);
     vl_sur_guard_clear(&surGuard_);
     vl_tier1_probe_clear(&tier1Probe_);
+    vl_tier2_verifier_clear(&tier2Verifier_);
     if (core_.session) {
         vielotus_destroy_session(core_.session);
         core_.session = nullptr;
@@ -216,11 +218,21 @@ std::string VieLotusState::labCtxTag() const {
     }
     char buf[96];
     const std::string prog = ic_ ? ic_->program() : std::string();
+    const uint32_t boostMs = tier2Verifier_.adaptive_boost_ms;
     if (!prog.empty()) {
-        std::snprintf(buf, sizeof(buf), "%.48s/%s", prog.c_str(), mode);
+        if (boostMs > 0u) {
+            std::snprintf(buf, sizeof(buf), "%.40s/%s+%ums", prog.c_str(), mode, boostMs);
+        } else {
+            std::snprintf(buf, sizeof(buf), "%.48s/%s", prog.c_str(), mode);
+        }
     } else {
-        std::snprintf(buf, sizeof(buf), "cap=0x%llx/%s",
-                      static_cast<unsigned long long>(caps), mode);
+        if (boostMs > 0u) {
+            std::snprintf(buf, sizeof(buf), "cap=0x%llx/%s+%ums",
+                          static_cast<unsigned long long>(caps), mode, boostMs);
+        } else {
+            std::snprintf(buf, sizeof(buf), "cap=0x%llx/%s",
+                          static_cast<unsigned long long>(caps), mode);
+        }
     }
     return std::string(buf);
 }
@@ -339,6 +351,7 @@ void VieLotusState::applyConfig(bool isVni, bool forceResetIfModeChanged) {
     }
     if (cfg.direct_bs_backend != lastAppliedBackend_) {
         vl_tier1_probe_clear(&tier1Probe_);
+        vl_tier2_verifier_clear(&tier2Verifier_);
         lastAppliedBackend_ = cfg.direct_bs_backend;
     }
     if (forceResetIfModeChanged && initialized_ && wasVni != isVni) {
@@ -385,6 +398,7 @@ void VieLotusState::flushPendingNow(bool commitTextIfAny) {
     pendingUinputTotalBs_ = 0;
     expectedUinputFwdKeyval_ = 0;
     expectedUinputFwdUntilUs_ = 0;
+    vl_tier2_verifier_cancel_pending(&tier2Verifier_);
 
     if (hasPendingCommit_) {
         std::string pendingCopy = std::move(pendingCommit_);
@@ -402,6 +416,7 @@ void VieLotusState::sinkCommit(const char *utf8) {
         return;
     }
     if (hasPendingCommit_) {
+        vl_tier2_verifier_cancel_pending(&tier2Verifier_);
         pendingCommit_ += utf8;
         return;
     }
@@ -488,6 +503,17 @@ void VieLotusState::emitBackspacesAndScheduleCommit(int totalBs, uint32_t scaled
         hasPendingCommit_ = false;
         if (!txt.empty()) {
             emitCommitText(txt.c_str());
+            if (tier2Verifier_.staged &&
+                std::strcmp(txt.c_str(), tier2Verifier_.inserted) == 0 &&
+                std::strcmp(core_.shadow, tier2Verifier_.expected) == 0) {
+                vl_tier2_verifier_arm_on_commit(
+                    &tier2Verifier_, vl_monotonic_us(), surCache_.seq
+                );
+            } else {
+                vl_tier2_verifier_cancel_pending(&tier2Verifier_);
+            }
+        } else {
+            vl_tier2_verifier_cancel_pending(&tier2Verifier_);
         }
     } else {
         const uint32_t delay = scaledDelayMs > 0 ? scaledDelayMs : 1u;
@@ -508,7 +534,12 @@ bool VieLotusState::onPendingBsTimeout() {
     return onPendingCommitTimeout();
 }
 
-void VieLotusState::scheduleTier2BsAndCommit(int totalBs, const char *text, bool spaceClear) {
+void VieLotusState::scheduleTier2BsAndCommit(
+    int totalBs,
+    const char *text,
+    bool spaceClear,
+    const char *probePrevShadow
+) {
     cancelTimer();
     pendingBsCount_ = 0;
     pendingBsAfterDelayMs_ = 0;
@@ -516,14 +547,31 @@ void VieLotusState::scheduleTier2BsAndCommit(int totalBs, const char *text, bool
     expectedUinputBsRelease_ = 0;
     pendingUinputTotalBs_ = 0;
     tier1Probe_.probe_pending = false;
+    vl_tier2_verifier_cancel_pending(&tier2Verifier_);
+
+    if (!spaceClear &&
+        probePrevShadow && *probePrevShadow &&
+        hasUsableSurrounding() &&
+        surGuard_.client_echo_verified) {
+        vl_tier2_verifier_stage(
+            &tier2Verifier_,
+            probePrevShadow,
+            totalBs,
+            text,
+            core_.shadow
+        );
+    }
 
     if (spaceClear) {
         totalBs += 1;
         emitCommitText(" ");
     }
 
-    const uint32_t scaledDelayMs =
-        vl_compute_post_bs_delay_ms(engine_->envConfig().direct_bs_delay_us, totalBs);
+    const uint32_t scaledDelayMs = vl_compute_post_bs_delay_ms_adaptive(
+        engine_->envConfig().direct_bs_delay_us,
+        totalBs,
+        tier2Verifier_.adaptive_boost_ms
+    );
     const int64_t nowUs = vl_monotonic_us();
     const uint32_t preWaitMs =
         vl_compute_pre_bs_wait_ms(lastCommitTextUs_, nowUs, spaceClear);
@@ -591,7 +639,7 @@ void VieLotusState::sinkDeleteAndCommit(int bs, const char *utf8, const char *pr
         }
     }
 
-    scheduleTier2BsAndCommit(bs, text, needsSpaceClear);
+    scheduleTier2BsAndCommit(bs, text, needsSpaceClear, matchShadow);
 }
 
 bool VieLotusState::onPendingCommitTimeout() {
@@ -609,15 +657,30 @@ bool VieLotusState::onPendingCommitTimeout() {
     vl_drain_batch_step(&core_, &queue_, initial.c_str(), &res);
 
     if (res.has_reschedule_bs) {
+        vl_tier2_verifier_cancel_pending(&tier2Verifier_);
         sinkDeleteAndCommit(res.reschedule_bs, res.reschedule_text, nullptr);
     } else {
         if (res.commit_len > 0) {
             emitCommitText(res.commit_out);
+            const int64_t commitNow = vl_monotonic_us();
+            if (tier2Verifier_.staged &&
+                !res.has_forward_key &&
+                queue_.len == 0 &&
+                std::strcmp(res.commit_out, tier2Verifier_.inserted) == 0 &&
+                std::strcmp(core_.shadow, tier2Verifier_.expected) == 0) {
+                vl_tier2_verifier_arm_on_commit(
+                    &tier2Verifier_, commitNow, surCache_.seq
+                );
+            } else {
+                vl_tier2_verifier_cancel_pending(&tier2Verifier_);
+            }
             const int64_t guardEnd =
-                vl_monotonic_us() + static_cast<int64_t>(VL_SYNTHETIC_BS_RESET_GUARD_EXTRA_MS) * 1000LL;
+                commitNow + static_cast<int64_t>(VL_SYNTHETIC_BS_RESET_GUARD_EXTRA_MS) * 1000LL;
             if (guardEnd > syntheticBsGuardUntilUs_) {
                 syntheticBsGuardUntilUs_ = guardEnd;
             }
+        } else {
+            vl_tier2_verifier_cancel_pending(&tier2Verifier_);
         }
         if (res.has_forward_key) {
             emitForwardedKey(res.forward_key);
@@ -650,7 +713,9 @@ void VieLotusState::maybeHealFailedTier1(
         tier1Probe_.inserted[0] != '\0' &&
         std::strcmp(core_.shadow, tier1Probe_.expected) == 0) {
         const int insCp = static_cast<int>(vl_utf8_codepoint_count(tier1Probe_.inserted));
-        const int healBs = tier1Probe_.orig_bs + insCp;
+        const int healBs = tier1Probe_.heal_bs > 0
+            ? tier1Probe_.heal_bs
+            : (tier1Probe_.orig_bs + insCp);
         const bool useSc = (cursorPos != anchorPos) ||
                            vl_utf8_suffix_looks_like_autocomplete(
                                vl_extract_suffix_after_cursor(surStr, cursorPos));
@@ -707,6 +772,7 @@ void VieLotusState::clearTransientState(bool flushPendingCommit) {
     vl_sur_cache_clear(&surCache_);
     vl_sur_guard_clear(&surGuard_);
     vl_tier1_probe_clear(&tier1Probe_);
+    vl_tier2_verifier_cancel_pending(&tier2Verifier_);
 }
 
 void VieLotusState::onSurroundingTextUpdated() {
@@ -732,6 +798,11 @@ void VieLotusState::onSurroundingTextUpdated() {
 
 
     maybeHealFailedTier1(surStr, cursorPos, anchorPos, surCache_.seq);
+    if (surGuard_.client_echo_verified && !surGuard_.transient_sink) {
+        (void)vl_tier2_verifier_observe(
+            &tier2Verifier_, surStr, cursorPos, anchorPos, nowUs, surCache_.seq
+        );
+    }
 
     const bool inFlight =
         hasPendingCommit_ ||
@@ -751,6 +822,7 @@ void VieLotusState::onSurroundingTextUpdated() {
     if (surGuard_.transient_sink) {
         tier1Probe_.failed = true;
         tier1Probe_.probe_pending = false;
+        vl_tier2_verifier_cancel_pending(&tier2Verifier_);
     }
 }
 
@@ -865,6 +937,11 @@ void VieLotusState::onKeyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent
                 const uint32_t anchorPos = surCache_.anchor_pos;
 
                 maybeHealFailedTier1(surStr, cursorPos, anchorPos, surCache_.seq);
+                if (surGuard_.client_echo_verified && !surGuard_.transient_sink) {
+                    (void)vl_tier2_verifier_observe(
+                        &tier2Verifier_, surStr, cursorPos, anchorPos, nowUs, surCache_.seq
+                    );
+                }
                 if (hasPendingCommit_) {
                     if (vl_key_queue_push(&queue_, keyval, evdevCode, uniCp, shiftMod, hasShortcut, rawStateInt)) {
                         keyEvent.filterAndAccept();
@@ -1002,6 +1079,7 @@ void VieLotusState::onActivate(const InputMethodEntry &entry, InputContextEvent 
     vl_sur_cache_clear(&surCache_);
     vl_sur_guard_clear(&surGuard_);
     vl_tier1_probe_clear(&tier1Probe_);
+    vl_tier2_verifier_clear(&tier2Verifier_);
     syncSurroundingSnapshot(true);
 
 }
@@ -1055,6 +1133,7 @@ void VieLotusState::onFocusIn(InputContextEvent &) {
     vl_sur_cache_clear(&surCache_);
     vl_sur_guard_clear(&surGuard_);
     vl_tier1_probe_clear(&tier1Probe_);
+    vl_tier2_verifier_clear(&tier2Verifier_);
 
     engine_->reloadIfChanged();
     syncConfigAndStatusIfStale(core_.is_vni, false);
@@ -1076,6 +1155,7 @@ void VieLotusState::onFocusOut(InputContextEvent &) {
     }
     syntheticBsGuardUntilUs_ = 0;
     clearTransientState(true);
+    vl_tier2_verifier_clear(&tier2Verifier_);
     core_.is_sensitive_field = false;
     core_.active_presentation_mode = VL_PRESENTATION_AUTOMATIC;
 }
@@ -1447,15 +1527,7 @@ vl_presentation_mode_t VieLotusEngine::resolveClientMode(const std::string &prog
     if (!candidate || candidate[0] == '\0') {
         return VL_PRESENTATION_AUTOMATIC;
     }
-    vl_presentation_mode_t m = vl_presentation_rules_resolve(&presentationRules_, candidate);
-    if (m != VL_PRESENTATION_AUTOMATIC) {
-        return m;
-    }
-    const char *colon = std::strchr(candidate, ':');
-    if (colon && colon[1] != '\0') {
-        m = vl_presentation_rules_resolve(&presentationRules_, colon + 1);
-    }
-    return m;
+    return vl_presentation_rules_resolve(&presentationRules_, candidate);
 }
 
 void VieLotusEngine::ensureUinputReadyIfConfigured() {

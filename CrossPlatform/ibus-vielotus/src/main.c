@@ -72,6 +72,7 @@ struct _IBusVieLotusEngine {
     vl_sur_cache_t sur_cache;
     vl_sur_guard_t sur_guard;
     vl_tier1_probe_t tier1_probe;
+    vl_tier2_verifier_t tier2_verifier;
 
     struct _IBusVieLotusEngine *next_instance;
 };
@@ -212,15 +213,7 @@ static vl_presentation_mode_t ibus_vielotus_resolve_client_mode(
     if (!candidate || candidate[0] == '\0') {
         return VL_PRESENTATION_AUTOMATIC;
     }
-    vl_presentation_mode_t m = vl_presentation_rules_resolve(&self->presentation_rules, candidate);
-    if (m != VL_PRESENTATION_AUTOMATIC) {
-        return m;
-    }
-    const char *colon = strchr(candidate, ':');
-    if (colon && colon[1] != '\0') {
-        m = vl_presentation_rules_resolve(&self->presentation_rules, colon + 1);
-    }
-    return m;
+    return vl_presentation_rules_resolve(&self->presentation_rules, candidate);
 }
 
 static void ibus_vielotus_apply_config_to_session(IBusVieLotusEngine *self) {
@@ -282,6 +275,7 @@ static void ibus_vielotus_load_user_config(IBusVieLotusEngine *self, bool apply_
     self->env_cfg.is_vni = self->core.is_vni;
     if (self->env_cfg.direct_bs_backend != prev_backend) {
         vl_tier1_probe_clear(&self->tier1_probe);
+        vl_tier2_verifier_clear(&self->tier2_verifier);
     }
     ibus_vielotus_apply_config_to_session(self);
     ibus_vielotus_reconcile_uinput();
@@ -431,12 +425,18 @@ static void ibus_vielotus_build_prop_list(IBusVieLotusEngine *self) {
                              NULL);
     ibus_prop_list_append(self->prop_list, prop);
 
-    label = ibus_text_new_from_static_string(
-        vl_ui_tr(ui_lang, "Bảng cài đặt VieLotus (Settings)...", "VieLotus Settings...")
-    );
-    prop = ibus_property_new("more-settings", PROP_TYPE_NORMAL, label, "preferences-system", NULL,
-                             TRUE, TRUE, PROP_STATE_UNCHECKED, NULL);
-    ibus_prop_list_append(self->prop_list, prop);
+    gchar *settings_bin = g_file_test("/usr/bin/vielotus-settings", G_FILE_TEST_IS_EXECUTABLE)
+        ? g_strdup("/usr/bin/vielotus-settings")
+        : g_find_program_in_path("vielotus-settings");
+    if (settings_bin) {
+        label = ibus_text_new_from_static_string(
+            vl_ui_tr(ui_lang, "Bảng cài đặt VieLotus (Settings)...", "VieLotus Settings...")
+        );
+        prop = ibus_property_new("more-settings", PROP_TYPE_NORMAL, label, "preferences-system", NULL,
+                                 TRUE, TRUE, PROP_STATE_UNCHECKED, NULL);
+        ibus_prop_list_append(self->prop_list, prop);
+        g_free(settings_bin);
+    }
 }
 
 static gboolean ibus_vielotus_reload_config_if_changed(IBusVieLotusEngine *self) {
@@ -542,6 +542,7 @@ static void flush_pending_now(IBusVieLotusEngine *self, bool commit_text_if_any)
     self->pending_uinput_total_bs = 0;
     self->expected_uinput_fwd_keyval = 0;
     self->expected_uinput_fwd_until_us = 0;
+    vl_tier2_verifier_cancel_pending(&self->tier2_verifier);
     if (self->pending_commit) {
         if (commit_text_if_any && !bs_not_sent_yet && *self->pending_commit) {
             emit_commit_text(self, self->pending_commit);
@@ -558,6 +559,7 @@ static void engine_sink_commit(void *ctx, const char *utf8) {
         return;
     }
     if (self->pending_commit != NULL) {
+        vl_tier2_verifier_cancel_pending(&self->tier2_verifier);
         gchar *merged = g_strconcat(self->pending_commit, utf8, NULL);
         g_free(self->pending_commit);
         self->pending_commit = merged;
@@ -644,6 +646,17 @@ static void emit_backspaces_and_schedule_commit(IBusVieLotusEngine *self, int to
         self->pending_commit = NULL;
         if (txt && *txt) {
             emit_commit_text(self, txt);
+            if (self->tier2_verifier.staged &&
+                strcmp(txt, self->tier2_verifier.inserted) == 0 &&
+                strcmp(self->core.shadow, self->tier2_verifier.expected) == 0) {
+                vl_tier2_verifier_arm_on_commit(
+                    &self->tier2_verifier, vl_monotonic_us(), self->sur_cache.seq
+                );
+            } else {
+                vl_tier2_verifier_cancel_pending(&self->tier2_verifier);
+            }
+        } else {
+            vl_tier2_verifier_cancel_pending(&self->tier2_verifier);
         }
         g_free(txt);
     } else {
@@ -670,11 +683,12 @@ static gboolean on_pending_bs_timeout(gpointer user_data) {
     return on_pending_commit_timeout(user_data);
 }
 
-static void schedule_tier2_bs_and_commit(
+static void schedule_tier2_bs_and_commit_with_probe(
     IBusVieLotusEngine *self,
     int total_bs,
     const char *text,
-    bool space_clear
+    bool space_clear,
+    const char *probe_prev_shadow
 ) {
     if (self->pending_timer_id != 0) {
         g_source_remove(self->pending_timer_id);
@@ -686,13 +700,33 @@ static void schedule_tier2_bs_and_commit(
     self->expected_uinput_bs_release = 0;
     self->pending_uinput_total_bs = 0;
     self->tier1_probe.probe_pending = false;
+    vl_tier2_verifier_cancel_pending(&self->tier2_verifier);
+
+    if (!space_clear &&
+        probe_prev_shadow && *probe_prev_shadow &&
+        self->sur_guard.client_echo_verified &&
+        !self->sur_guard.transient_sink &&
+        self->sur_cache.valid &&
+        self->purpose != IBUS_INPUT_PURPOSE_TERMINAL) {
+        vl_tier2_verifier_stage(
+            &self->tier2_verifier,
+            probe_prev_shadow,
+            total_bs,
+            text,
+            self->core.shadow
+        );
+    }
 
     if (space_clear) {
         total_bs += 1;
         emit_commit_text(self, " ");
     }
 
-    uint32_t scaled_delay_ms = vl_compute_post_bs_delay_ms(self->env_cfg.direct_bs_delay_us, total_bs);
+    uint32_t scaled_delay_ms = vl_compute_post_bs_delay_ms_adaptive(
+        self->env_cfg.direct_bs_delay_us,
+        total_bs,
+        self->tier2_verifier.adaptive_boost_ms
+    );
     int64_t now_us = vl_monotonic_us();
     uint32_t pre_wait_ms = vl_compute_pre_bs_wait_ms(self->last_commit_text_us, now_us, space_clear);
 
@@ -709,6 +743,15 @@ static void schedule_tier2_bs_and_commit(
     }
 
     emit_backspaces_and_schedule_commit(self, total_bs, (guint)scaled_delay_ms);
+}
+
+static void schedule_tier2_bs_and_commit(
+    IBusVieLotusEngine *self,
+    int total_bs,
+    const char *text,
+    bool space_clear
+) {
+    schedule_tier2_bs_and_commit_with_probe(self, total_bs, text, space_clear, NULL);
 }
 
 static void engine_sink_delete_and_commit(void *ctx, int bs, const char *utf8, const char *prev_shadow) {
@@ -761,7 +804,7 @@ static void engine_sink_delete_and_commit(void *ctx, int bs, const char *utf8, c
         }
     }
 
-    schedule_tier2_bs_and_commit(self, bs, text, needs_space_clear);
+    schedule_tier2_bs_and_commit_with_probe(self, bs, text, needs_space_clear, match_shadow);
 }
 
 static gboolean on_pending_commit_timeout(gpointer user_data) {
@@ -781,14 +824,29 @@ static gboolean on_pending_commit_timeout(gpointer user_data) {
     g_free(initial);
 
     if (res.has_reschedule_bs) {
+        vl_tier2_verifier_cancel_pending(&self->tier2_verifier);
         engine_sink_delete_and_commit(self, res.reschedule_bs, res.reschedule_text, NULL);
     } else {
         if (res.commit_len > 0) {
             emit_commit_text(self, res.commit_out);
-            int64_t guard_end = vl_monotonic_us() + (int64_t)VL_SYNTHETIC_BS_RESET_GUARD_EXTRA_MS * 1000LL;
+            int64_t commit_now = vl_monotonic_us();
+            if (self->tier2_verifier.staged &&
+                !res.has_forward_key &&
+                self->queue.len == 0 &&
+                strcmp(res.commit_out, self->tier2_verifier.inserted) == 0 &&
+                strcmp(self->core.shadow, self->tier2_verifier.expected) == 0) {
+                vl_tier2_verifier_arm_on_commit(
+                    &self->tier2_verifier, commit_now, self->sur_cache.seq
+                );
+            } else {
+                vl_tier2_verifier_cancel_pending(&self->tier2_verifier);
+            }
+            int64_t guard_end = commit_now + (int64_t)VL_SYNTHETIC_BS_RESET_GUARD_EXTRA_MS * 1000LL;
             if (guard_end > self->synthetic_bs_guard_until_us) {
                 self->synthetic_bs_guard_until_us = guard_end;
             }
+        } else {
+            vl_tier2_verifier_cancel_pending(&self->tier2_verifier);
         }
         if (res.has_forward_key) {
             emit_forwarded_key(self, res.forward_key);
@@ -823,7 +881,9 @@ static void engine_maybe_heal_failed_tier1(
         self->tier1_probe.inserted[0] != '\0' &&
         strcmp(self->core.shadow, self->tier1_probe.expected) == 0) {
         int ins_cp = (int)vl_utf8_codepoint_count(self->tier1_probe.inserted);
-        int heal_bs = self->tier1_probe.orig_bs + ins_cp;
+        int heal_bs = self->tier1_probe.heal_bs > 0
+            ? self->tier1_probe.heal_bs
+            : (self->tier1_probe.orig_bs + ins_cp);
         bool use_sc = (cursor_pos != anchor_pos) ||
                       vl_utf8_suffix_looks_like_autocomplete(
                           vl_extract_suffix_after_cursor(sur_str, cursor_pos));
@@ -859,6 +919,11 @@ static void ibus_vielotus_engine_set_surrounding_text(
 
 
     engine_maybe_heal_failed_tier1(self, sur_str, (uint32_t)cursor_pos, (uint32_t)anchor_pos, self->sur_cache.seq);
+    if (self->sur_guard.client_echo_verified && !self->sur_guard.transient_sink) {
+        (void)vl_tier2_verifier_observe(
+            &self->tier2_verifier, sur_str, (uint32_t)cursor_pos, (uint32_t)anchor_pos, now_us, self->sur_cache.seq
+        );
+    }
 
     bool in_flight = (self->pending_commit != NULL) ||
                      (self->synthetic_bs_guard_until_us > 0 && now_us < self->synthetic_bs_guard_until_us);
@@ -877,6 +942,7 @@ static void ibus_vielotus_engine_set_surrounding_text(
     if (self->sur_guard.transient_sink) {
         self->tier1_probe.failed = true;
         self->tier1_probe.probe_pending = false;
+        vl_tier2_verifier_cancel_pending(&self->tier2_verifier);
     }
 }
 
@@ -1101,6 +1167,7 @@ static void ibus_vielotus_handle_focus_in_common(IBusEngine *engine, const gchar
     vl_sur_cache_clear(&self->sur_cache);
     vl_sur_guard_clear(&self->sur_guard);
     vl_tier1_probe_clear(&self->tier1_probe);
+    vl_tier2_verifier_clear(&self->tier2_verifier);
 
     guint purpose = IBUS_INPUT_PURPOSE_FREE_FORM;
     guint hints = IBUS_INPUT_HINT_NONE;
@@ -1195,6 +1262,7 @@ static void ibus_vielotus_handle_focus_out_common(IBusEngine *engine) {
     vl_sur_cache_clear(&self->sur_cache);
     vl_sur_guard_clear(&self->sur_guard);
     vl_tier1_probe_clear(&self->tier1_probe);
+    vl_tier2_verifier_clear(&self->tier2_verifier);
 }
 
 static void ibus_vielotus_engine_focus_out(IBusEngine *engine) {
@@ -1273,6 +1341,7 @@ static void ibus_vielotus_engine_reset(IBusEngine *engine) {
     vl_sur_guard_clear(&self->sur_guard);
     self->sur_guard.transient_sink = prev_transient_sink;
     self->tier1_probe.probe_pending = false;
+    vl_tier2_verifier_cancel_pending(&self->tier2_verifier);
     if (IBUS_ENGINE_CLASS(ibus_vielotus_engine_parent_class)->reset) {
         IBUS_ENGINE_CLASS(ibus_vielotus_engine_parent_class)->reset(engine);
     }

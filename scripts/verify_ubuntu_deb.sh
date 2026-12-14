@@ -413,15 +413,22 @@ echo "✅ Gỡ cài đặt & dọn dẹp hệ thống (remove + purge) sạch ho
 LIB_DEB="${ROOT_DIR}/dist/linux/libvielotus0_${VERSION}_${ARCH}.deb"
 IBUS_DEB="${ROOT_DIR}/dist/linux/ibus-vielotus_${VERSION}_${ARCH}.deb"
 FCITX_DEB="${ROOT_DIR}/dist/linux/fcitx5-vielotus_${VERSION}_${ARCH}.deb"
-if [ -f "${LIB_DEB}" ] && [ -f "${IBUS_DEB}" ] && [ -f "${FCITX_DEB}" ]; then
+SETTINGS_DEB="${ROOT_DIR}/dist/linux/vielotus-settings_${VERSION}_all.deb"
+if [ -f "${LIB_DEB}" ] && [ -f "${IBUS_DEB}" ] && [ -f "${FCITX_DEB}" ] && [ -f "${SETTINGS_DEB}" ]; then
     echo ""
-    echo "▶ [8/8] Kiểm tra các gói tách rời chuẩn Debian (libvielotus0, ibus-vielotus, fcitx5-vielotus)..."
-    ${SUDO} apt-get install -y "${LIB_DEB}" "${IBUS_DEB}"
-    ldd -r /usr/lib/ibus/ibus-engine-vielotus
-    ${SUDO} apt-get install -y "${FCITX_DEB}"
+    echo "▶ [8/8] Kiểm tra các gói tách rời chuẩn Debian (libvielotus0, ibus-vielotus, fcitx5-vielotus, vielotus-settings)..."
+    ${SUDO} apt-get install -y --no-install-recommends "${LIB_DEB}" "${FCITX_DEB}" "${SETTINGS_DEB}"
+    if dpkg -s ibus-vielotus >/dev/null 2>&1; then
+        echo "❌ LỖI: Cài fcitx5-vielotus + vielotus-settings lại kéo theo ibus-vielotus!"
+        exit 1
+    fi
     ldd -r /usr/lib/fcitx5/vielotus.so
-    ${SUDO} apt-get purge -y ibus-vielotus fcitx5-vielotus libvielotus0
-    echo "✅ Kiểm tra cài đặt & gỡ bỏ bộ gói tách rời (libvielotus0 / ibus-vielotus / fcitx5-vielotus) PASS 100%."
+    test -x /usr/bin/vielotus-settings
+    test -s /usr/share/vielotus/distro-package
+    ${SUDO} apt-get install -y --no-install-recommends "${IBUS_DEB}"
+    ldd -r /usr/lib/ibus/ibus-engine-vielotus
+    ${SUDO} apt-get purge -y vielotus-settings ibus-vielotus fcitx5-vielotus libvielotus0
+    echo "✅ Kiểm tra cài đặt & gỡ bỏ bộ gói tách rời (libvielotus0 / ibus-vielotus / fcitx5-vielotus / vielotus-settings) PASS 100%."
 fi
 
 echo ""

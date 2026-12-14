@@ -23,7 +23,7 @@
             <language>vi</language>
             <license>GPL-3.0-only</license>
             <author>Trần Phát Đạt (Steve Dat)</author>
-            <icon>vielotus</icon>
+            <icon>ibus-vielotus</icon>
             <layout>default</layout>
             <rank>99</rank>
             <symbol>tex</symbol>
@@ -36,7 +36,7 @@
             <language>vi</language>
             <license>GPL-3.0-only</license>
             <author>Trần Phát Đạt (Steve Dat)</author>
-            <icon>vielotus</icon>
+            <icon>ibus-vielotus</icon>
             <layout>default</layout>
             <rank>98</rank>
             <symbol>vni</symbol>

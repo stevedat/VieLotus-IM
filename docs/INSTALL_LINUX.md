@@ -16,8 +16,8 @@ curl -fsSL https://stevedat.github.io/VieLotus-IM/install.sh | sh -s -- --activa
 
 Pick the split package that matches your desktop environment so KDE/LXQt systems do not pull in IBus unnecessarily:
 
-- **GNOME (Ubuntu / Debian GNOME):** `sudo apt install ibus-vielotus` (or `sudo apt install vielotus`)
-- **KDE Plasma, LXQt, Sway, Hyprland (Fcitx5):** `sudo apt install fcitx5-vielotus` (also install `ibus-vielotus` if you want the `vielotus-settings` GUI/CLI helper)
+- **GNOME (Ubuntu / Debian GNOME):** `sudo apt install ibus-vielotus` (recommended `vielotus-settings` installs automatically; use `--no-install-recommends` for headless C-only installs)
+- **KDE Plasma, LXQt, Sway, Hyprland (Fcitx5):** `sudo apt install fcitx5-vielotus` (recommended `vielotus-settings` installs the shared GUI/CLI helper without pulling in IBus)
 - **XFCE, Cinnamon, MATE, Budgie:** install `ibus-vielotus` if your desktop uses IBus, or `fcitx5-vielotus` if it uses Fcitx5
 
 Use the Ubuntu PPA when your Ubuntu release and CPU architecture are listed on its [Launchpad page](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus):
@@ -25,9 +25,9 @@ Use the Ubuntu PPA when your Ubuntu release and CPU architecture are listed on i
 ```sh
 sudo add-apt-repository ppa:stevedat/vielotus
 sudo apt update
-sudo apt install ibus-vielotus   # GNOME / IBus
+sudo apt install ibus-vielotus   # GNOME / IBus (+ recommends vielotus-settings)
 # or:
-sudo apt install fcitx5-vielotus # KDE Plasma / LXQt / Fcitx5
+sudo apt install fcitx5-vielotus # KDE Plasma / LXQt / Fcitx5 (+ recommends vielotus-settings, zero IBus)
 ```
 
 ## Debian, Ubuntu, Mint: All-in-One `.deb`
@@ -35,7 +35,7 @@ sudo apt install fcitx5-vielotus # KDE Plasma / LXQt / Fcitx5
 Download the matching `vielotus_<version>_<arch>.deb` from the latest release (`amd64` for x86_64, `arm64` for ARM64 — built on Ubuntu 24.04 / glibc 2.39; on Debian 12 or Ubuntu 22.04, use the automatic installer above so it compiles natively against your system glibc), then install it with APT:
 
 ```sh
-version=2.1.4
+version=2.1.5
 arch=amd64 # use arm64 on ARM64
 sudo apt install "./vielotus_${version}_${arch}.deb"
 ```

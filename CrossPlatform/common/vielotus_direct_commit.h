@@ -56,6 +56,10 @@ extern "C" {
 #define VL_TRANSIENT_SINK_WIPE_WINDOW_US 250000
 #define VL_SYNTHETIC_BS_RESET_GUARD_EXTRA_MS 60u
 #define VL_TIER1_PROBE_TTL_US 1500000
+#define VL_TIER2_PROBE_TTL_US 800000
+#define VL_TIER2_ADAPTIVE_STEP_MS 8u
+#define VL_TIER2_ADAPTIVE_MAX_BOOST_MS 40u
+#define VL_TIER2_DECAY_STREAK 12u
 #define VL_POST_COMMIT_FORWARD_DELAY_MS 6u
 #define VL_UINPUT_WARMUP_US 200000
 #define VL_UINPUT_RETRY_US 5000000
@@ -325,6 +329,20 @@ static inline VL_COMMON_UNUSED uint32_t vl_compute_post_bs_delay_ms(
     uint32_t scaled = base_ms + (uint32_t)(total_bs - 1) * VL_MULTI_BS_STEP_MS;
     uint32_t max_ms = (VL_MAX_BS_DELAY_US + 999u) / 1000u;
     return scaled > max_ms ? max_ms : scaled;
+}
+
+static inline VL_COMMON_UNUSED uint32_t vl_compute_post_bs_delay_ms_adaptive(
+    uint32_t bs_delay_us,
+    int total_bs,
+    uint32_t adaptive_boost_ms
+) {
+    uint32_t base = vl_compute_post_bs_delay_ms(bs_delay_us, total_bs);
+    if (adaptive_boost_ms == 0u || base == 0u) {
+        return base;
+    }
+    uint32_t max_ms = (VL_MAX_BS_DELAY_US + 999u) / 1000u;
+    uint32_t boosted = base + adaptive_boost_ms;
+    return boosted > max_ms ? max_ms : boosted;
 }
 
 static inline VL_COMMON_UNUSED uint32_t vl_compute_pre_bs_wait_ms(
@@ -1561,13 +1579,50 @@ static inline VL_COMMON_UNUSED bool vl_sur_guard_before_key(
 }
 
 /* ==========================================================================
- * 7. Self-Verifying Tier-1 Surrounding Delete Probe (vl_tier1_probe_t)
+ * 7. Closed-Loop Delivery Verification (Tier-1 Probe & Tier-2 Adaptive Verifier)
  * ========================================================================== */
+
+static inline VL_COMMON_UNUSED size_t vl_format_partial_broken(
+    const char *prev_shadow,
+    int drop_prev_tail_cp,
+    const char *inserted,
+    int trim_inserted_tail_cp,
+    char *out,
+    size_t cap
+) {
+    if (!prev_shadow || !inserted || !out || cap == 0 ||
+        drop_prev_tail_cp < 0 || trim_inserted_tail_cp < 0) {
+        if (out && cap > 0) out[0] = '\0';
+        return 0;
+    }
+    size_t prev_cp = vl_utf8_codepoint_count(prev_shadow);
+    size_t ins_cp = vl_utf8_codepoint_count(inserted);
+    if ((size_t)drop_prev_tail_cp > prev_cp || (size_t)trim_inserted_tail_cp > ins_cp) {
+        out[0] = '\0';
+        return 0;
+    }
+    size_t keep_prev_cp = prev_cp - (size_t)drop_prev_tail_cp;
+    size_t keep_ins_cp = ins_cp - (size_t)trim_inserted_tail_cp;
+    const char *prev_end = vl_utf8_offset_ptr(prev_shadow, keep_prev_cp);
+    const char *ins_end = vl_utf8_offset_ptr(inserted, keep_ins_cp);
+    size_t prev_bytes = (size_t)(prev_end - prev_shadow);
+    size_t ins_bytes = (size_t)(ins_end - inserted);
+    if (prev_bytes + ins_bytes >= cap) {
+        out[0] = '\0';
+        return 0;
+    }
+    if (prev_bytes > 0) memcpy(out, prev_shadow, prev_bytes);
+    if (ins_bytes > 0) memcpy(out + prev_bytes, inserted, ins_bytes);
+    out[prev_bytes + ins_bytes] = '\0';
+    return keep_prev_cp + keep_ins_cp;
+}
 
 typedef struct {
     bool failed;
     bool probe_pending;
     int orig_bs;
+    int heal_bs;
+    char prev_shadow[VL_SHADOW_MAX];
     char inserted[VL_SHADOW_MAX];
     char expected[VL_SHADOW_MAX];
     char broken_concat[VL_SHADOW_MAX * 2];
@@ -1580,6 +1635,8 @@ static inline VL_COMMON_UNUSED void vl_tier1_probe_clear(vl_tier1_probe_t *tp) {
     tp->failed = false;
     tp->probe_pending = false;
     tp->orig_bs = 0;
+    tp->heal_bs = 0;
+    tp->prev_shadow[0] = '\0';
     tp->inserted[0] = '\0';
     tp->expected[0] = '\0';
     tp->broken_concat[0] = '\0';
@@ -1603,6 +1660,8 @@ static inline VL_COMMON_UNUSED void vl_tier1_probe_arm(
     }
     tp->probe_pending = true;
     tp->orig_bs = orig_bs;
+    tp->heal_bs = 0;
+    vl_safe_strcpy(tp->prev_shadow, sizeof(tp->prev_shadow), prev_shadow);
     vl_safe_strcpy(tp->inserted, sizeof(tp->inserted), inserted_utf8);
     vl_safe_strcpy(tp->expected, sizeof(tp->expected), expected_shadow);
     if (prev_shadow && *prev_shadow && inserted_utf8 && *inserted_utf8) {
@@ -1639,13 +1698,15 @@ static inline VL_COMMON_UNUSED bool vl_tier1_probe_observe(
         tp->probe_pending = false;
         return false;
     }
+    uint32_t sel_start = cursor_pos < anchor_pos ? cursor_pos : anchor_pos;
+    size_t ins_cp = vl_utf8_codepoint_count(tp->inserted);
     if (tp->broken_concat[0] != '\0') {
         size_t brk_len = vl_utf8_codepoint_count(tp->broken_concat);
-        uint32_t sel_start = cursor_pos < anchor_pos ? cursor_pos : anchor_pos;
         if (brk_len > 0 &&
             vl_surrounding_matches_tail(sur_str, sel_start, tp->broken_concat, (int)brk_len)) {
             tp->failed = true;
             tp->probe_pending = false;
+            tp->heal_bs = tp->orig_bs + (int)ins_cp;
             if (out_needs_heal) {
                 *out_needs_heal = (tp->orig_bs > 0 && tp->inserted[0] != '\0');
             }
@@ -1661,8 +1722,40 @@ static inline VL_COMMON_UNUSED bool vl_tier1_probe_observe(
             }
         }
     }
+    /* Detect short / partial deletion (1 <= d < orig_bs, e.g. UTF-8 byte-vs-char
+     * mismatch in text-input-v3 or Electron clients) when inserted text already landed.
+     * Healthy 2-step delete->commit clients never match because LCP guarantees the first
+     * codepoint of `inserted` differs from the deleted tail of `prev_shadow`. */
+    if (tp->prev_shadow[0] != '\0' && tp->inserted[0] != '\0' &&
+        tp->orig_bs > 1 && tp->orig_bs <= 32 && ins_cp > 0) {
+        size_t prev_cp = vl_utf8_codepoint_count(tp->prev_shadow);
+        if (prev_cp >= (size_t)tp->orig_bs) {
+            char partial[VL_SHADOW_MAX * 2];
+            for (int d = 1; d < tp->orig_bs; d++) {
+                size_t partial_cp = vl_format_partial_broken(
+                    tp->prev_shadow, d, tp->inserted, 0, partial, sizeof(partial)
+                );
+                if (partial_cp == 0) continue;
+                if (vl_surrounding_matches_tail(sur_str, sel_start, partial, (int)partial_cp)) {
+                    tp->failed = true;
+                    tp->probe_pending = false;
+                    tp->heal_bs = (tp->orig_bs - d) + (int)ins_cp;
+                    if (out_needs_heal) {
+                        *out_needs_heal = (tp->heal_bs > 0);
+                    }
+                    return true;
+                }
+                for (uint32_t trail = 1; trail <= 4 && trail < sel_start; trail++) {
+                    if (vl_surrounding_matches_tail(sur_str, sel_start - trail, partial, (int)partial_cp)) {
+                        tp->failed = true;
+                        tp->probe_pending = false;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
     if (cursor_pos != anchor_pos && exp_len > 0) {
-        uint32_t sel_start = cursor_pos < anchor_pos ? cursor_pos : anchor_pos;
         if (vl_surrounding_matches_tail(sur_str, sel_start, tp->expected, (int)exp_len)) {
             tp->probe_pending = false;
             return false;
@@ -1672,6 +1765,154 @@ static inline VL_COMMON_UNUSED bool vl_tier1_probe_observe(
         return true;
     }
     return false;
+}
+
+typedef enum {
+    VL_TIER2_VERDICT_PENDING = 0,
+    VL_TIER2_VERDICT_CLEAN = 1,
+    VL_TIER2_VERDICT_SHORT_DELETE = -1,
+    VL_TIER2_VERDICT_REORDER = -2
+} vl_tier2_verdict_t;
+
+typedef struct {
+    bool staged;
+    bool probe_pending;
+    int orig_bs;
+    char prev_shadow[VL_SHADOW_MAX];
+    char inserted[VL_SHADOW_MAX];
+    char expected[VL_SHADOW_MAX];
+    int64_t armed_time_us;
+    uint64_t armed_sur_seq;
+    uint32_t adaptive_boost_ms;
+    uint32_t clean_streak;
+    uint32_t short_del_hits;
+    uint32_t reorder_hits;
+} vl_tier2_verifier_t;
+
+static inline VL_COMMON_UNUSED void vl_tier2_verifier_clear(vl_tier2_verifier_t *tv) {
+    if (!tv) return;
+    memset(tv, 0, sizeof(*tv));
+}
+
+static inline VL_COMMON_UNUSED void vl_tier2_verifier_cancel_pending(vl_tier2_verifier_t *tv) {
+    if (!tv) return;
+    tv->staged = false;
+    tv->probe_pending = false;
+}
+
+static inline VL_COMMON_UNUSED void vl_tier2_verifier_stage(
+    vl_tier2_verifier_t *tv,
+    const char *prev_shadow,
+    int orig_bs,
+    const char *inserted_utf8,
+    const char *expected_shadow
+) {
+    if (!tv) return;
+    tv->staged = false;
+    tv->probe_pending = false;
+    if (!prev_shadow || !*prev_shadow || orig_bs <= 0 || orig_bs > 16 ||
+        !inserted_utf8 || !*inserted_utf8 || !expected_shadow || !*expected_shadow) {
+        return;
+    }
+    tv->orig_bs = orig_bs;
+    vl_safe_strcpy(tv->prev_shadow, sizeof(tv->prev_shadow), prev_shadow);
+    vl_safe_strcpy(tv->inserted, sizeof(tv->inserted), inserted_utf8);
+    vl_safe_strcpy(tv->expected, sizeof(tv->expected), expected_shadow);
+    tv->staged = true;
+}
+
+static inline VL_COMMON_UNUSED void vl_tier2_verifier_arm_on_commit(
+    vl_tier2_verifier_t *tv,
+    int64_t now_us,
+    uint64_t sur_seq
+) {
+    if (!tv || !tv->staged) return;
+    tv->staged = false;
+    tv->probe_pending = true;
+    tv->armed_time_us = now_us;
+    tv->armed_sur_seq = sur_seq;
+}
+
+static inline VL_COMMON_UNUSED vl_tier2_verdict_t vl_tier2_verifier_observe(
+    vl_tier2_verifier_t *tv,
+    const char *sur_str,
+    uint32_t cursor_pos,
+    uint32_t anchor_pos,
+    int64_t now_us,
+    uint64_t sur_seq
+) {
+    if (!tv || !tv->probe_pending) return VL_TIER2_VERDICT_PENDING;
+    if (sur_seq <= tv->armed_sur_seq) return VL_TIER2_VERDICT_PENDING;
+    if (tv->armed_time_us > 0 && now_us > tv->armed_time_us &&
+        (now_us - tv->armed_time_us) > VL_TIER2_PROBE_TTL_US) {
+        tv->probe_pending = false;
+        return VL_TIER2_VERDICT_PENDING;
+    }
+    if (!sur_str || cursor_pos != anchor_pos) {
+        return VL_TIER2_VERDICT_PENDING;
+    }
+
+    size_t exp_cp = vl_utf8_codepoint_count(tv->expected);
+    if (exp_cp > 0 &&
+        vl_surrounding_matches_tail(sur_str, cursor_pos, tv->expected, (int)exp_cp)) {
+        tv->probe_pending = false;
+        tv->clean_streak++;
+        if (tv->adaptive_boost_ms > 0u && tv->clean_streak >= VL_TIER2_DECAY_STREAK) {
+            tv->adaptive_boost_ms =
+                (tv->adaptive_boost_ms > 4u) ? (tv->adaptive_boost_ms - 4u) : 0u;
+            tv->clean_streak = 0u;
+        }
+        return VL_TIER2_VERDICT_CLEAN;
+    }
+
+    size_t prev_cp = vl_utf8_codepoint_count(tv->prev_shadow);
+    size_t ins_cp = vl_utf8_codepoint_count(tv->inserted);
+    if (prev_cp >= (size_t)tv->orig_bs && ins_cp > 0 && ins_cp <= 16) {
+        char cand[VL_SHADOW_MAX * 2];
+        /* 1. Dropped or short Backspace: prev_shadow[0..prev_cp-d] + inserted */
+        for (int d = 0; d < tv->orig_bs; d++) {
+            size_t cand_cp = vl_format_partial_broken(
+                tv->prev_shadow, d, tv->inserted, 0, cand, sizeof(cand)
+            );
+            if (cand_cp > 0 &&
+                vl_surrounding_matches_tail(sur_str, cursor_pos, cand, (int)cand_cp)) {
+                tv->probe_pending = false;
+                tv->clean_streak = 0u;
+                tv->short_del_hits++;
+                uint32_t next_boost = tv->adaptive_boost_ms + VL_TIER2_ADAPTIVE_STEP_MS;
+                tv->adaptive_boost_ms =
+                    next_boost > VL_TIER2_ADAPTIVE_MAX_BOOST_MS
+                        ? VL_TIER2_ADAPTIVE_MAX_BOOST_MS
+                        : next_boost;
+                return VL_TIER2_VERDICT_SHORT_DELETE;
+            }
+        }
+        /* 2. Backspace-after-commit reorder: non-empty strict prefix of `inserted`
+         *    landed after an under-deleted `prev_shadow`, then late Backspaces ate
+         *    the trailing `k` codepoints of `inserted`. */
+        if (ins_cp >= 2) {
+            for (int d = 0; d < tv->orig_bs; d++) {
+                for (int k = 1; k < (int)ins_cp; k++) {
+                    size_t cand_cp = vl_format_partial_broken(
+                        tv->prev_shadow, d, tv->inserted, k, cand, sizeof(cand)
+                    );
+                    if (cand_cp > 0 &&
+                        vl_surrounding_matches_tail(sur_str, cursor_pos, cand, (int)cand_cp)) {
+                        tv->probe_pending = false;
+                        tv->clean_streak = 0u;
+                        tv->reorder_hits++;
+                        uint32_t next_boost = tv->adaptive_boost_ms + VL_TIER2_ADAPTIVE_STEP_MS;
+                        tv->adaptive_boost_ms =
+                            next_boost > VL_TIER2_ADAPTIVE_MAX_BOOST_MS
+                                ? VL_TIER2_ADAPTIVE_MAX_BOOST_MS
+                                : next_boost;
+                        return VL_TIER2_VERDICT_REORDER;
+                    }
+                }
+            }
+        }
+    }
+    return VL_TIER2_VERDICT_PENDING;
 }
 
 /* ==========================================================================

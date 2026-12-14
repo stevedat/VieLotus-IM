@@ -2,16 +2,16 @@
 
 <p align="center"><strong>English</strong> · <a href="README.vi.md">Tiếng Việt</a></p>
 
-**SenBoard** (formerly Sen Việt, powered by the **VieLotus Engine**) — native Vietnamese & multilingual input method for macOS, Windows, and Linux (**v2.1.4** · [senboard.app](https://senboard.app)).
+**SenBoard** (formerly Sen Việt, powered by the **VieLotus Engine**) — native Vietnamese & multilingual input method for macOS, Windows, and Linux (**v2.1.5** · [senboard.app](https://senboard.app)).
 
 This repository contains the Swift engine and macOS InputMethodKit shell, plus the C++20 Windows and Linux engines, adapters, and freestanding `wasm32` SDK. iOS and Android apps are distributed separately; their application source is not in this repository.
 
-## What's new in v2.1.4
+## What's new in v2.1.5
 
-- **Unified Grouped Native Inspector UI (macOS, Windows & Linux):** Redesigned all three desktop Settings windows around one calm Lotus Emerald aesthetic with hairline-divided panels, fixed Linux GTK3 window sizing (`686×566`), and streamlined status menus & toolbars.
-- **Open-syllable deferred `d → đ` (`d...d`) parity across Swift & C++20:** Full parity when Smart Bilingual is off (`dud → đu`, `dod → đo`, `did → đi`, `ded → đe`, `dusd → đú`, `dudd → dud`), while keeping English words (`deed`, `dood`, `didnt`, `disdain`) untouched and supporting unambiguous toned/shaped Vietnamese stems (`dasd → đá`, `dieeufd → điều`) when Smart Bilingual is on.
-- **Long-uptime sleep/wake endurance & UniKey/EVKey `.txt` macro sync:** Bounded macOS caches & `NSWorkspace` wake flush, Linux `CLOCK_BOOTTIME` suspend guard windows, Windows TSF fullscreen game guard, and `.txt` macro import/export across all three OSes ([`docs/QA_ENDURANCE_REPORT.md`](docs/QA_ENDURANCE_REPORT.md)).
-- **Full desktop parity:** 8 offline typing languages (`VI / EN / ES / PT / FR / DE / ID / IT`), 15 UI languages (with Arabic RTL on Windows), Advanced Vietnamese orthography & Extended Telex `w`, and JIS/Korean/Chinese/European hardware keyboard layout preservation.
+- **Modular Linux/Debian Packaging (`vielotus-settings`):** Split architecture-independent `vielotus-settings` (`Multi-Arch: foreign`) out of `ibus-vielotus` so KDE/Fcitx5 users can install the Settings GUI and CLI helper without pulling in IBus, while keeping both `ibus-vielotus` and `fcitx5-vielotus` lean native plugins with zero direct Python/GTK dependencies and `-arch`/`-indep` Debian buildd separation.
+- **Canonical Linux App-ID Normalizer & Closed-Loop Delivery Verifier:** Automatic normalization of toolkit-prefixed (`gtk4-im:`, `qt6-im:`), `.desktop`, Flatpak, and Snap IDs in `typing-modes.yml`, plus upgraded Tier-1 partial-delete detection and Tier-2 adaptive post-BS delay verification while preserving zero `preedit`/`InputPanel` ELF symbols.
+- **macOS Pure-TIS Cleanup & System-Python Hygiene:** Folded pure-TIS `--register-source` directly into `VieLotusIM.app` (removing standalone helper binary) and enforced consistent `/usr/bin/python3` (`VL_PYTHON`) + distro-package channel awareness in `vielotus-settings`.
+- **Carries Forward Full v2.1.4 Parity:** Unified Grouped Native Inspector UI across macOS/Windows/Linux, open-syllable deferred `d → đ` (`d...d`) parity across Swift & C++20, long-uptime sleep/wake endurance hardening ([`docs/QA_ENDURANCE_REPORT.md`](docs/QA_ENDURANCE_REPORT.md)), 8 offline typing languages, 15 UI languages, and UniKey/EVKey `.txt` macro sync.
 
 ## Platforms
 
@@ -28,11 +28,11 @@ This repository contains the Swift engine and macOS InputMethodKit shell, plus t
 
 | Ecosystem | Current status | Channel & tracking |
 | :--- | :--- | :--- |
-| **Debian** | In `testing` (`forky`, `2.0.8-1`) & `unstable` (`sid`, `2.0.13-1`); `2.1.4-1` staged | [Debian Tracker](https://tracker.debian.org/pkg/vielotus) · [ITP #1152533](https://bugs.debian.org/1152533) |
+| **Debian** | In `testing` (`forky`, `2.0.8-1`) & `unstable` (`sid`, `2.0.13-1`); `2.1.5-1` staged | [Debian Tracker](https://tracker.debian.org/pkg/vielotus) · [ITP #1152533](https://bugs.debian.org/1152533) |
 | **Ubuntu** | In `tenacious` (26.10) archive (`2.0.8-1` Release, `2.0.13-1` Proposed) + LTS PPA | [Ubuntu Archive](https://launchpad.net/ubuntu/+source/vielotus) · [PPA](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus) · [`language-selector` LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) |
 | **Fedora** | Official package review submitted (`NEW`); Copr active (`F43–F45` & `Rawhide`, `x86_64`/`aarch64`) | [Bugzilla #2595314](https://bugzilla.redhat.com/show_bug.cgi?id=2595314) · [Copr `stevedat/vielotus`](https://copr.fedorainfracloud.org/coprs/stevedat/vielotus/) |
 | **Arch Linux** | Source `PKGBUILD` verified in CI (`makepkg` + KDE/GNOME Wayland checks) | [`CrossPlatform/packaging/arch`](CrossPlatform/packaging/arch/) |
-| **macOS (Homebrew)** | Notarized Developer ID cask live (`v2.1.4`) | [`stevedat/homebrew-tap`](https://github.com/stevedat/homebrew-tap) (`brew install --cask stevedat/tap/vielotusim`) |
+| **macOS (Homebrew)** | Notarized Developer ID cask (`v2.1.5` staged) | [`stevedat/homebrew-tap`](https://github.com/stevedat/homebrew-tap) (`brew install --cask stevedat/tap/vielotusim`) |
 
 ## Build and verify
 
@@ -55,7 +55,7 @@ CI verifies all 6 desktop targets on every push: macOS Swift tests/benchmark + I
 
 ## Benchmark snapshot
 
-Measured on 2026-12-14 from the `v2.1.4` source snapshot published with this README using `swift run VieLotusCLI --benchmark --json` (and the C++20 `VieLotusWinEngineLab` suite):
+Measured on 2026-12-14 from the `v2.1.5` source snapshot published with this README using `swift run VieLotusCLI --benchmark --json` (and the C++20 `VieLotusWinEngineLab` suite):
 
 | Metric | Swift CLI | C++20 Desktop Engine |
 | --- | ---: | ---: |

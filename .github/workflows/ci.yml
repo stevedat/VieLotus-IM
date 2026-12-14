@@ -78,7 +78,7 @@ jobs:
         id: version
         run: |
           VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-          echo "version=${VERSION:-2.1.4}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION:-2.1.5}" >> "$GITHUB_OUTPUT"
 
       - name: Install build tools, Fcitx5, and IBus dev dependencies
         run: |
@@ -199,7 +199,7 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-          VERSION="${VERSION:-2.1.4}"
+          VERSION="${VERSION:-2.1.5}"
           rm -rf /tmp/deb-src
           mkdir -p /tmp/deb-src
           git archive --format=tar.gz --prefix="VieLotus-IM-${VERSION}/" HEAD > "/tmp/deb-src/vielotus_${VERSION}.orig.tar.gz"
@@ -211,7 +211,7 @@ jobs:
       - name: Verify Debian 2.1.x update metadata (.dsc and .changes)
         run: |
           VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-          VERSION="${VERSION:-2.1.4}"
+          VERSION="${VERSION:-2.1.5}"
           DSC="/tmp/deb-src/vielotus_${VERSION}-1.dsc"
           CHANGES="$(ls /tmp/deb-src/vielotus_${VERSION}-1_*.changes | head -n 1)"
           grep -q '^Vcs-Git: https://github.com/stevedat/VieLotus-IM.git \[CrossPlatform/packaging\]$' "$DSC"
@@ -223,7 +223,7 @@ jobs:
           fi
           cat "$CHANGES"
 
-      - name: Gate Lintian on Debian unstable (.dsc + all 4 .deb packages)
+      - name: Gate Lintian on Debian unstable (.dsc + all 5 .deb packages)
         run: |
           CHANGES="$(ls /tmp/deb-src/vielotus_*-1_*.changes | head -n 1)"
           lintian -I --fail-on error,warning --tag-display-limit 0 "$CHANGES"
@@ -232,61 +232,77 @@ jobs:
         run: |
           export DEBIAN_FRONTEND=noninteractive
           VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-          VERSION="${VERSION:-2.1.4}"
+          VERSION="${VERSION:-2.1.5}"
           LIB_DEB="$(ls /tmp/deb-src/libvielotus0_${VERSION}-1_*.deb | head -n 1)"
           FCITX_DEB="$(ls /tmp/deb-src/fcitx5-vielotus_${VERSION}-1_*.deb | head -n 1)"
           IBUS_DEB="$(ls /tmp/deb-src/ibus-vielotus_${VERSION}-1_*.deb | head -n 1)"
+          SETTINGS_DEB="$(ls /tmp/deb-src/vielotus-settings_${VERSION}-1_all.deb | head -n 1)"
           META_DEB="$(ls /tmp/deb-src/vielotus_${VERSION}-1_all.deb | head -n 1)"
           DSC="/tmp/deb-src/vielotus_${VERSION}-1.dsc"
           apt-get install -y --no-install-recommends \
-            "$LIB_DEB" "$FCITX_DEB" "$IBUS_DEB" "$META_DEB"
+            "$LIB_DEB" "$FCITX_DEB" "$IBUS_DEB" "$SETTINGS_DEB" "$META_DEB"
           dpkg-query -W -f='${Version}\n' libvielotus0 | grep -Fx "${VERSION}-1"
           autopkgtest --no-built-binaries "$DSC" -- null
           dpkg-query -W -f='${Version}\n' libvielotus0 | grep -Fx "${VERSION}-1"
-          apt-get purge -y vielotus fcitx5-vielotus ibus-vielotus libvielotus0 >/dev/null 2>&1 || true
-          apt-get autoremove -y >/dev/null 2>&1 || true
+          apt-get purge -y vielotus vielotus-settings fcitx5-vielotus ibus-vielotus libvielotus0 >/dev/null 2>&1 || true
+          apt-get autoremove --purge -y >/dev/null 2>&1 || true
 
       - name: Verify standalone engine installs, co-install, symbol resolution & purge
         run: |
           export DEBIAN_FRONTEND=noninteractive
           VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-          VERSION="${VERSION:-2.1.4}"
+          VERSION="${VERSION:-2.1.5}"
           LIB_DEB="$(ls /tmp/deb-src/libvielotus0_${VERSION}-1_*.deb | head -n 1)"
           FCITX_DEB="$(ls /tmp/deb-src/fcitx5-vielotus_${VERSION}-1_*.deb | head -n 1)"
           IBUS_DEB="$(ls /tmp/deb-src/ibus-vielotus_${VERSION}-1_*.deb | head -n 1)"
+          SETTINGS_DEB="$(ls /tmp/deb-src/vielotus-settings_${VERSION}-1_all.deb | head -n 1)"
           META_DEB="$(ls /tmp/deb-src/vielotus_${VERSION}-1_all.deb | head -n 1)"
+          is_pkg_installed() {
+            dpkg-query -W -f='${Status}\n' "$1" 2>/dev/null | grep -Fq "install ok installed"
+          }
 
-          echo "=== 1. Standalone fcitx5-vielotus + vielotus metapackage (no ibus-vielotus) ==="
-          apt-get install -y --no-install-recommends "$LIB_DEB" "$FCITX_DEB" "$META_DEB"
-          if dpkg -s ibus-vielotus >/dev/null 2>&1; then
-            echo "::error::Installing fcitx5-vielotus + vielotus unexpectedly pulled in ibus-vielotus"
+          echo "=== 1. Standalone fcitx5-vielotus + vielotus-settings + vielotus metapackage (zero IBus) ==="
+          apt-get install -y --no-install-recommends "$LIB_DEB" "$FCITX_DEB" "$SETTINGS_DEB" "$META_DEB"
+          if is_pkg_installed ibus-vielotus || is_pkg_installed ibus; then
+            echo "::error::Installing fcitx5-vielotus + vielotus-settings unexpectedly pulled in IBus"
             exit 1
           fi
           grep -q '^Icon=fcitx-vielotus$' /usr/share/fcitx5/inputmethod/vielotus-telex.conf
           grep -q '^Icon=fcitx-vielotus$' /usr/share/fcitx5/inputmethod/vielotus-vni.conf
           test -s /usr/share/icons/hicolor/48x48/apps/fcitx-vielotus.png
+          test -s /usr/share/icons/hicolor/48x48/apps/vielotus.png
           test -s /usr/share/fcitx5/vielotus/typing-modes.yml
+          test -s /usr/share/vielotus/distro-package
+          test -L /usr/bin/vielotus
+          test -x /usr/bin/vielotus-settings
           FCITX_RECS="$(dpkg-deb -f "$FCITX_DEB" Recommends)"
-          for req_rec in im-config fcitx5-config-qt fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 fcitx5-frontend-qt5 fcitx5-frontend-qt6; do
+          for req_rec in vielotus-settings im-config fcitx5-config-qt fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 fcitx5-frontend-qt5 fcitx5-frontend-qt6; do
             printf '%s\n' "$FCITX_RECS" | grep -q "$req_rec"
           done
-          apt-get purge -y vielotus fcitx5-vielotus libvielotus0
-          apt-get autoremove -y
+          apt-get purge -y vielotus vielotus-settings fcitx5-vielotus libvielotus0
+          apt-get autoremove --purge -y
 
-          echo "=== 2. Standalone ibus-vielotus + vielotus metapackage (no fcitx5-vielotus) ==="
-          apt-get install -y --no-install-recommends "$LIB_DEB" "$IBUS_DEB" "$META_DEB"
-          if dpkg -s fcitx5-vielotus >/dev/null 2>&1; then
-            echo "::error::Installing ibus-vielotus + vielotus unexpectedly pulled in fcitx5-vielotus"
+          echo "=== 2. Headless standalone ibus-vielotus + vielotus metapackage (zero vielotus-settings / Fcitx5 / direct Python-GTK Depends) ==="
+          IBUS_DEPS="$(dpkg-deb -f "$IBUS_DEB" Depends)"
+          if printf '%s\n' "$IBUS_DEPS" | grep -Eq 'python3|gir1\.2-gtk|vielotus-settings'; then
+            echo "::error::ibus-vielotus must not declare direct Python/GTK/vielotus-settings Depends: $IBUS_DEPS"
             exit 1
           fi
+          apt-get install -y --no-install-recommends "$LIB_DEB" "$IBUS_DEB" "$META_DEB"
+          if is_pkg_installed fcitx5-vielotus || is_pkg_installed vielotus-settings; then
+            echo "::error::Installing ibus-vielotus + vielotus (--no-install-recommends) unexpectedly pulled in fcitx5-vielotus or vielotus-settings"
+            exit 1
+          fi
+          test -s /usr/share/icons/hicolor/48x48/apps/ibus-vielotus.png
+          test -s /usr/share/ibus-vielotus/typing-modes.yml
+          IBUS_RECS="$(dpkg-deb -f "$IBUS_DEB" Recommends)"
+          for req_rec in vielotus-settings im-config ibus-gtk3 ibus-gtk4; do
+            printf '%s\n' "$IBUS_RECS" | grep -q "$req_rec"
+          done
+          apt-get install -y --no-install-recommends "$SETTINGS_DEB"
           test -L /usr/bin/vielotus
           test -x /usr/bin/vielotus-settings
           test -s /usr/share/icons/hicolor/48x48/apps/vielotus.png
-          test -s /usr/share/ibus-vielotus/typing-modes.yml
-          IBUS_RECS="$(dpkg-deb -f "$IBUS_DEB" Recommends)"
-          for req_rec in im-config ibus-gtk3 ibus-gtk4; do
-            printf '%s\n' "$IBUS_RECS" | grep -q "$req_rec"
-          done
           cmp -s scripts/install.sh scripts/install_linux.sh
           cmp -s scripts/install.sh docs/install.sh
           sh -n scripts/install.sh
@@ -308,10 +324,10 @@ jobs:
             exit 1
           fi
           rm -rf "$TMP_HOME"
-          apt-get purge -y vielotus ibus-vielotus libvielotus0
+          apt-get purge -y vielotus vielotus-settings ibus-vielotus libvielotus0
           apt-get autoremove -y
 
-          echo "=== 3. Co-installation of all 4 packages, ldd -r, Fcitx5 DefaultIM preservation & clean purge ==="
+          echo "=== 3. Co-installation of all 5 packages, ldd -r, Fcitx5 DefaultIM preservation & clean purge ==="
           apt-get install -y --no-install-recommends /tmp/deb-src/*_${VERSION}-1_*.deb
           for bin in /usr/lib/*/libVieLotusCAPI.so.0 /usr/lib/*/fcitx5/vielotus.so /usr/libexec/ibus-engine-vielotus; do
             OUT="$(LC_ALL=C ldd -r "$bin" 2>&1)"
@@ -334,7 +350,7 @@ jobs:
           grep -Fxq 'Name=vielotus-vni' "$TMP_FCITX_HOME/.config/fcitx5/profile"
           grep -Fxq 'DefaultIM=vielotus-telex' "$TMP_FCITX_HOME/.config/fcitx5/profile"
           rm -rf "$TMP_FCITX_HOME"
-          apt-get purge -y vielotus fcitx5-vielotus ibus-vielotus libvielotus0
+          apt-get purge -y vielotus vielotus-settings fcitx5-vielotus ibus-vielotus libvielotus0
           apt-get autoremove -y
 
   arch-build:
@@ -577,7 +593,7 @@ jobs:
           if ($plist -match '<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>') {
             $version = $Matches[1]
           } else {
-            $version = "2.1.4"
+            $version = "2.1.5"
           }
           ./scripts/build_windows.ps1 -Version $version -Arch all -SkipTests -FetchStoreStub
           $requiredArtifacts = @(

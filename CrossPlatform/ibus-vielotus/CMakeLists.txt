@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(ibus-vielotus VERSION 2.1.4 LANGUAGES C)
+project(ibus-vielotus VERSION 2.1.5 LANGUAGES C)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(IBUS REQUIRED ibus-1.0>=1.5.0)
@@ -80,6 +80,16 @@ configure_file(
 # Installation paths
 install(TARGETS ibus-engine-vielotus DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/vielotus.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/ibus/component)
+
+foreach(_icon_sz IN ITEMS 16x16 24x24 32x32 48x48 64x64 128x128 256x256 512x512)
+    set(_icon_src "${CMAKE_CURRENT_SOURCE_DIR}/../linux-icons/hicolor_${_icon_sz}_apps/vielotus.png")
+    if(EXISTS "${_icon_src}")
+        install(FILES "${_icon_src}"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/${_icon_sz}/apps"
+            RENAME "ibus-vielotus.png"
+        )
+    endif()
+endforeach()
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../Resources/typing-modes.yml")
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../Resources/typing-modes.yml"

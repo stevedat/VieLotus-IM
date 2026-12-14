@@ -57,6 +57,26 @@ elif command -v python3 >/dev/null 2>&1; then
     VL_PYTHON="$(command -v python3)"
 fi
 
+VL_DISTRO_MARKER="${VIELOTUS_DISTRO_MARKER:-/usr/share/vielotus/distro-package}"
+
+vl_package_channel() {
+    case "${VIELOTUS_DISTRO_PACKAGE:-}" in
+        1|true|TRUE|yes|YES|on|ON)
+            echo "distro"
+            return 0
+            ;;
+        0|false|FALSE|no|NO|off|OFF)
+            echo "upstream"
+            return 0
+            ;;
+    esac
+    if [ -f "${VL_DISTRO_MARKER}" ]; then
+        echo "distro"
+    else
+        echo "upstream"
+    fi
+}
+
 INPUT_METHOD="telex"
 GRAMMAR_PROFILE="classic"
 SMART_BILINGUAL="true"
@@ -245,8 +265,8 @@ load_config() {
 merge_save_config_env() {
     mkdir -p "${CONFIG_DIR}" 2>/dev/null || true
     chmod 0700 "${CONFIG_DIR}" 2>/dev/null || true
-    if command -v python3 >/dev/null 2>&1; then
-        python3 - "${CONFIG_FILE}" \
+    if [ -n "${VL_PYTHON}" ]; then
+        "${VL_PYTHON}" - "${CONFIG_FILE}" \
             "${INPUT_METHOD}" \
             "${GRAMMAR_PROFILE}" \
             "${SMART_BILINGUAL}" \
@@ -611,11 +631,11 @@ configure_fcitx5_profile() {
 
     write_fcitx5_addon_config
 
-    if [ "${ACTIVATE_PROFILE}" = "1" ] && should_manage_fcitx5_profile && command -v python3 >/dev/null 2>&1; then
+    if [ "${ACTIVATE_PROFILE}" = "1" ] && should_manage_fcitx5_profile && [ -n "${VL_PYTHON}" ]; then
         mkdir -p "${FCITX_PROFILE_DIR}/conf"
         NEED_PROFILE_WRITE=1
         if [ -f "${FCITX_PROFILE}" ]; then
-            NEED_PROFILE_WRITE="$(python3 - "${FCITX_PROFILE}" "${FCITX_IM}" "${SET_DEFAULT_IM}" <<'CHK_PYEOF' 2>/dev/null || echo 1
+            NEED_PROFILE_WRITE="$("${VL_PYTHON}" - "${FCITX_PROFILE}" "${FCITX_IM}" "${SET_DEFAULT_IM}" <<'CHK_PYEOF' 2>/dev/null || echo 1
 import re, sys
 path, im_name, set_def = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 text = open(path, "r", encoding="utf-8", errors="ignore").read()
@@ -648,7 +668,7 @@ CHK_PYEOF
                 fi
             fi
             BASE_XKB_LAYOUT="$(detect_system_xkb_layout)"
-            python3 - "${FCITX_PROFILE}" "${FCITX_IM}" "${SET_DEFAULT_IM}" "${BASE_XKB_LAYOUT}" <<'PYEOF' 2>/dev/null || true
+            "${VL_PYTHON}" - "${FCITX_PROFILE}" "${FCITX_IM}" "${SET_DEFAULT_IM}" "${BASE_XKB_LAYOUT}" <<'PYEOF' 2>/dev/null || true
 import os, re, shutil, sys, tempfile
 
 profile_path, im_name = sys.argv[1], sys.argv[2]
@@ -754,13 +774,13 @@ configure_fcitx5_behavior() {
     if [ "${BEHAVIOR_MODE}" != "global" ] && [ "${BEHAVIOR_MODE}" != "per-app" ]; then
         return 0
     fi
-    if ! should_manage_fcitx5_profile || ! command -v python3 >/dev/null 2>&1; then
+    if ! should_manage_fcitx5_profile || [ -z "${VL_PYTHON}" ]; then
         return 0
     fi
     FCITX_CONFIG_DIR="${CONFIG_ROOT}/fcitx5"
     FCITX_CONFIG="${FCITX_CONFIG_DIR}/config"
     mkdir -p "${FCITX_CONFIG_DIR}"
-    python3 - "${FCITX_CONFIG}" "${BEHAVIOR_MODE}" <<'FCITX_CFG_PYEOF' 2>/dev/null || true
+    "${VL_PYTHON}" - "${FCITX_CONFIG}" "${BEHAVIOR_MODE}" <<'FCITX_CFG_PYEOF' 2>/dev/null || true
 import os, re, shutil, sys, tempfile
 
 cfg_path, mode = sys.argv[1], sys.argv[2]
@@ -989,10 +1009,10 @@ ENVD_EOF
                             dbus-send --session --type=method_call --dest=org.kde.KWin /KWin org.kde.KWin.reconfigure >/dev/null 2>&1 || true
                         fi
                     fi
-                elif command -v python3 >/dev/null 2>&1; then
+                elif [ -n "${VL_PYTHON}" ]; then
                     KWINRC_PATH="${CONFIG_ROOT}/kwinrc"
                     KWIN_CHANGED=0
-                    if python3 - "${KWINRC_PATH}" "${FCITX_KWIN_DESKTOP}" <<'KWIN_PYEOF' 2>/dev/null; then
+                    if "${VL_PYTHON}" - "${KWINRC_PATH}" "${FCITX_KWIN_DESKTOP}" <<'KWIN_PYEOF' 2>/dev/null; then
 import os, sys, tempfile
 
 kwinrc_path, desktop_path = sys.argv[1], sys.argv[2]
@@ -1188,11 +1208,11 @@ repair_and_sync_gnome_sources() {
     REPAIR_ONLY="${2:-0}"
     FORCE_REBIND="${3:-0}"
     SET_DEFAULT="${4:-0}"
-    if ! command -v gsettings >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+    if ! command -v gsettings >/dev/null 2>&1 || [ -z "${VL_PYTHON}" ]; then
         return 0
     fi
     BASE_XKB_LAYOUT="$(detect_system_xkb_layout)"
-    python3 - "${TARGET_ENGINE_ID}" "${REPAIR_ONLY}" "${FORCE_REBIND}" "${SET_DEFAULT}" "${BASE_XKB_LAYOUT}" <<'PYEOF'
+    "${VL_PYTHON}" - "${TARGET_ENGINE_ID}" "${REPAIR_ONLY}" "${FORCE_REBIND}" "${SET_DEFAULT}" "${BASE_XKB_LAYOUT}" <<'PYEOF'
 import ast, glob, os, re, shutil, subprocess, sys, time
 engine_id = sys.argv[1]
 repair_only = sys.argv[2] == "1"
@@ -1468,9 +1488,9 @@ sync_non_gnome_ibus_session() {
         fi
     fi
 
-    if command -v gsettings >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    if command -v gsettings >/dev/null 2>&1 && [ -n "${VL_PYTHON}" ]; then
         BASE_XKB_LAYOUT="$(detect_system_xkb_layout)"
-        python3 - "${TARGET_ENGINE_ID}" "${BASE_XKB_LAYOUT}" <<'IBUS_PRELOAD_PYEOF' 2>/dev/null || true
+        "${VL_PYTHON}" - "${TARGET_ENGINE_ID}" "${BASE_XKB_LAYOUT}" <<'IBUS_PRELOAD_PYEOF' 2>/dev/null || true
 import ast, shutil, subprocess, sys
 
 engine_id = sys.argv[1]
@@ -1599,15 +1619,17 @@ save_and_apply() {
 
 run_doctor() {
     if [ -n "${VL_PYTHON}" ]; then
-        "${VL_PYTHON}" - "${CONFIG_FILE}" "${MACROS_FILE}" "${TYPING_MODES_FILE}" <<'DOC_PYEOF'
+        "${VL_PYTHON}" - "${CONFIG_FILE}" "${MACROS_FILE}" "${TYPING_MODES_FILE}" "$(vl_package_channel)" <<'DOC_PYEOF'
 import glob, json, os, platform, shutil, subprocess, sys
 
 cfg_path, macros_path, modes_path = sys.argv[1], sys.argv[2], sys.argv[3]
+pkg_channel = sys.argv[4] if len(sys.argv) > 4 else "upstream"
 warnings = 0
 errors = 0
 
 print("✦ === Chẩn đoán Môi trường VieLotus (Doctor) ===")
 print(f"• Hệ điều hành / Kiến trúc : {platform.system()} {platform.release()} ({platform.machine()})")
+print(f"• Kênh gói / Python        : {pkg_channel} ({sys.executable})")
 
 distro_name = ""
 distro_id = ""
@@ -6426,7 +6448,7 @@ ver_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
 ver_box.get_style_context().add_class("bento-ver-pill")
 ver_box.set_valign(Gtk.Align.CENTER)
 ver_lbl = Gtk.Label()
-ver_lbl.set_markup(f"<span size='8500' weight='bold' foreground='{P['accent']}'>v2.1.4</span>")
+ver_lbl.set_markup(f"<span size='8500' weight='bold' foreground='{P['accent']}'>v2.1.5</span>")
 ver_box.pack_start(ver_lbl, False, False, 0)
 brand_top.pack_start(title_lbl, False, False, 0)
 brand_top.pack_start(ver_box, False, False, 0)
@@ -8613,7 +8635,7 @@ def open_feedback_sheet(*_, auto_close=False):
     sess_type = (os.environ.get("XDG_SESSION_TYPE") or ("wayland" if os.environ.get("WAYLAND_DISPLAY") else "x11")).upper()
     os_name = detect_os_pretty_name()
     arch_name = platform.machine() or "linux"
-    sys_badge_str = f"VieLotus v2.1.4 • {os_name} ({arch_name}) • {sess_type} • {im_title}"
+    sys_badge_str = f"VieLotus v2.1.5 • {os_name} ({arch_name}) • {sess_type} • {im_title}"
 
     meta_pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     meta_pill.get_style_context().add_class("bento-pill")
@@ -8810,7 +8832,7 @@ def open_feedback_sheet(*_, auto_close=False):
             hdr_topic = k_title
             issue_sum = k_title
 
-        issue_title = f"{k_prefix} {issue_sum} (Linux v2.1.4)"
+        issue_title = f"{k_prefix} {issue_sum} (Linux v2.1.5)"
         lines = [f"### {k_prefix} {hdr_topic}", ""]
         if t_keys or t_act or t_exp:
             lines.append(f"- **Chuỗi phím đã gõ (Typed Keys):** `{t_keys or '—'}`")
@@ -8884,7 +8906,7 @@ def open_feedback_sheet(*_, auto_close=False):
         rep_md, _iss_title = copy_report()
         params = {
             "platform": "linux",
-            "v": "2.1.4",
+            "v": "2.1.5",
             "os": detect_os_pretty_name(),
             "im": "vni" if cfg.get("INPUT_METHOD", "telex") == "vni" else "telex",
             "bilingual": "1" if cfg.get("SMART_BILINGUAL", "true") == "true" else "0",
@@ -9404,6 +9426,7 @@ case "${1:-}" in
         echo "TYPING_LANGUAGE=${TYPING_LANGUAGE}"
         echo "ENABLED_LANGUAGES=${ENABLED_LANGUAGES}"
         echo "LATIN_AUTO_ACCENT=${LATIN_AUTO_ACCENT}"
+        echo "PACKAGE_CHANNEL=$(vl_package_channel)"
         exit 0
         ;;
     --convert-clipboard)
@@ -9429,7 +9452,7 @@ case "${1:-}" in
                 exit 2
                 ;;
         esac
-        if ! command -v python3 >/dev/null 2>&1; then
+        if [ -z "${VL_PYTHON}" ]; then
             echo "Error: python3 is required for clipboard conversion." >&2
             exit 1
         fi
@@ -9466,7 +9489,7 @@ case "${1:-}" in
             _clip_cleanup
             exit 0
         fi
-        if ! python3 - "${CLIP_MODE}" "${CLIP_IN_FILE}" "${CLIP_OUT_FILE}" <<'CLIP_PYEOF'
+        if ! "${VL_PYTHON}" - "${CLIP_MODE}" "${CLIP_IN_FILE}" "${CLIP_OUT_FILE}" <<'CLIP_PYEOF'
 import sys, unicodedata
 
 mode = sys.argv[1] if len(sys.argv) > 1 else "nfd"
@@ -9631,11 +9654,11 @@ CLIP_PYEOF
             echo "Usage: vielotus-settings --import-senviet <file.senviet.json> [--replace]" >&2
             exit 1
         fi
-        if ! command -v python3 >/dev/null 2>&1; then
+        if [ -z "${VL_PYTHON}" ]; then
             echo "Error: python3 is required for .senviet.json sync." >&2
             exit 1
         fi
-        python3 - "${SYNC_PATH}" "${MACROS_FILE}" "${REPLACE_MODE}" <<'SYNC_IMP_PYEOF'
+        "${VL_PYTHON}" - "${SYNC_PATH}" "${MACROS_FILE}" "${REPLACE_MODE}" <<'SYNC_IMP_PYEOF'
 import json, os, sys, tempfile
 
 src_path, dst_path, replace_flag = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
@@ -9701,11 +9724,11 @@ SYNC_IMP_PYEOF
     --export-senviet)
         load_config
         OUT_PATH="${2:-VieLotus-Sync.senviet.json}"
-        if ! command -v python3 >/dev/null 2>&1; then
+        if [ -z "${VL_PYTHON}" ]; then
             echo "Error: python3 is required for .senviet.json sync." >&2
             exit 1
         fi
-        python3 - "${OUT_PATH}" "${MACROS_FILE}" "${INPUT_METHOD}" "${SMART_BILINGUAL}" "${MACRO_ENABLED}" "${UI_LANGUAGE}" "${TYPING_LANGUAGE}" "${ENABLED_LANGUAGES}" "${LATIN_AUTO_ACCENT}" "${EXTENDED_TELEX_W}" "${MODERN_ORTHOGRAPHY}" <<'SYNC_EXP_PYEOF'
+        "${VL_PYTHON}" - "${OUT_PATH}" "${MACROS_FILE}" "${INPUT_METHOD}" "${SMART_BILINGUAL}" "${MACRO_ENABLED}" "${UI_LANGUAGE}" "${TYPING_LANGUAGE}" "${ENABLED_LANGUAGES}" "${LATIN_AUTO_ACCENT}" "${EXTENDED_TELEX_W}" "${MODERN_ORTHOGRAPHY}" <<'SYNC_EXP_PYEOF'
 import json, os, sys, tempfile, time
 
 out_path, macros_path, im_method, smart_bi, macro_on, ui_lang, typing_lang, enabled_csv, latin_auto, ext_telex_w, modern_ortho = sys.argv[1:12]
@@ -9961,10 +9984,19 @@ TXT_EXP_PYEOF
         ;;
     --check-update|--update)
         load_config
-        if vl_cli_is_en; then
-            echo "ℹ VieLotus v2.1.4: Updates are managed by your system package manager."
+        PKG_CHANNEL="$(vl_package_channel)"
+        if [ "${PKG_CHANNEL}" = "distro" ]; then
+            if vl_cli_is_en; then
+                echo "ℹ VieLotus v2.1.5 (distro package): Updates are managed by your system package manager."
+            else
+                echo "ℹ VieLotus v2.1.5 (gói hệ thống): Bản cập nhật được quản lý qua trình quản lý gói hệ thống."
+            fi
         else
-            echo "ℹ VieLotus v2.1.4: Bản cập nhật được quản lý qua trình quản lý gói hệ thống."
+            if vl_cli_is_en; then
+                echo "ℹ VieLotus v2.1.5: Updates are available via your system package manager or GitHub Releases (https://github.com/stevedat/VieLotus-IM/releases/latest)."
+            else
+                echo "ℹ VieLotus v2.1.5: Cập nhật qua trình quản lý gói hệ thống hoặc GitHub Releases (https://github.com/stevedat/VieLotus-IM/releases/latest)."
+            fi
         fi
         if command -v apt-get >/dev/null 2>&1; then
             echo "  • Debian / Ubuntu : sudo apt update && sudo apt upgrade"
@@ -9982,12 +10014,12 @@ esac
 load_config
 
 # Launch Native GTK3 Desktop Settings Window if graphical session is available
-if command -v python3 >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+if [ -n "${VL_PYTHON}" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
     if run_gtk_settings "0" 2>"${LOG_FILE}"; then
         exit 0
     fi
     # Fallback to Python Tkinter GUI if python3-gi is not installed
-    if python3 - "${CONFIG_FILE}" <<'TK_PYEOF' 2>>"${LOG_FILE}"; then
+    if "${VL_PYTHON}" - "${CONFIG_FILE}" <<'TK_PYEOF' 2>>"${LOG_FILE}"; then
 import os, subprocess, sys, tempfile
 import tkinter as tk
 from tkinter import ttk
@@ -10066,7 +10098,7 @@ def tr(vi_text, en_text):
     return en_text if _tk_is_english() else vi_text
 
 root = tk.Tk()
-root.title(tr("VieLotus v2.1.4 — Cài đặt", "VieLotus v2.1.4 — Settings"))
+root.title(tr("VieLotus v2.1.5 — Cài đặt", "VieLotus v2.1.5 — Settings"))
 root.geometry("460x440")
 root.resizable(False, False)
 
@@ -10153,7 +10185,7 @@ def on_toggle_tk_autostart(*_):
 
 frm = ttk.Frame(root, padding=16)
 frm.pack(fill="both", expand=True)
-ttk.Label(frm, text="VieLotus v2.1.4", font=("Sans", 13, "bold")).pack(anchor="w")
+ttk.Label(frm, text="VieLotus v2.1.5", font=("Sans", 13, "bold")).pack(anchor="w")
 ttk.Label(frm, text=tr("Kiểu gõ Tiếng Việt (tự động lưu & áp dụng):", "Vietnamese Input Method (auto-saved):")).pack(anchor="w", pady=(10, 4))
 ttk.Radiobutton(frm, text=tr("Telex Tự Do (s f r x j w — vieetj → việt)", "Telex (s f r x j w — vieetj → việt)"), variable=im_var, value="telex", command=apply_changes).pack(anchor="w")
 ttk.Radiobutton(frm, text=tr("VNI Chuẩn (phím số 1–9 — vie65t → việt)", "VNI (keys 1–9 — vie65t → việt)"), variable=im_var, value="vni", command=apply_changes).pack(anchor="w")

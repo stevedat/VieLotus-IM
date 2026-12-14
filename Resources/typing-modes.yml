@@ -30,11 +30,17 @@
 #   4. the built-in category heuristic in ClientAdapter.classify
 #
 # Where this file is read from (first existing file wins):
-#   1. ~/Library/Application Support/VieLotusIM/typing-modes.yml
-#      -> editable with NO rebuild. Copy this file there to reproduce a bug, add a
-#         rule and retest in seconds. This is the contribution path.
-#   2. VieLotusIM.app/Contents/Resources/typing-modes.yml   (shipped copy)
-#   3. the SwiftPM resource bundle (CLI, tests, library consumers)
+#   macOS:
+#     1. ~/Library/Application Support/VieLotusIM/typing-modes.yml
+#     2. VieLotusIM.app/Contents/Resources/typing-modes.yml   (shipped copy)
+#     3. the SwiftPM resource bundle (CLI, tests, library consumers)
+#   Linux (IBus & Fcitx5):
+#     1. ~/.config/vielotus/typing-modes.yml
+#        (matches both raw client IDs and canonical IDs with toolkit prefixes
+#         like `gtk4-im:` / `qt6-im:`, `.desktop` suffixes, and Snap duplicates
+#         like `firefox_firefox` stripped automatically)
+#     2. /usr/share/ibus-vielotus/typing-modes.yml or /usr/share/fcitx5/vielotus/typing-modes.yml
+#     3. /usr/share/vielotus/typing-modes.yml
 #
 # Malformed lines are ignored on purpose: a hand-edited rule file must never be able
 # to take the input method down.
@@ -57,3 +63,9 @@
 
 # A terminal whose bundle id the built-in heuristic does not recognise yet:
 # com.example.newterm: markedText
+
+# Creative, 3D, or game apps where raw key shortcuts (e.g. Backspace in Media Pool or WASD)
+# should bypass IME composition completely:
+# com.blackmagic-design.DaVinciResolve: passthrough
+# org.blenderfoundation.blender: passthrough
+# com.valvesoftware.steam*: passthrough

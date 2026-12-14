@@ -17,7 +17,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-VERSION="${1:-2.1.4}"
+VERSION="${1:-2.1.5}"
 DEB_REV="${2:-1}"
 OUT_DIR="${ROOT_DIR}/dist/debian-src"
 
@@ -214,7 +214,20 @@ vcs_git = parse_deb822_field(src_stanza, "Vcs-Git")
 build_deps = parse_deb822_field(src_stanza, "Build-Depends")
 build_deps = ", ".join(p.strip() for p in build_deps.split(",") if p.strip())
 
-own_binaries = set(re.findall(r"^Package:\s*(\S+)", control_text, re.M))
+default_section = parse_deb822_field(src_stanza, "Section") or "utils"
+bin_stanzas = [s.strip() for s in re.split(r"\n\s*\n", control_text)[1:] if s.strip()]
+binary_names = []
+pkg_list_entries = []
+for bst in bin_stanzas:
+    bname = parse_deb822_field(bst, "Package")
+    if not bname:
+        continue
+    bsec = parse_deb822_field(bst, "Section") or default_section
+    barch = parse_deb822_field(bst, "Architecture") or "any"
+    binary_names.append(bname)
+    pkg_list_entries.append((bname, bsec, barch))
+
+own_binaries = set(binary_names)
 testsuite_lines = ""
 tests_ctrl_path = os.path.join(deb_src, "tests", "control")
 if os.path.isfile(tests_ctrl_path):
@@ -229,9 +242,14 @@ if os.path.isfile(tests_ctrl_path):
     if triggers:
         testsuite_lines += f"Testsuite-Triggers: {', '.join(sorted(triggers))}\n"
 
+pkg_list_block = "\n".join(
+    f" {name} deb {sec} optional arch={arch}"
+    for name, sec, arch in sorted(pkg_list_entries, key=lambda x: x[0])
+)
+
 dsc_content = f"""Format: 3.0 (quilt)
 Source: vielotus
-Binary: libvielotus0, ibus-vielotus, fcitx5-vielotus, vielotus
+Binary: {', '.join(binary_names)}
 Architecture: any all
 Version: {full_ver}
 Maintainer: {maintainer}
@@ -241,10 +259,7 @@ Vcs-Browser: {vcs_browser}
 Vcs-Git: {vcs_git}
 {testsuite_lines}Build-Depends: {build_deps}
 Package-List:
- fcitx5-vielotus deb utils optional arch=any
- ibus-vielotus deb utils optional arch=any
- libvielotus0 deb libs optional arch=any
- vielotus deb metapackages optional arch=all
+{pkg_list_block}
 Checksums-Sha1:
  {o_sha1} {o_len} {orig_name}
  {d_sha1} {d_len} {deb_name}
@@ -324,6 +339,15 @@ sha256_lines = "\n".join(f" {s256} {sz} {fn}" for _, _, s256, sz, fn in files)
 files_lines = "\n".join(f" {md5} {sz} utils optional {fn}" for md5, _, _, sz, fn in files)
 closes_line = f"Closes: {' '.join(closes_nums)}\n" if closes_nums else ""
 
+ctrl_text = open(os.path.join(deb_src, "control"), "r", encoding="utf-8").read()
+desc_entries = []
+for bst in [s.strip() for s in re.split(r"\n\s*\n", ctrl_text)[1:] if s.strip()]:
+    pm = re.search(r"^Package:\s*(\S+)", bst, re.M)
+    dm = re.search(r"^Description:\s*([^\n]+)", bst, re.M)
+    if pm and dm:
+        desc_entries.append((pm.group(1), dm.group(1).strip()))
+desc_block = "\n".join(f" {p} - {d}" for p, d in sorted(desc_entries, key=lambda x: x[0]))
+
 changes_content = f"""Format: 1.8
 Date: {date_str}
 Source: {pkg_name}
@@ -334,10 +358,7 @@ Urgency: {urgency}
 Maintainer: {changed_by.strip()}
 Changed-By: {changed_by.strip()}
 Description:
- fcitx5-vielotus - VieLotusIM (Sen Viet) Vietnamese Input Method plugin for Fcitx5
- ibus-vielotus - VieLotusIM (Sen Viet) Vietnamese Input Method plugin for IBus
- libvielotus0 - VieLotusIM (Sen Viet) Vietnamese Input Method shared C-ABI core
- vielotus   - VieLotusIM (Sen Viet) - Next-Gen Vietnamese Input Method metapackage
+{desc_block}
 {closes_line}Changes:
 {changes_block}
 Checksums-Sha1:

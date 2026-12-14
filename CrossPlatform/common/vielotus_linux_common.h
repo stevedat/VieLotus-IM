@@ -1356,6 +1356,103 @@ static inline VL_COMMON_UNUSED void vl_presentation_rules_reload_if_changed(
     (void)vl_presentation_rules_load_file(rules, chosen);
 }
 
+/* Canonicalize Linux toolkit/sandbox application identifiers for data-driven
+ * `typing-modes.yml` matching without hardcoding app lists in C/C++:
+ *   - Trim ASCII whitespace and lowercase
+ *   - Strip leading toolkit/IM `<tag>:` prefixes (e.g. `gtk3-im:`, `gtk4-im:`,
+ *     `qt5-im:`, `qt6-im:`, `ibus:`, `flatpak:`, `wayland:`)
+ *   - Reduce absolute executable paths (`/usr/bin/alacritty` -> `alacritty`)
+ *   - Strip trailing `.desktop` suffix
+ *   - Strip leading `snap.` prefix and deduplicate Snap `<name>_<name>` /
+ *     `snap.<name>.<name>` pairs (`firefox_firefox` -> `firefox`)
+ * Returns true if `out` contains a non-empty canonical identifier. */
+static inline VL_COMMON_UNUSED bool vl_normalize_linux_app_id(
+    const char *raw_id,
+    char *out,
+    size_t cap
+) {
+    if (!out || cap == 0) return false;
+    out[0] = '\0';
+    if (!raw_id || raw_id[0] == '\0') return false;
+
+    const char *s = raw_id;
+    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') s++;
+    size_t raw_len = strlen(s);
+    while (raw_len > 0 &&
+           (s[raw_len - 1] == ' ' || s[raw_len - 1] == '\t' ||
+            s[raw_len - 1] == '\r' || s[raw_len - 1] == '\n')) {
+        raw_len--;
+    }
+    if (raw_len == 0) return false;
+
+    char buf[256];
+    size_t n = raw_len < (sizeof(buf) - 1) ? raw_len : (sizeof(buf) - 1);
+    for (size_t i = 0; i < n; i++) {
+        buf[i] = vl_ascii_tolower(s[i]);
+    }
+    buf[n] = '\0';
+
+    char *p = buf;
+    /* Strip up to 4 chained toolkit/protocol prefixes (`gtk4-im:`, `qt6-im:`, etc.) */
+    for (int depth = 0; depth < 4; depth++) {
+        char *colon = strchr(p, ':');
+        if (!colon || colon == p || colon[1] == '\0') break;
+        size_t plen = (size_t)(colon - p);
+        if (plen > 24) break;
+        bool valid_tag = true;
+        for (size_t i = 0; i < plen; i++) {
+            char ch = p[i];
+            if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_')) {
+                valid_tag = false;
+                break;
+            }
+        }
+        if (!valid_tag) break;
+        p = colon + 1;
+    }
+
+    /* Reduce absolute executable paths (`/usr/bin/alacritty` -> `alacritty`) */
+    if (p[0] == '/') {
+        char *slash = strrchr(p, '/');
+        if (slash && slash[1] != '\0') {
+            p = slash + 1;
+        }
+    }
+
+    /* Strip trailing `.desktop` suffix */
+    size_t len = strlen(p);
+    if (len > 8 && strcmp(p + len - 8, ".desktop") == 0) {
+        len -= 8;
+        p[len] = '\0';
+    }
+
+    /* Strip leading `snap.` namespace prefix when present */
+    bool had_snap_prefix = false;
+    if (len > 5 && strncmp(p, "snap.", 5) == 0) {
+        p += 5;
+        len -= 5;
+        had_snap_prefix = true;
+    }
+
+    /* Deduplicate Snap `<name>_<name>` (e.g. `firefox_firefox` -> `firefox`) */
+    if (len >= 3 && (len % 2 == 1)) {
+        size_t half = len / 2;
+        if (p[half] == '_' && memcmp(p, p + half + 1, half) == 0) {
+            len = half;
+            p[len] = '\0';
+        } else if (had_snap_prefix && p[half] == '.' && memcmp(p, p + half + 1, half) == 0) {
+            len = half;
+            p[len] = '\0';
+        }
+    }
+
+    if (len == 0) return false;
+    if (len >= cap) len = cap - 1;
+    memcpy(out, p, len);
+    out[len] = '\0';
+    return true;
+}
+
 static inline VL_COMMON_UNUSED vl_presentation_mode_t vl_presentation_rules_resolve(
     const vl_presentation_rules_t *rules,
     const char *app_id
@@ -1369,8 +1466,17 @@ static inline VL_COMMON_UNUSED vl_presentation_mode_t vl_presentation_rules_reso
         lower_id[i] = vl_ascii_tolower(app_id[i]);
     }
     lower_id[i] = '\0';
+
+    char norm_id[256];
+    bool has_norm = vl_normalize_linux_app_id(app_id, norm_id, sizeof(norm_id)) &&
+                    strcmp(norm_id, lower_id) != 0;
+
+    /* Single first-match-wins pass over rules so a specific rule matching the
+     * canonical ID always takes precedence over a later wildcard rule matching
+     * the raw toolkit-prefixed string. */
     for (size_t r = 0; r < rules->count; r++) {
-        if (vl_presentation_rule_matches(rules->items[r].key, lower_id)) {
+        if (vl_presentation_rule_matches(rules->items[r].key, lower_id) ||
+            (has_norm && vl_presentation_rule_matches(rules->items[r].key, norm_id))) {
             return rules->items[r].mode;
         }
     }

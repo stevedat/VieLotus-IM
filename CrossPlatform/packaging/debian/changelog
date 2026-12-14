@@ -1,3 +1,29 @@
+vielotus (2.1.5-1) unstable; urgency=medium
+
+  * New upstream release 2.1.5 (Modular Debian split, Linux closed-loop
+    delivery verification, canonical App-ID normalizer & macOS TIS cleanup):
+    - Split architecture-independent vielotus-settings (Multi-Arch: foreign —
+      GTK3 GUI, CLI, --doctor, icons, AppStream metainfo, manpages, shared
+      typing-modes.yml, and /usr/share/vielotus/distro-package marker) out of
+      ibus-vielotus with Breaks/Replaces: ibus-vielotus (<< 2.1.5-1~). Both
+      ibus-vielotus and fcitx5-vielotus stay lean native plugins with zero
+      direct Python/GTK dependencies and Recommend vielotus-settings.
+    - Split debian/rules into override_dh_auto_{build,install}-{arch,indep} so
+      arch-all buildds build without C++ compilation, and add ibus-vielotus
+      postinst/postrm hooks to refresh the system IBus registry cache.
+    - Add canonical Linux App-ID normalizer (vl_normalize_linux_app_id) for
+      toolkit-prefixed, .desktop, Flatpak, and Snap client IDs with single-pass
+      first-match-wins resolution in typing-modes.yml.
+    - Upgrade closed-loop Linux delivery verification (Tier-1 partial-delete
+      detection + Tier-2 adaptive post-BS delay verifier) while preserving zero
+      preedit/InputPanel ELF symbols.
+    - Enforce consistent system Python (VL_PYTHON) and distro-package channel
+      awareness across all vielotus-settings CLI/GUI paths, harden DEP-8
+      plugin-symbols for minimal containers, and fold macOS pure-TIS
+      --register-source into VieLotusIM.app.
+
+ -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Mon, 14 Dec 2026 20:35:00 +0700
+
 vielotus (2.1.4-1) unstable; urgency=medium
 
   * New upstream release 2.1.4 (Unified Grouped Native Inspector UI, long-uptime

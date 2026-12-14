@@ -904,6 +904,39 @@ def main():
         f"10g DE GNOME sources expected xkb de + vielotus, got: {st_10g_de}"
     )
 
+    # 11. Distro-package channel marker & system-Python (VL_PYTHON) PATH-poison resilience
+    marker_file = os.path.join(tmp_root, "distro-marker")
+    with open(marker_file, "w", encoding="utf-8") as mf:
+        mf.write("debian\n")
+    distro_env = dict(env)
+    distro_env["VIELOTUS_DISTRO_MARKER"] = marker_file
+    st_distro = run_settings(script, ["--status"], distro_env).splitlines()
+    assert "PACKAGE_CHANNEL=distro" in st_distro, f"11 expected PACKAGE_CHANNEL=distro:\n{st_distro}"
+    upd_distro = run_settings(script, ["--check-update"], distro_env)
+    assert "github.com" not in upd_distro.lower(), f"11 distro --check-update leaked GitHub URL:\n{upd_distro}"
+
+    up_env = dict(env)
+    up_env["VIELOTUS_DISTRO_MARKER"] = os.path.join(tmp_root, "nonexistent-marker")
+    st_up = run_settings(script, ["--status"], up_env).splitlines()
+    assert "PACKAGE_CHANNEL=upstream" in st_up, f"11 expected PACKAGE_CHANNEL=upstream:\n{st_up}"
+    upd_up = run_settings(script, ["--check-update"], up_env)
+    assert "github.com/stevedat/VieLotus-IM/releases" in upd_up, f"11 upstream --check-update missing Releases URL:\n{upd_up}"
+
+    # When /usr/bin/python3 exists, a broken python3 earlier on PATH (e.g. Homebrew/venv) must NOT break CLI helpers
+    if os.path.isfile("/usr/bin/python3") and os.access("/usr/bin/python3", os.X_OK):
+        poison_bin = os.path.join(tmp_root, "poison-py-bin")
+        os.makedirs(poison_bin, exist_ok=True)
+        poison_py = os.path.join(poison_bin, "python3")
+        with open(poison_py, "w", encoding="utf-8") as pf:
+            pf.write("#!/bin/sh\necho 'BROKEN PATH PYTHON CALLED' >&2\nexit 99\n")
+        os.chmod(poison_py, 0o755)
+        poison_env = dict(env)
+        poison_env["PATH"] = poison_bin + ":" + env["PATH"]
+        run_settings(script, ["--vni"], poison_env)
+        st_poison = run_settings(script, ["--status"], poison_env).splitlines()
+        assert "INPUT_METHOD=vni" in st_poison, f"11 VL_PYTHON fallback failed under poisoned PATH:\n{st_poison}"
+        run_settings(script, ["--telex"], poison_env)
+
     print("settings-cli: PASS")
 
 

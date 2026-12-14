@@ -16,7 +16,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-VERSION="${1:-2.1.4}"
+VERSION="${1:-2.1.5}"
 ARCH="${2:-amd64}"
 
 DIST_LINUX="${ROOT_DIR}/dist/linux"
@@ -323,6 +323,7 @@ package_single_arch() {
             mkdir -p "${pkg_dir}/usr/share/icons/hicolor/${size}/apps"
             cp "${ICON_SRC}" "${pkg_dir}/usr/share/icons/hicolor/${size}/apps/vielotus.png"
             cp "${ICON_SRC}" "${pkg_dir}/usr/share/icons/hicolor/${size}/apps/fcitx-vielotus.png"
+            cp "${ICON_SRC}" "${pkg_dir}/usr/share/icons/hicolor/${size}/apps/ibus-vielotus.png"
         fi
     done
 
@@ -390,9 +391,9 @@ Homepage: https://github.com/stevedat/VieLotus-IM
 Depends: libc6, libstdc++6, libgcc-s1, libglib2.0-0t64 | libglib2.0-0, libibus-1.0-5, libfcitx5core7, libfcitx5config6, libfcitx5utils2, python3, python3-gi, gir1.2-gtk-3.0, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
 Recommends: ibus | fcitx5, ibus-gtk3, ibus-gtk4, fcitx5-frontend-gtk3, fcitx5-frontend-gtk4, fcitx5-frontend-qt5, fcitx5-frontend-qt6, im-config, zenity, fonts-noto-mono, fonts-noto-core, fonts-liberation
 Suggests: fcitx5, fcitx5-config-qt, fcitx5-frontend-all, ibus, zenity
-Provides: libvielotus0 (= ${VERSION}), fcitx5-vielotus (= ${VERSION}), ibus-vielotus (= ${VERSION})
-Conflicts: libvielotus0, fcitx5-vielotus, ibus-vielotus, vielotus-lab
-Replaces: libvielotus0, fcitx5-vielotus, ibus-vielotus, vielotus-lab
+Provides: libvielotus0 (= ${VERSION}), fcitx5-vielotus (= ${VERSION}), ibus-vielotus (= ${VERSION}), vielotus-settings (= ${VERSION})
+Conflicts: libvielotus0, fcitx5-vielotus, ibus-vielotus, vielotus-settings, vielotus-lab
+Replaces: libvielotus0, fcitx5-vielotus, ibus-vielotus, vielotus-settings, vielotus-lab
 Enhances: fcitx5, ibus, language-selector-common
 Description: VieLotus (VieLotusIM) - Next-Gen Vietnamese Input Method (IBus & Fcitx5)
  All-in-one installer containing the native C++20 Vietnamese engine core
@@ -465,7 +466,7 @@ EOF
     write_maintainer_scripts "${lib_dir}"
     build_deb "${lib_dir}" "${DIST_LINUX}/libvielotus0_${VERSION}_${target_arch}.deb"
 
-    # 2) ibus-vielotus
+    # 2) ibus-vielotus (pure headless C engine — zero Python/GTK hard Depends)
     local ibus_dir="${DEB_BASE}/ibus-vielotus_${VERSION}_${target_arch}"
     rm -rf "${ibus_dir}"
     mkdir -p "${ibus_dir}/DEBIAN" "${ibus_dir}/usr/lib/ibus" "${ibus_dir}/usr/share/ibus/component" "${ibus_dir}/usr/share/ibus-vielotus"
@@ -482,10 +483,9 @@ EOF
         ICON_SRC="${ROOT_DIR}/CrossPlatform/linux-icons/hicolor_${size}_apps/vielotus.png"
         if [ -f "${ICON_SRC}" ]; then
             mkdir -p "${ibus_dir}/usr/share/icons/hicolor/${size}/apps"
-            cp "${ICON_SRC}" "${ibus_dir}/usr/share/icons/hicolor/${size}/apps/vielotus.png"
+            cp "${ICON_SRC}" "${ibus_dir}/usr/share/icons/hicolor/${size}/apps/ibus-vielotus.png"
         fi
     done
-    install_desktop_integration "${ibus_dir}"
     local ibus_size
     ibus_size=$(du -sk "${ibus_dir}" | awk '{print $1}')
     cat <<EOF > "${ibus_dir}/DEBIAN/control"
@@ -498,8 +498,8 @@ Architecture: ${target_arch}
 Installed-Size: ${ibus_size}
 Maintainer: Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 Homepage: https://github.com/stevedat/VieLotus-IM
-Depends: libvielotus0 (= ${VERSION}), libc6, libglib2.0-0t64 | libglib2.0-0, libibus-1.0-5, ibus (>= 1.5), python3, python3-gi, gir1.2-gtk-3.0
-Recommends: im-config, ibus-gtk3, ibus-gtk4, zenity, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
+Depends: libvielotus0 (= ${VERSION}), libc6, libglib2.0-0t64 | libglib2.0-0, libibus-1.0-5, ibus (>= 1.5)
+Recommends: vielotus-settings (>= ${VERSION}), im-config, ibus-gtk3, ibus-gtk4, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
 Enhances: ibus, language-selector-common
 Description: VieLotus (VieLotusIM) input method plugin for IBus
  Native zero-underline IBus input method engine (ibus-engine-vielotus) for
@@ -544,8 +544,7 @@ Installed-Size: ${fcitx_size}
 Maintainer: Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 Homepage: https://github.com/stevedat/VieLotus-IM
 Depends: libvielotus0 (= ${VERSION}), libc6, libstdc++6, libgcc-s1, libfcitx5core7, libfcitx5config6, libfcitx5utils2, fcitx5
-Recommends: im-config, fcitx5-config-qt, fcitx5-frontend-gtk3, fcitx5-frontend-gtk4, fcitx5-frontend-qt5, fcitx5-frontend-qt6, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
-Suggests: ibus-vielotus
+Recommends: vielotus-settings (>= ${VERSION}), im-config, fcitx5-config-qt, fcitx5-frontend-gtk3, fcitx5-frontend-gtk4, fcitx5-frontend-qt5, fcitx5-frontend-qt6, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
 Enhances: fcitx5, language-selector-common
 Description: VieLotus (VieLotusIM) input method plugin for Fcitx5
  Native zero-underline Fcitx5 input method addon (vielotus.so) for VieLotus
@@ -555,6 +554,52 @@ Description: VieLotus (VieLotusIM) input method plugin for Fcitx5
 EOF
     write_maintainer_scripts "${fcitx_dir}"
     build_deb "${fcitx_dir}" "${DIST_LINUX}/fcitx5-vielotus_${VERSION}_${target_arch}.deb"
+
+    # 4) vielotus-settings (Architecture: all — shared GTK3 GUI + CLI for both IBus and Fcitx5)
+    local settings_dir="${DEB_BASE}/vielotus-settings_${VERSION}_all"
+    rm -rf "${settings_dir}"
+    mkdir -p "${settings_dir}/DEBIAN" "${settings_dir}/usr/share/vielotus"
+    if [ -n "${yml_src}" ]; then
+        mkdir -p "${settings_dir}/usr/share/vielotus/VietLotusIM_VieLotusCore.resources"
+        cp "${yml_src}" "${settings_dir}/usr/share/vielotus/typing-modes.yml"
+        cp "${yml_src}" "${settings_dir}/usr/share/vielotus/VietLotusIM_VieLotusCore.resources/typing-modes.yml"
+    fi
+    printf 'debian\n' > "${settings_dir}/usr/share/vielotus/distro-package"
+    chmod 0644 "${settings_dir}/usr/share/vielotus/distro-package"
+    for size in 16x16 24x24 32x32 48x48 64x64 128x128 256x256 512x512; do
+        ICON_SRC="${ROOT_DIR}/CrossPlatform/linux-icons/hicolor_${size}_apps/vielotus.png"
+        if [ -f "${ICON_SRC}" ]; then
+            mkdir -p "${settings_dir}/usr/share/icons/hicolor/${size}/apps"
+            cp "${ICON_SRC}" "${settings_dir}/usr/share/icons/hicolor/${size}/apps/vielotus.png"
+        fi
+    done
+    install_desktop_integration "${settings_dir}"
+    local settings_size
+    settings_size=$(du -sk "${settings_dir}" | awk '{print $1}')
+    cat <<EOF > "${settings_dir}/DEBIAN/control"
+Package: vielotus-settings
+Source: vielotus
+Version: ${VERSION}
+Section: utils
+Priority: optional
+Architecture: all
+Multi-Arch: foreign
+Installed-Size: ${settings_size}
+Maintainer: Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
+Homepage: https://github.com/stevedat/VieLotus-IM
+Depends: python3, python3-gi, gir1.2-gtk-3.0
+Recommends: ibus-vielotus | fcitx5-vielotus, zenity, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
+Breaks: ibus-vielotus (<< 2.1.5-1~)
+Replaces: ibus-vielotus (<< 2.1.5-1~)
+Enhances: ibus-vielotus, fcitx5-vielotus
+Description: VieLotus (VieLotusIM) desktop settings GUI and CLI helper
+ Architecture-independent GTK3 desktop control panel, CLI activation tool,
+ diagnostics (--doctor), clipboard encoding converter, and portable macro
+ sync utility (vielotus-settings) shared by both ibus-vielotus and
+ fcitx5-vielotus without pulling in the other input method framework.
+EOF
+    write_maintainer_scripts "${settings_dir}"
+    build_deb "${settings_dir}" "${DIST_LINUX}/vielotus-settings_${VERSION}_all.deb"
 }
 
 package_single_arch "${ARCH}"
