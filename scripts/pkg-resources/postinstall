@@ -52,9 +52,13 @@ pkill -9 -x VieLotusIM 2>/dev/null || true
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 "$LSREGISTER" -f "$APP" 2>/dev/null
 
-# Register TIS input source and sync HIToolbox enabled/selected sources
-if ! run_as_user "$DIR/register-source" "$APP"; then
-    echo "postinstall: register-source failed" >&2
+# Register, enable, and select Input Source via the signed & stapled VieLotusIM.app
+# bundle itself using strictly public Apple Carbon TIS APIs (zero standalone temp
+# binaries, zero direct HIToolbox plist edits, zero AppleScript notifications).
+if [ -x "$APP/Contents/MacOS/VieLotusIM" ]; then
+    if ! run_as_user "$APP/Contents/MacOS/VieLotusIM" --register-source "$APP"; then
+        echo "postinstall: VieLotusIM --register-source did not complete immediately (user can enable in System Settings -> Keyboard -> Input Sources)" >&2
+    fi
 fi
 
 # Refresh macOS TextInputMenuAgent and pre-warm VieLotusIM server via LaunchServices
@@ -69,8 +73,5 @@ rm -rf "$APP.previous" 2>/dev/null || true
 if [ -n "$target" ] && [ -d "$target/VieLotusIM.app.previous" ]; then
     rm -rf "$target/VieLotusIM.app.previous" 2>/dev/null || true
 fi
-
-# Send user notification confirming zero-step activation
-run_as_user osascript -e 'display notification "Bộ gõ Sen Việt đã được tự động thêm và kích hoạt trên thanh Menu — bạn có thể gõ tiếng Việt ngay!" with title "Sen Việt đã sẵn sàng" subtitle "Cài đặt & kích hoạt tự động thành công"' 2>/dev/null || true
 
 exit 0

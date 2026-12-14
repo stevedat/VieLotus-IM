@@ -568,6 +568,250 @@ public enum InputSourceDoctor {
         )
     }
 
+    public struct InputSourceRegistrationCandidate: Equatable, Sendable {
+        public let sourceID: String
+        public let bundleID: String?
+        public let isEnableCapable: Bool
+        public let isSelectCapable: Bool
+        public let isEnabled: Bool
+
+        public init(
+            sourceID: String,
+            bundleID: String?,
+            isEnableCapable: Bool,
+            isSelectCapable: Bool,
+            isEnabled: Bool
+        ) {
+            self.sourceID = sourceID
+            self.bundleID = bundleID
+            self.isEnableCapable = isEnableCapable
+            self.isSelectCapable = isSelectCapable
+            self.isEnabled = isEnabled
+        }
+    }
+
+    public struct InputSourceRegistrationPlan: Equatable, Sendable {
+        public let primarySourceID: String?
+        public let duplicateSourceIDsToDisable: [String]
+
+        public init(primarySourceID: String?, duplicateSourceIDsToDisable: [String]) {
+            self.primarySourceID = primarySourceID
+            self.duplicateSourceIDsToDisable = duplicateSourceIDsToDisable
+        }
+    }
+
+    public struct InputSourceRegistrationResult: Equatable, Sendable {
+        public let succeeded: Bool
+        public let registerStatus: Int32
+        public let primarySourceID: String?
+        public let enabled: Bool
+        public let selected: Bool
+        public let disabledDuplicateIDs: [String]
+        public let errorMessage: String?
+
+        public init(
+            succeeded: Bool,
+            registerStatus: Int32,
+            primarySourceID: String?,
+            enabled: Bool,
+            selected: Bool,
+            disabledDuplicateIDs: [String] = [],
+            errorMessage: String? = nil
+        ) {
+            self.succeeded = succeeded
+            self.registerStatus = registerStatus
+            self.primarySourceID = primarySourceID
+            self.enabled = enabled
+            self.selected = selected
+            self.disabledDuplicateIDs = disabledDuplicateIDs
+            self.errorMessage = errorMessage
+        }
+    }
+
+    /// Pure target planner for `--register-source`: selects one canonical input source belonging to
+    /// `bundleID` and marks only extra duplicate registrations of the same `bundleID` for disable.
+    /// Never disables or alters Apple built-in Vietnamese layouts or any third-party keyboard source.
+    public static func planRegistrationTargets(
+        candidates: [InputSourceRegistrationCandidate],
+        bundleID: String = InputSourceStatus.defaultBundleID
+    ) -> InputSourceRegistrationPlan {
+        let targetLower = bundleID.lowercased()
+        let matched = candidates.filter { candidate in
+            let srcLower = candidate.sourceID.lowercased()
+            let bidLower = candidate.bundleID?.lowercased()
+            return bidLower == targetLower || srcLower == targetLower || srcLower.hasPrefix(targetLower + ".")
+        }
+        guard !matched.isEmpty else {
+            return InputSourceRegistrationPlan(primarySourceID: nil, duplicateSourceIDsToDisable: [])
+        }
+        let sorted = matched.sorted { lhs, rhs in
+            let lhsExact = lhs.sourceID.lowercased() == targetLower
+            let rhsExact = rhs.sourceID.lowercased() == targetLower
+            if lhsExact != rhsExact { return lhsExact }
+            if lhs.isEnableCapable != rhs.isEnableCapable { return lhs.isEnableCapable }
+            if lhs.isSelectCapable != rhs.isSelectCapable { return lhs.isSelectCapable }
+            if lhs.isEnabled != rhs.isEnabled { return lhs.isEnabled }
+            return lhs.sourceID < rhs.sourceID
+        }
+        let primaryID = sorted[0].sourceID
+        var duplicates: [String] = []
+        for item in sorted.dropFirst() where item.sourceID != primaryID && !duplicates.contains(item.sourceID) {
+            duplicates.append(item.sourceID)
+        }
+        return InputSourceRegistrationPlan(primarySourceID: primaryID, duplicateSourceIDsToDisable: duplicates)
+    }
+
+    /// Registers, enables, and selects the signed `VieLotusIM.app` bundle using strictly public
+    /// Apple `Carbon.HIToolbox` (`TIS*`) APIs on the main thread.
+    /// Never writes directly to `com.apple.HIToolbox` preferences (`CFPreferencesSetValue`) and
+    /// never disables Apple's or other vendors' input sources.
+    public static func registerInputSource(
+        appPath: String,
+        bundleID: String = InputSourceStatus.defaultBundleID,
+        maxAttempts: Int = 10,
+        retryDelayMicroseconds: useconds_t = 200_000
+    ) -> InputSourceRegistrationResult {
+        if Thread.isMainThread {
+            return registerInputSourceOnMainThread(
+                appPath: appPath,
+                bundleID: bundleID,
+                maxAttempts: maxAttempts,
+                retryDelayMicroseconds: retryDelayMicroseconds
+            )
+        }
+        return DispatchQueue.main.sync {
+            registerInputSourceOnMainThread(
+                appPath: appPath,
+                bundleID: bundleID,
+                maxAttempts: maxAttempts,
+                retryDelayMicroseconds: retryDelayMicroseconds
+            )
+        }
+    }
+
+    private static func registerInputSourceOnMainThread(
+        appPath: String,
+        bundleID: String,
+        maxAttempts: Int,
+        retryDelayMicroseconds: useconds_t
+    ) -> InputSourceRegistrationResult {
+        guard FileManager.default.fileExists(atPath: appPath) else {
+            return InputSourceRegistrationResult(
+                succeeded: false,
+                registerStatus: -43, // fnfErr
+                primarySourceID: nil,
+                enabled: false,
+                selected: false,
+                errorMessage: "App bundle not found at \(appPath)"
+            )
+        }
+
+        let appURL = URL(fileURLWithPath: appPath) as CFURL
+        let regStatus = TISRegisterInputSource(appURL)
+        FileHandle.standardError.write(Data("TISRegisterInputSource -> \(regStatus)\n".utf8))
+        guard regStatus == noErr else {
+            return InputSourceRegistrationResult(
+                succeeded: false,
+                registerStatus: regStatus,
+                primarySourceID: nil,
+                enabled: false,
+                selected: false,
+                errorMessage: "TISRegisterInputSource failed with status \(regStatus)"
+            )
+        }
+
+        let attempts = max(1, maxAttempts)
+        var discoveredSources: [String: TISInputSource] = [:]
+        var plan = InputSourceRegistrationPlan(primarySourceID: nil, duplicateSourceIDsToDisable: [])
+
+        for attempt in 0..<attempts {
+            if let rawList = TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource] {
+                var candidates: [InputSourceRegistrationCandidate] = []
+                var sourceByID: [String: TISInputSource] = [:]
+                for src in rawList {
+                    guard let srcID = stringProperty(src, key: kTISPropertyInputSourceID) else { continue }
+                    let candidate = InputSourceRegistrationCandidate(
+                        sourceID: srcID,
+                        bundleID: stringProperty(src, key: kTISPropertyBundleID),
+                        isEnableCapable: boolProperty(src, key: kTISPropertyInputSourceIsEnableCapable),
+                        isSelectCapable: boolProperty(src, key: kTISPropertyInputSourceIsSelectCapable),
+                        isEnabled: boolProperty(src, key: kTISPropertyInputSourceIsEnabled)
+                    )
+                    candidates.append(candidate)
+                    if sourceByID[srcID] == nil {
+                        sourceByID[srcID] = src
+                    }
+                }
+                let candidatePlan = planRegistrationTargets(candidates: candidates, bundleID: bundleID)
+                if candidatePlan.primarySourceID != nil {
+                    plan = candidatePlan
+                    discoveredSources = sourceByID
+                    break
+                }
+            }
+            if attempt + 1 < attempts {
+                usleep(retryDelayMicroseconds)
+            }
+        }
+
+        guard let primaryID = plan.primarySourceID, let primarySource = discoveredSources[primaryID] else {
+            return InputSourceRegistrationResult(
+                succeeded: false,
+                registerStatus: regStatus,
+                primarySourceID: nil,
+                enabled: false,
+                selected: false,
+                errorMessage: "Input source \(bundleID) did not appear in TIS after \(attempts) attempts"
+            )
+        }
+
+        let alreadyEnabled = boolProperty(primarySource, key: kTISPropertyInputSourceIsEnabled)
+        let enableStatus: OSStatus = alreadyEnabled ? noErr : TISEnableInputSource(primarySource)
+        FileHandle.standardError.write(Data("enable \(primaryID) -> \(enableStatus)\n".utf8))
+        let isEnabled = (enableStatus == noErr)
+
+        var isSelected = false
+        if isEnabled {
+            let selectStatus = TISSelectInputSource(primarySource)
+            FileHandle.standardError.write(Data("select \(primaryID) -> \(selectStatus)\n".utf8))
+            isSelected = (selectStatus == noErr)
+        }
+
+        var disabledDuplicates: [String] = []
+        for dupID in plan.duplicateSourceIDsToDisable {
+            if let dupSource = discoveredSources[dupID] {
+                let dStatus = TISDisableInputSource(dupSource)
+                FileHandle.standardError.write(Data("disable duplicate \(dupID) -> \(dStatus)\n".utf8))
+                if dStatus == noErr {
+                    disabledDuplicates.append(dupID)
+                }
+            }
+        }
+
+        DistributedNotificationCenter.default().postNotificationName(
+            enabledInputSourcesChangedNotification,
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
+        DistributedNotificationCenter.default().postNotificationName(
+            selectedInputSourceChangedNotification,
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
+
+        return InputSourceRegistrationResult(
+            succeeded: isEnabled,
+            registerStatus: regStatus,
+            primarySourceID: primaryID,
+            enabled: isEnabled,
+            selected: isSelected,
+            disabledDuplicateIDs: disabledDuplicates,
+            errorMessage: isEnabled ? nil : "TISEnableInputSource failed with status \(enableStatus)"
+        )
+    }
+
     private static func stringProperty(_ source: TISInputSource, key: CFString) -> String? {
         guard let ptr = TISGetInputSourceProperty(source, key) else { return nil }
         let cfValue = Unmanaged<CFTypeRef>.fromOpaque(ptr).takeUnretainedValue()

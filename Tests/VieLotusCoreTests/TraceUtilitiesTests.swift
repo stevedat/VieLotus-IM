@@ -234,6 +234,64 @@ final class TraceUtilitiesTests: XCTestCase {
         XCTAssertFalse(nonexistent.isActive)
         XCTAssertEqual(nonexistent.state, .notRegistered)
     }
+
+    func testInputSourceRegistrationPlanPreservesOtherIMEsAndSelectsPrimary() {
+        let candidates: [InputSourceDoctor.InputSourceRegistrationCandidate] = [
+            .init(
+                sourceID: "com.apple.keylayout.ABC",
+                bundleID: nil,
+                isEnableCapable: true,
+                isSelectCapable: true,
+                isEnabled: true
+            ),
+            .init(
+                sourceID: "com.apple.inputmethod.VietnameseIM.Telex",
+                bundleID: "com.apple.inputmethod.VietnameseIM",
+                isEnableCapable: true,
+                isSelectCapable: true,
+                isEnabled: true
+            ),
+            .init(
+                sourceID: "com.apple.keylayout.Japanese",
+                bundleID: nil,
+                isEnableCapable: true,
+                isSelectCapable: true,
+                isEnabled: true
+            ),
+            .init(
+                sourceID: "org.vielotus.inputmethod.VieLotusIM.legacyDuplicate",
+                bundleID: "org.vielotus.inputmethod.VieLotusIM",
+                isEnableCapable: true,
+                isSelectCapable: true,
+                isEnabled: false
+            ),
+            .init(
+                sourceID: "org.vielotus.inputmethod.VieLotusIM",
+                bundleID: "org.vielotus.inputmethod.VieLotusIM",
+                isEnableCapable: true,
+                isSelectCapable: true,
+                isEnabled: false
+            ),
+        ]
+
+        let plan = InputSourceDoctor.planRegistrationTargets(
+            candidates: candidates,
+            bundleID: InputSourceStatus.defaultBundleID
+        )
+        XCTAssertEqual(plan.primarySourceID, "org.vielotus.inputmethod.VieLotusIM")
+        XCTAssertEqual(plan.duplicateSourceIDsToDisable, ["org.vielotus.inputmethod.VieLotusIM.legacyDuplicate"])
+        // Never disables Apple's built-in VietnameseIM or any other user keyboard layout
+        XCTAssertFalse(plan.duplicateSourceIDsToDisable.contains("com.apple.inputmethod.VietnameseIM.Telex"))
+        XCTAssertFalse(plan.duplicateSourceIDsToDisable.contains("com.apple.keylayout.ABC"))
+        XCTAssertFalse(plan.duplicateSourceIDsToDisable.contains("com.apple.keylayout.Japanese"))
+
+        let missing = InputSourceDoctor.planRegistrationTargets(
+            candidates: Array(candidates.prefix(3)),
+            bundleID: InputSourceStatus.defaultBundleID
+        )
+        XCTAssertNil(missing.primarySourceID)
+        XCTAssertTrue(missing.duplicateSourceIDsToDisable.isEmpty)
+    }
     #endif
 
     func testMultiLayoutOverrideAndShortcutClassification() {

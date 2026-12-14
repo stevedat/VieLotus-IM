@@ -37,7 +37,6 @@ RAND_ID="$$"
 STAGE_TARGET="/tmp/VieLotusIM.app.new.$RAND_ID"
 BAK_TARGET="/tmp/VieLotusIM.app.bak.$RAND_ID"
 USER_BAK=""
-TMP_HELPER="/tmp/vielotus-reg-helper-$RAND_ID"
 
 echo "→ Target deployment path: $TARGET (elevated=$NEED_SUDO)"
 
@@ -83,7 +82,6 @@ DO_ROLLBACK() {
     
     # Clean staging files
     RUN_ELEVATED "rm -rf '$STAGE_TARGET'"
-    rm -f "$TMP_HELPER"
     echo "❌ Hoàn tất hoàn nguyên. Trạng thái hệ thống đã trở về trước khi nạp."
     exit 1
 }
@@ -141,17 +139,11 @@ fi
 echo "→ Updating LaunchServices registration..."
 "$LSREGISTER" -f "$TARGET" 2>/dev/null || true
 
-# 4. P1 Fix: Strict compilation and execution of register-source helper
-echo "→ Compiling TIS registration helper..."
-if ! swiftc -O "scripts/pkg-resources/register-source.swift" -framework Carbon -target arm64-apple-macos13 -o "$TMP_HELPER" 2>&1; then
-    DO_ROLLBACK "Biên dịch register-source helper thất bại"
-fi
-
+# 4. Register Input Source via the signed VieLotusIM.app bundle itself (pure Apple TIS API)
 echo "→ Registering Input Source with TIS..."
-if ! "$TMP_HELPER" "$TARGET" 2>&1; then
+if ! "$TARGET/Contents/MacOS/VieLotusIM" --register-source "$TARGET" 2>&1; then
     DO_ROLLBACK "Đăng ký hoặc kích hoạt TIS Input Source thất bại"
 fi
-rm -f "$TMP_HELPER"
 
 # Refresh TextInputMenuAgent to update the macOS input menu bar immediately
 killall -9 TextInputMenuAgent 2>/dev/null || true

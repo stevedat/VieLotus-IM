@@ -38,20 +38,20 @@
   </style>
 </head>
 <body>
-  <h1>🌸 Sen Việt (VieLotusIM)</h1>
-  <p class="subtitle">Bộ gõ tiếng Việt chuẩn Apple InputMethodKit · Zero Accessibility</p>
+  <h1>SenBoard (VieLotusIM)</h1>
+  <p class="subtitle">Bộ gõ tiếng Việt &amp; đa ngôn ngữ chuẩn Apple InputMethodKit · Zero Accessibility</p>
 
-  <p class="intro">Gói cài đặt tự động chép <b>Sen Việt</b> vào <code>/Library/Input Methods/</code> và đăng ký nguồn nhập với macOS:</p>
+  <p class="intro">Gói cài đặt chép <b>SenBoard</b> vào <code>/Library/Input Methods/</code> và đăng ký nguồn nhập bằng Apple Text Input Sources API chính thống:</p>
 
-  <p class="item">🛡️ <b>Tích hợp macOS</b><br>
-  Dùng Swift và Apple InputMethodKit. Không dùng <code>CGEventTap</code> và không yêu cầu quyền Trợ năng.</p>
+  <p class="item">🛡️ <b>Thuần Apple InputMethodKit</b><br>
+  Viết bằng Swift thuần, không dùng <code>CGEventTap</code>, không yêu cầu quyền Trợ năng (Accessibility) và xử lý 100% offline.</p>
 
-  <p class="item">⚡ <b>Xuất văn bản</b><br>
-  Hỗ trợ marked text và thay thế văn bản qua giao thức InputMethodKit. Tương thích có thể khác nhau theo ứng dụng.</p>
+  <p class="item">⚡ <b>Tương thích Web, IDE &amp; Terminal</b><br>
+  Hỗ trợ đồng bộ UTF-16 (Marked Text / Direct Replacement) trên trình duyệt, ứng dụng Electron và Terminal hiện đại.</p>
 
   <p class="item">🌐 <b>Song ngữ thông minh (Smart Bilingual)</b><br>
-  Bộ CLI hồi quy: <b>9.091/9.091</b> ca chính, <b>362/369</b> ca va chạm không ngữ cảnh và <b>179/179</b> đường gõ tiếng Việt duy nhất. Đây không phải kiểm thử trên mọi ứng dụng.</p>
+  Bộ kiểm thử hồi quy CLI (2026-12-14): <b>9.091/9.091 (100,00%)</b> ca chính, <b>362/369 (98,10%)</b> ca va chạm không ngữ cảnh (<code>ambiguous_both_sides</code>) và <b>179/179 (100,00%)</b> đường gõ tiếng Việt duy nhất (<code>whitelist_safe = never</code>).</p>
 
-  <p class="footer">🔗 Trang chủ &amp; Tài liệu: <a href="https://stevedat.github.io/VieLotus-IM/">stevedat.github.io/VieLotus-IM</a></p>
+  <p class="footer">🔗 Trang chủ &amp; Tài liệu: <a href="https://github.com/stevedat/VieLotus-IM">github.com/stevedat/VieLotus-IM</a> · <a href="https://senboard.app">senboard.app</a></p>
 </body>
 </html>

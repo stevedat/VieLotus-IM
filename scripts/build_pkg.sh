@@ -29,32 +29,14 @@ rm -rf "$WORK"
 mkdir -p "$WORK/payload" "$WORK/scripts"
 /usr/bin/ditto "$APP" "$WORK/payload/VieLotusIM.app"
 
-echo "→ Compiling register helper (Universal arm64 + x86_64)"
-swiftc -O "$RES/register-source.swift" -framework Carbon \
-       -target arm64-apple-macos13 -o "$WORK/scripts/register-source-arm64"
-swiftc -O "$RES/register-source.swift" -framework Carbon \
-       -target x86_64-apple-macos13 -o "$WORK/scripts/register-source-x86_64"
-lipo -create "$WORK/scripts/register-source-arm64" "$WORK/scripts/register-source-x86_64" \
-     -output "$WORK/scripts/register-source"
-rm "$WORK/scripts/register-source-arm64" "$WORK/scripts/register-source-x86_64"
-
 cp "$RES/preinstall" "$WORK/scripts/preinstall"
 chmod +x "$WORK/scripts/preinstall"
 cp "$RES/postinstall" "$WORK/scripts/postinstall"
 chmod +x "$WORK/scripts/postinstall"
-chmod +x "$WORK/scripts/register-source"
 
-# Auto-detect Developer ID identities from keychain if not set
-if [ -z "$DEVELOPER_ID_APP" ]; then
-    DEVELOPER_ID_APP="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/"Developer ID Application:/ { print $2; exit }')"
-fi
+# Auto-detect Developer ID Installer identity from keychain if not set
 if [ -z "$DEVELOPER_ID_INSTALLER" ]; then
     DEVELOPER_ID_INSTALLER="$(security find-identity -v -p basic 2>/dev/null | awk -F'"' '/"Developer ID Installer:/ { print $2; exit }')"
-fi
-
-if [ -n "$DEVELOPER_ID_APP" ]; then
-    echo "=== Signing register-source helper with Apple Developer ID Application ($DEVELOPER_ID_APP) ==="
-    codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID_APP" "$WORK/scripts/register-source"
 fi
 
 # Clean any AppleDouble metadata files and normalize payload permissions
@@ -91,7 +73,7 @@ import re, sys
 dist = sys.argv[1]
 with open(dist, "r", encoding="utf-8") as f:
     c = f.read()
-meta = """    <title>Sen Việt (VieLotusIM)</title>
+meta = """    <title>SenBoard (VieLotusIM)</title>
     <welcome file="welcome.html" mime-type="text/html"/>
     <conclusion file="conclusion.html" mime-type="text/html"/>"""
 c = re.sub(r"(<installer-gui-script[^>]*>)", r"\1\n" + meta, c, count=1)

@@ -91,6 +91,22 @@ final class VieLotusIMAppDelegate: NSObject, NSApplicationDelegate {
 }
 
 private func runVieLotusIMMain() -> Never {
+    if let regIdx = CommandLine.arguments.firstIndex(of: "--register-source") {
+        let appPath: String = {
+            if regIdx + 1 < CommandLine.arguments.count,
+               !CommandLine.arguments[regIdx + 1].hasPrefix("-") {
+                return CommandLine.arguments[regIdx + 1]
+            }
+            return Bundle.main.bundlePath
+        }()
+        let bundleID = Bundle.main.bundleIdentifier ?? InputSourceStatus.defaultBundleID
+        let result = InputSourceDoctor.registerInputSource(appPath: appPath, bundleID: bundleID)
+        if !result.succeeded, let msg = result.errorMessage {
+            FileHandle.standardError.write(Data("Error: \(msg)\n".utf8))
+        }
+        exit(result.succeeded ? 0 : 1)
+    }
+
     if CommandLine.arguments.contains("--status") || CommandLine.arguments.contains("--doctor") {
         let bundleID = Bundle.main.bundleIdentifier ?? InputSourceStatus.defaultBundleID
         let status = InputSourceDoctor.inspect(bundleID: bundleID)
