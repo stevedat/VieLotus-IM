@@ -61,6 +61,9 @@ public struct MacSpellChecker: SpellCheckerProvider {
             if vowels.contains(chars[0]) && tones.contains(chars[1]) && (chars[2] == chars[0] || chars[2] == "w") && chars[3] == chars[1] {
                 return false
             }
+            if chars[0] == "d" && pureVowels.contains(chars[1]) && tones.contains(chars[2]) && chars[3] == "d" {
+                return false
+            }
         }
         
         return autoreleasepool {

@@ -1479,4 +1479,113 @@ final class VietnameseEngineTests: XCTestCase {
             XCTAssertEqual(out.trimmingCharacters(in: .whitespaces), "TPĐạp")
         }
     }
+
+    func testDeferredStrokeDOpenSyllablesBilingualParity() {
+        #if os(macOS)
+        let prevProvider = SmartBilingualDetector.spellCheckerProvider
+        let macSpell = MacSpellChecker()
+        SmartBilingualDetector.spellCheckerProvider = macSpell
+        defer { SmartBilingualDetector.spellCheckerProvider = prevProvider }
+
+        // MacSpellChecker must not treat lowercase Telex d+V+tone+d stems as English acronyms
+        XCTAssertFalse(macSpell.isWordInEnglishDictionary("dasd"))
+        XCTAssertFalse(macSpell.isWordInEnglishDictionary("dafd"))
+        XCTAssertFalse(macSpell.isWordInEnglishDictionary("defd"))
+        #endif
+
+        func drive(_ raw: String, profile: GrammarProfile, smartBilingual: Bool) -> String {
+            let session = InputSessionManager()
+            session.setInputMethod(.telex)
+            session.setGrammarProfile(profile)
+            session.setModernOrthography(true)
+            session.smartBilingualEnabled = smartBilingual
+            session.inlineBilingualEnabled = smartBilingual
+
+            var out = ""
+            for ch in raw {
+                if case let .replace(bs, text) = session.handleCharacter(ch) {
+                    if bs > 0 { out.removeLast(min(bs, out.count)) }
+                    out += text
+                }
+            }
+            if session.isComposing {
+                if case let .commit(bs, text, isOverride) = session.commitWord(
+                    smartBilingualEnabled: smartBilingual,
+                    boundaryChar: " "
+                ), isOverride || bs > 0 {
+                    if bs > 0 { out.removeLast(min(bs, out.count)) }
+                    out += text
+                }
+            }
+            return out
+        }
+
+        let bilingualOffCases: [(String, String)] = [
+            // Plain open single-vowel deferred d
+            ("dud", "đu"), ("dod", "đo"), ("did", "đi"), ("ded", "đe"), ("dad", "đa"),
+            ("Dud", "Đu"), ("Dod", "Đo"), ("Did", "Đi"), ("Ded", "Đe"), ("Dad", "Đa"),
+            // Open diphthong deferred d
+            ("daid", "đai"), ("daod", "đao"), ("daud", "đau"), ("duad", "đua"),
+            ("doid", "đoi"), ("deod", "đeo"), ("diad", "đia"), ("duid", "đui"),
+            // Tone before deferred d
+            ("dasd", "đá"), ("dafd", "đà"), ("defd", "đè"), ("dusd", "đú"),
+            ("dosd", "đó"), ("disd", "đí"), ("desd", "đé"), ("dufd", "đù"),
+            ("doosd", "đố"), ("duwsd", "đứ"), ("dieeufd", "điều"),
+            // Tone after deferred d
+            ("dads", "đá"), ("duds", "đú"), ("dudj", "đụ"), ("dids", "đí"),
+            ("dods", "đó"), ("deds", "đé"),
+            // Vowel-shaped deferred d
+            ("duwd", "đư"), ("dowd", "đơ"), ("daayd", "đây"), ("dowid", "đơi"),
+            ("dooid", "đôi"), ("duwad", "đưa"), ("deeud", "đêu"), ("dieeud", "điêu"),
+            ("deed", "đê"), ("dood", "đô"),
+            // Open-syllable adjacent double-d cancel
+            ("dudd", "dud"), ("didd", "did"), ("dodd", "dod"),
+            ("dedd", "ded"), ("dadd", "dad"), ("dudde", "dude"),
+            // Existing coda & infix deferred d
+            ("duowngd", "đương"), ("duowngfd", "đường"), ("duocwjd", "được"),
+            ("dduocwjd", "dược"), ("dodongf", "đồng"), ("dadauf", "đầu"),
+            ("dedens", "đến"), ("dudowcj", "được"),
+        ]
+
+        let bilingualOnCases: [(String, String)] = [
+            // Plain open d...d stays English under Smart Bilingual
+            ("dud", "dud"), ("dod", "dod"), ("did", "did"), ("ded", "ded"), ("dad", "dad"),
+            ("daid", "daid"), ("daod", "daod"), ("duad", "duad"),
+            // English words with d...d stay English
+            ("deed", "deed"), ("deeds", "deeds"), ("dood", "dood"), ("doodle", "doodle"),
+            ("dead", "dead"), ("dude", "dude"), ("dudes", "dudes"), ("daddy", "daddy"),
+            ("didnt", "didnt"), ("disdain", "disdain"), ("disdained", "disdained"),
+            ("dedicate", "dedicate"), ("dodged", "dodged"),
+            // Unambiguous Vietnamese toned/shaped open d...d transforms to đ
+            ("dasd", "đá"), ("dafd", "đà"), ("defd", "đè"), ("dusd", "đú"),
+            ("dosd", "đó"), ("disd", "đí"), ("desd", "đé"), ("dufd", "đù"),
+            ("duwd", "đư"), ("dowd", "đơ"), ("daayd", "đây"), ("dowid", "đơi"),
+            ("dooid", "đôi"), ("duwad", "đưa"), ("deeud", "đêu"), ("dieeud", "điêu"),
+            ("dieeufd", "điều"), ("doosd", "đố"), ("duwsd", "đứ"),
+            // Ambiguous d+V+d+tone stays raw consistently across Swift & C++20
+            ("duds", "duds"), ("dads", "dads"), ("dudj", "dudj"),
+            ("dudf", "dudf"), ("dodf", "dodf"), ("didf", "didf"), ("deds", "deds"),
+            // Existing coda & infix deferred d preserved
+            ("duowngd", "đương"), ("duowngfd", "đường"), ("duocwjd", "được"),
+            ("dduocwjd", "dược"), ("dodongf", "đồng"), ("dadauf", "đầu"),
+            ("dedens", "đến"), ("dudowcj", "được"),
+        ]
+
+        for profile in [GrammarProfile.classic, .senFlex] {
+            for (raw, expected) in bilingualOffCases {
+                XCTAssertEqual(
+                    drive(raw, profile: profile, smartBilingual: false),
+                    expected,
+                    "Bi=OFF profile=\(profile) raw='\(raw)'"
+                )
+            }
+            for (raw, expected) in bilingualOnCases {
+                XCTAssertEqual(
+                    drive(raw, profile: profile, smartBilingual: true),
+                    expected,
+                    "Bi=ON profile=\(profile) raw='\(raw)'"
+                )
+            }
+        }
+    }
 }

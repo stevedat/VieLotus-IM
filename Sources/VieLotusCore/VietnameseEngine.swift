@@ -2292,6 +2292,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
 
         // Support transposed initial d-V-d / d-V-V-d (e.g. dodongf -> đồng, dadauf -> đầu, dedens -> đến, dudowcj / duodcwj -> được)
         // In pure Vietnamese mode (smartBilingualEnabled == false), also accept terminal deferred 'd' on open syllables (dad -> đa, daid -> đai, daod -> đao, daud -> đau).
+        // When Smart Bilingual is enabled, require a vowel or 'w' right after the infix 'd' so English contractions/words (didnt, duds, dads) never mangle.
         let minDeferredDLen = smartBilingualEnabled ? 4 : 3
         if chars.count >= minDeferredDLen,
            Character(chars[0].lowercased()) == "d",
@@ -2309,7 +2310,15 @@ internal final class VietnameseEngine: @unchecked Sendable {
                     break
                 }
             }
+            let allowedAfterInfixD: Bool = {
+                guard let dIdx = foundInfixDIdx else { return false }
+                if !smartBilingualEnabled { return true }
+                guard dIdx + 1 < chars.count else { return false }
+                let nextLower = Character(chars[dIdx + 1].lowercased())
+                return Self.isVietnameseVowel(nextLower) || nextLower == "w"
+            }()
             if let dIdx = foundInfixDIdx,
+               allowedAfterInfixD,
                (!smartBilingualEnabled || !SmartBilingualDetector.isKnownEnglishWord(String(chars).lowercased())) {
                 var reordered = chars
                 let secondD = reordered.remove(at: dIdx)
@@ -2334,6 +2343,7 @@ internal final class VietnameseEngine: @unchecked Sendable {
         var circumflexCancelled = false
         var circumflexCancelledKey: Character? = nil
         var strokeDCancelled = false
+        var strokeDFromOpenDeferredIdx: Int? = nil
         var hasPendingRejectedStopCodaTone = false
         var postStrokeTail: [Character] = []
         
@@ -3267,6 +3277,14 @@ internal final class VietnameseEngine: @unchecked Sendable {
                     if dCount == 1 {
                         result[0] = firstChar.isUppercase ? "D" : "d"
                         strokeDCancelled = true
+                        if let deferredIdx = strokeDFromOpenDeferredIdx, deferredIdx == i - 1 {
+                            postStrokeTail.append(ch)
+                            if afterDIdx < chars.count {
+                                postStrokeTail.append(contentsOf: chars[afterDIdx...])
+                            }
+                            i = chars.count
+                            break
+                        }
                         i += 1
                         continue
                     } else {
@@ -3287,35 +3305,50 @@ internal final class VietnameseEngine: @unchecked Sendable {
                     }
                 }
             }
-            if lower == "d" && hasVowels && result.count >= 3 &&
+            if lower == "d" && hasVowels &&
                !toneEscapeActive && !hornCancelled && !circumflexCancelled && circumflexCancelledKey == nil && postStrokeTail.isEmpty,
                let firstChar = result.first, Character(firstChar.lowercased()) == "d",
-               let lastChar = result.last, ["c", "m", "n", "p", "t", "g", "h"].contains(Character(lastChar.lowercased())),
-               (!smartBilingualEnabled ||
-                (!SmartBilingualDetector.isKnownEnglishWord(String(chars).lowercased()) &&
-                 !SmartBilingualDetector.isKnownEnglishWord(String(chars[0...i]).lowercased()))) {
-                var candidateResult = result
-                candidateResult[0] = firstChar.isUppercase ? "Đ" : "đ"
-                if candidateResult.count >= 2 {
-                    for idx in 0..<(candidateResult.count - 1) {
-                        if Character(candidateResult[idx].lowercased()) == "ư" && Character(candidateResult[idx + 1].lowercased()) == "o" {
-                            candidateResult[idx + 1] = candidateResult[idx + 1].isUppercase ? "Ơ" : "ơ"
+               let lastChar = result.last {
+                let endsWithCoda = ["c", "m", "n", "p", "t", "g", "h"].contains(Character(lastChar.lowercased()))
+                let endsWithVowel = Self.isVietnameseVowel(lastChar)
+                let stemHasVnFeature = (tone != .none) || result.contains { "ăâêôơư".contains($0.lowercased()) }
+                let canTryDeferredD = (endsWithCoda && result.count >= 3) ||
+                                      (endsWithVowel && result.count >= 2 && (stemHasVnFeature || !smartBilingualEnabled))
+                let lowerFullRaw = String(chars).lowercased()
+                let lowerPrefix = String(chars[0...i]).lowercased()
+                let isEnglishDoubleVowelD = (lowerPrefix == "deed" || lowerPrefix == "dood" ||
+                                             lowerFullRaw == "deed" || lowerFullRaw == "dood")
+                if canTryDeferredD &&
+                   (!smartBilingualEnabled ||
+                    (!isEnglishDoubleVowelD &&
+                     !SmartBilingualDetector.isKnownEnglishWord(lowerFullRaw) &&
+                     !SmartBilingualDetector.isKnownEnglishWord(lowerPrefix))) {
+                    var candidateResult = result
+                    candidateResult[0] = firstChar.isUppercase ? "Đ" : "đ"
+                    if candidateResult.count >= 2 {
+                        for idx in 0..<(candidateResult.count - 1) {
+                            if Character(candidateResult[idx].lowercased()) == "ư" && Character(candidateResult[idx + 1].lowercased()) == "o" {
+                                candidateResult[idx + 1] = candidateResult[idx + 1].isUppercase ? "Ơ" : "ơ"
+                            }
                         }
                     }
-                }
-                let candidateStr = String(candidateResult)
-                let lowerCandidate = candidateStr.lowercased()
-                let hasShapeModifierAhead = (i + 1 == chars.count) ||
-                    VietnameseSyllableKernel.hasDeferredShapeModifierAhead(chars[(i + 1)...])
-                let allowPendingDeferredShape =
-                    hasShapeModifierAhead &&
-                    (!smartBilingualEnabled || lowerCandidate.hasPrefix("đuo") || lowerCandidate.hasPrefix("đie")) &&
-                    VietnameseSyllableDictionary.shared.isValidUntonedSyllableIgnoringVowelShape(candidateStr)
-                if VietnameseSyllableDictionary.shared.isValidUntonedSyllable(candidateStr) ||
-                   allowPendingDeferredShape {
-                    result = candidateResult
-                    i += 1
-                    continue
+                    let candidateStr = String(candidateResult)
+                    let lowerCandidate = candidateStr.lowercased()
+                    let hasShapeModifierAhead = (i + 1 == chars.count) ||
+                        VietnameseSyllableKernel.hasDeferredShapeModifierAhead(chars[(i + 1)...])
+                    let allowPendingDeferredShape =
+                        hasShapeModifierAhead &&
+                        (!smartBilingualEnabled || lowerCandidate.hasPrefix("đuo") || lowerCandidate.hasPrefix("đie")) &&
+                        VietnameseSyllableDictionary.shared.isValidUntonedSyllableIgnoringVowelShape(candidateStr)
+                    if VietnameseSyllableDictionary.shared.isValidUntonedSyllable(candidateStr) ||
+                       allowPendingDeferredShape {
+                        result = candidateResult
+                        if endsWithVowel && !stemHasVnFeature {
+                            strokeDFromOpenDeferredIdx = i
+                        }
+                        i += 1
+                        continue
+                    }
                 }
             }
             

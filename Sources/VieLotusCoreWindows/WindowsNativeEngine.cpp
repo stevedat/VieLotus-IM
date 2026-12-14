@@ -4038,8 +4038,13 @@ bool NativeEngineState::applyTelexCharacter(wchar_t ch, wchar_t lowerCh, bool is
                 if (m_tokens[0].shape == 0 && (hasVnFeature || allowPlainPostCodaStrokeD) && !m_nonAdjacentCircumflex) {
                     wchar_t rawLower[kMaxWordTokens]{};
                     for (int i = 0; i < m_rawLen; ++i) rawLower[i] = toLowerAscii(m_rawWord[i]);
+                    const bool isEnglishDoubleVowelD =
+                        (m_rawLen == 4 && rawLower[0] == L'd' && rawLower[3] == L'd' &&
+                         ((rawLower[1] == L'e' && rawLower[2] == L'e') ||
+                          (rawLower[1] == L'o' && rawLower[2] == L'o')));
                     if (!m_smartBilingual ||
-                        (!isUnconditionalEnglishWord(rawLower, m_rawLen) &&
+                        (!isEnglishDoubleVowelD &&
+                         !isUnconditionalEnglishWord(rawLower, m_rawLen) &&
                          !isContextEnglishCollisionWord(rawLower, m_rawLen))) {
                         m_tokens[0].shape = 4;
                         if (hasVnFeature || isValidVietnameseSyllable() || isPendingDie || isPendingDieu || isPendingDeu || isPendingPalatalPlainE) {
@@ -4055,6 +4060,13 @@ bool NativeEngineState::applyTelexCharacter(wchar_t ch, wchar_t lowerCh, bool is
                     m_lastShapeKey = L'd';
                     m_shapeCancelledOnce = true;
                     m_overflowLocked = true;
+                    if (!hasCoda && !hasVnFeature && m_rawLen >= 4 &&
+                        toLowerAscii(m_rawWord[m_rawLen - 2]) == L'd') {
+                        if (m_literalTailLen < kMaxWordTokens - 1) {
+                            m_literalTail[m_literalTailLen++] = ch;
+                            m_literalTail[m_literalTailLen] = 0;
+                        }
+                    }
                     return true;
                 }
             }
