@@ -82,25 +82,34 @@ jobs:
 
       - name: Install build tools, Fcitx5, and IBus dev dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            cmake \
-            debhelper \
-            dpkg-dev \
-            extra-cmake-modules \
-            fcitx5 \
-            fcitx5-modules-dev \
-            g++ \
-            libfcitx5config-dev \
-            libfcitx5core-dev \
-            libfcitx5utils-dev \
-            libglib2.0-dev \
-            libibus-1.0-dev \
-            lintian \
-            ninja-build \
-            pkg-config \
-            python3
+          for attempt in 1 2 3; do
+            if sudo apt-get update -o Acquire::Retries=3 && \
+               sudo apt-get install -y --no-install-recommends --fix-missing -o Acquire::Retries=3 \
+                 build-essential \
+                 cmake \
+                 debhelper \
+                 dpkg-dev \
+                 extra-cmake-modules \
+                 fcitx5 \
+                 fcitx5-modules-dev \
+                 g++ \
+                 libfcitx5config-dev \
+                 libfcitx5core-dev \
+                 libfcitx5utils-dev \
+                 libglib2.0-dev \
+                 libibus-1.0-dev \
+                 lintian \
+                 ninja-build \
+                 pkg-config \
+                 python3; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "apt-get attempt ${attempt} failed; retrying in 10s..."
+            sleep 10
+          done
 
       - name: Run C++20 Engine, C-ABI & TSF Lifecycle Regression Suite (9,091 cases)
         run: |
