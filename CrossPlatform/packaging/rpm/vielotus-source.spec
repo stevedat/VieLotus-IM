@@ -1,83 +1,154 @@
 Name:           vielotus
 Version:        2.1.5
 Release:        1%{?dist}
-Summary:        VieLotusIM (Sen Viet) — Next-Gen Vietnamese Input Method for IBus & Fcitx5
+Summary:        Zero-underline Vietnamese input method for IBus and Fcitx5
+
 License:        GPL-3.0-only AND FSFAP
 URL:            https://github.com/stevedat/VieLotus-IM
-Source0:        https://github.com/stevedat/VieLotus-IM/archive/refs/tags/v%{version}/vielotus-%{version}.tar.gz
+Source0:        %{url}/archive/refs/tags/v%{version}/%{name}-%{version}.tar.gz
 
+BuildRequires:  appstream
+BuildRequires:  binutils
 BuildRequires:  cmake >= 3.16
+BuildRequires:  desktop-file-utils
+BuildRequires:  extra-cmake-modules
+BuildRequires:  fcitx5-devel >= 5.0
+BuildRequires:  gcc
 BuildRequires:  gcc-c++
+BuildRequires:  glib2-devel
+BuildRequires:  ibus-devel >= 1.5
+BuildRequires:  ninja-build
 BuildRequires:  pkgconf-pkg-config
 BuildRequires:  python3
-BuildRequires:  ibus-devel
-BuildRequires:  glib2-devel
-BuildRequires:  fcitx5-devel
 
-Requires:       ibus-vielotus = %{version}-%{release}
-Recommends:     fcitx5-vielotus = %{version}-%{release}
+Requires:       bash
+Requires:       gtk3
+Requires:       hicolor-icon-theme
+Requires:       python3
+Requires:       python3-gobject
+Requires:       (ibus-vielotus = %{version}-%{release} or fcitx5-vielotus = %{version}-%{release})
+Suggests:       ibus-vielotus = %{version}-%{release}
+Suggests:       fcitx5-vielotus = %{version}-%{release}
+Provides:       vielotus-settings = %{version}-%{release}
 
 %description
-VieLotusIM (Sen Viet) is a modern Vietnamese input method engine supporting
-Telex and VNI with Smart Bilingual English-Vietnamese collision resolution,
-MacroEngine, Relaxed Coda, Developer Mode backtick code bypass, and per-app
-PresentationRules.
+VieLotus (VieLotusIM / Sen Viet) is a native zero-underline Direct-Commit
+Vietnamese input method for IBus and Fcitx5, built from C++20 source.
+It supports free-tone Telex and VNI composition (SEN Flex) with Smart
+Bilingual English-Vietnamese collision resolution, 8 offline Latin typing
+languages, macros, and per-app presentation rules.
 
-%package -n libvielotus0
-Summary:        VieLotusIM shared C-ABI core library
+By default both engines use the "forward" backend and never open
+/dev/uinput unless explicitly opted in by the user.
 
-%description -n libvielotus0
-Pure C++20 Vietnamese input method core engine shared library.
+This package provides the vielotus-settings GTK3/CLI configuration and
+activation helper, desktop metadata, and pulls in an engine subpackage.
+
+%package -n libvielotus
+Summary:        Shared C-ABI Vietnamese input method core library for VieLotus
+License:        GPL-3.0-only AND MIT
+
+%description -n libvielotus
+Shared C-ABI core library (libVieLotusCAPI.so) implementing the VieLotus
+Vietnamese syllable state machine, SEN Flex free-tone Telex/VNI composition,
+and Smart Bilingual English-Vietnamese collision resolution in native C++20.
+
+%package -n libvielotus-devel
+Summary:        Development headers and library symlink for libvielotus
+License:        GPL-3.0-only AND MIT
+Requires:       libvielotus%{?_isa} = %{version}-%{release}
+
+%description -n libvielotus-devel
+Header files (vielotus.h, vielotus_native.h) and unversioned shared library
+symlink for developing applications against libVieLotusCAPI.
 
 %package -n ibus-vielotus
-Summary:        VieLotusIM plugin for IBus
-Requires:       libvielotus0 = %{version}-%{release}
-Requires:       ibus
-Requires:       python3-gobject
+Summary:        Zero-underline Vietnamese input method engine for IBus
+License:        GPL-3.0-only
+Requires:       libvielotus%{?_isa} = %{version}-%{release}
+Requires:       ibus >= 1.5
+Requires:       hicolor-icon-theme
+Recommends:     vielotus = %{version}-%{release}
+Supplements:    (vielotus and ibus)
 
 %description -n ibus-vielotus
-Native IBus engine and GTK3 settings/doctor utility for VieLotusIM (Sen Viet).
+Native zero-underline IBus engine (ibus-engine-vielotus) for VieLotus,
+supporting free-tone Telex and VNI with Smart Bilingual English-Vietnamese
+restoration on GNOME and other IBus desktops.
 
 %package -n fcitx5-vielotus
-Summary:        VieLotusIM plugin for Fcitx5
-Requires:       libvielotus0 = %{version}-%{release}
-Requires:       fcitx5
+Summary:        Zero-underline Vietnamese input method addon for Fcitx5
+License:        GPL-3.0-only
+Requires:       libvielotus%{?_isa} = %{version}-%{release}
+Requires:       fcitx5 >= 5.0
+Requires:       hicolor-icon-theme
+Recommends:     vielotus = %{version}-%{release}
+Supplements:    (vielotus and fcitx5)
 
 %description -n fcitx5-vielotus
-Native Fcitx5 addon for VieLotusIM (Sen Viet).
+Native zero-underline Fcitx5 addon (vielotus.so) for VieLotus, supporting
+free-tone Telex and VNI with Smart Bilingual English-Vietnamese restoration
+on KDE Plasma and other Fcitx5 desktops.
 
 %prep
 %autosetup -n VieLotus-IM-%{version}
+# Extract verbatim permissive license notices matching debian/copyright
+{
+    echo "Copyright (c) 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>"
+    echo
+    awk 'BEGIN{RS=""; FS="\n"} $1=="License: Expat"{for(i=2;i<=NF;i++){sub(/^ /,"",$i); print ($i=="."?"":$i)}}' \
+        CrossPlatform/packaging/debian/copyright
+} > LICENSE-MIT
+{
+    echo "Copyright (c) 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>"
+    echo
+    awk 'BEGIN{RS=""; FS="\n"} $1=="License: FSFAP"{for(i=2;i<=NF;i++){sub(/^ /,"",$i); print ($i=="."?"":$i)}}' \
+        CrossPlatform/packaging/debian/copyright
+} > LICENSE-FSFAP
+sed 's|/usr/share/doc/libvielotus0/|%{_docdir}/libvielotus/|g' \
+    CrossPlatform/packaging/debian/libvielotus0.README.Debian > README.uinput
 
 %build
-cmake -S CrossPlatform/capi-native -B build-core \
-    -DCMAKE_BUILD_TYPE=Release \
+%set_build_flags
+
+cmake -G Ninja -S CrossPlatform/capi-native -B build-core \
+    -DCMAKE_BUILD_TYPE=None \
     -DCMAKE_INSTALL_PREFIX=%{_prefix} \
     -DCMAKE_INSTALL_LIBDIR=%{_lib} \
-    -DVIELOTUS_INSTALL_DEV=ON
-cmake --build build-core
+    -DCMAKE_SKIP_RPATH=ON \
+    -DVIELOTUS_INSTALL_DEV=ON \
+    -DVIELOTUS_ENABLE_GLOBAL_LATIN=ON \
+    -Wno-dev
+cmake --build build-core %{?_smp_mflags}
 
-cmake -S CrossPlatform/fcitx5-vielotus -B build-fcitx5 \
-    -DCMAKE_BUILD_TYPE=Release \
+cmake -G Ninja -S CrossPlatform/fcitx5-vielotus -B build-fcitx5 \
+    -DCMAKE_BUILD_TYPE=None \
     -DCMAKE_INSTALL_PREFIX=%{_prefix} \
     -DCMAKE_INSTALL_LIBDIR=%{_lib} \
     -DCMAKE_SKIP_RPATH=ON \
     -DVIELOTUS_LIB_PATH="${PWD}/build-core/libVieLotusCAPI.so" \
-    -DVIELOTUS_INCLUDE_DIR="${PWD}/Sources/VieLotusCAPI/include"
-cmake --build build-fcitx5
+    -DVIELOTUS_INCLUDE_DIR="${PWD}/Sources/VieLotusCAPI/include" \
+    -Wno-dev
+cmake --build build-fcitx5 %{?_smp_mflags}
 
-cmake -S CrossPlatform/ibus-vielotus -B build-ibus \
-    -DCMAKE_BUILD_TYPE=Release \
+cmake -G Ninja -S CrossPlatform/ibus-vielotus -B build-ibus \
+    -DCMAKE_BUILD_TYPE=None \
     -DCMAKE_INSTALL_PREFIX=%{_prefix} \
-    -DCMAKE_INSTALL_LIBEXECDIR=lib/ibus \
-    -DLIBEXECDIR=%{_prefix}/lib/ibus \
+    -DCMAKE_INSTALL_LIBDIR=%{_lib} \
+    -DCMAKE_INSTALL_LIBEXECDIR=%{_libexecdir} \
+    -DLIBEXECDIR=%{_libexecdir} \
     -DCMAKE_SKIP_RPATH=ON \
     -DVIELOTUS_LIB_PATH="${PWD}/build-core/libVieLotusCAPI.so" \
-    -DVIELOTUS_INCLUDE_DIR="${PWD}/Sources/VieLotusCAPI/include"
-cmake --build build-ibus
+    -DVIELOTUS_INCLUDE_DIR="${PWD}/Sources/VieLotusCAPI/include" \
+    -Wno-dev
+cmake --build build-ibus %{?_smp_mflags}
 
 %install
 DESTDIR=%{buildroot} cmake --install build-core
+if [ ! -e "%{buildroot}%{_libdir}/libVieLotusCAPI.so" ] && [ -e "%{buildroot}%{_libdir}/libVieLotusCAPI.so.0" ]; then
+    ln -sf libVieLotusCAPI.so.0 "%{buildroot}%{_libdir}/libVieLotusCAPI.so"
+fi
+
 DESTDIR=%{buildroot} cmake --install build-fcitx5
 DESTDIR=%{buildroot} cmake --install build-ibus
 
@@ -85,89 +156,125 @@ install -Dm644 Resources/typing-modes.yml \
     %{buildroot}%{_datadir}/vielotus/typing-modes.yml
 install -Dm644 Resources/typing-modes.yml \
     %{buildroot}%{_datadir}/vielotus/VietLotusIM_VieLotusCore.resources/typing-modes.yml
+install -d %{buildroot}%{_datadir}/vielotus
+printf 'fedora-copr\n' > %{buildroot}%{_datadir}/vielotus/distro-package
+chmod 0644 %{buildroot}%{_datadir}/vielotus/distro-package
+
+install -Dm644 CrossPlatform/packaging/linux/70-vielotus-uinput.rules \
+    %{buildroot}%{_docdir}/libvielotus/examples/70-vielotus-uinput.rules
+install -Dm644 CrossPlatform/packaging/linux/vielotus-uinput.conf \
+    %{buildroot}%{_docdir}/libvielotus/examples/vielotus-uinput.conf
+install -Dm644 README.uinput \
+    %{buildroot}%{_docdir}/libvielotus/README.uinput
+
 install -Dm755 CrossPlatform/packaging/linux/vielotus-settings \
     %{buildroot}%{_bindir}/vielotus-settings
 ln -sf vielotus-settings %{buildroot}%{_bindir}/vielotus
 install -Dm644 CrossPlatform/packaging/linux/vielotus-settings.1 \
     %{buildroot}%{_mandir}/man1/vielotus-settings.1
+ln -sf vielotus-settings.1 %{buildroot}%{_mandir}/man1/vielotus.1
 install -Dm644 CrossPlatform/packaging/linux/vielotus.desktop \
     %{buildroot}%{_datadir}/applications/vielotus.desktop
 install -Dm644 CrossPlatform/packaging/linux/org.vielotus.VieLotus.metainfo.xml \
     %{buildroot}%{_datadir}/metainfo/org.vielotus.VieLotus.metainfo.xml
 
-%files
-%license LICENSE
-%doc README.md
+for sz in 16x16 24x24 32x32 48x48 64x64 128x128 256x256 512x512; do
+    if [ -f "CrossPlatform/linux-icons/hicolor_${sz}_apps/vielotus.png" ]; then
+        install -Dm644 "CrossPlatform/linux-icons/hicolor_${sz}_apps/vielotus.png" \
+            "%{buildroot}%{_datadir}/icons/hicolor/${sz}/apps/vielotus.png"
+    fi
+done
 
-%files -n libvielotus0
-%license LICENSE
-%{_libdir}/libVieLotusCAPI.so*
-%{_includedir}/vielotus.h
-%{_includedir}/vielotus_native.h
+%check
+if nm -D -u build-fcitx5/vielotus.so | grep -iqE 'preedit|InputPanel'; then
+    echo "ERROR: Forbidden preedit/InputPanel symbol in fcitx5/vielotus.so" >&2
+    exit 1
+fi
+if nm -D -u build-ibus/ibus-engine-vielotus | grep -iqE 'preedit|InputPanel'; then
+    echo "ERROR: Forbidden preedit/InputPanel symbol in ibus-engine-vielotus" >&2
+    exit 1
+fi
+LD_LIBRARY_PATH="${PWD}/build-core" \
+    ./build-ibus/ibus-engine-vielotus --self-test
+desktop-file-validate %{buildroot}%{_datadir}/applications/vielotus.desktop
+appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/org.vielotus.VieLotus.metainfo.xml
+HOME="$(mktemp -d)" \
+    XDG_CONFIG_HOME="$(mktemp -d)" \
+    VIELOTUS_DISTRO_MARKER="%{buildroot}%{_datadir}/vielotus/distro-package" \
+    %{buildroot}%{_bindir}/vielotus-settings --status | grep -Fx "PACKAGE_CHANNEL=distro"
+
+%files
+%license LICENSE LICENSE-COMMERCIAL.md docs/THIRD_PARTY_NOTICES.md LICENSE-FSFAP
+%doc README.md
+%{_bindir}/vielotus
+%{_bindir}/vielotus-settings
+%{_mandir}/man1/vielotus.1*
+%{_mandir}/man1/vielotus-settings.1*
+%{_datadir}/applications/vielotus.desktop
+%{_datadir}/metainfo/org.vielotus.VieLotus.metainfo.xml
+%{_datadir}/icons/hicolor/*/apps/vielotus.png
+%dir %{_datadir}/vielotus
+%{_datadir}/vielotus/distro-package
+
+%files -n libvielotus
+%license LICENSE LICENSE-COMMERCIAL.md docs/THIRD_PARTY_NOTICES.md LICENSE-MIT
+%dir %{_docdir}/libvielotus
+%dir %{_docdir}/libvielotus/examples
+%{_docdir}/libvielotus/README.uinput
+%{_docdir}/libvielotus/examples/70-vielotus-uinput.rules
+%{_docdir}/libvielotus/examples/vielotus-uinput.conf
+%{_libdir}/libVieLotusCAPI.so.0
+%{_libdir}/libVieLotusCAPI.so.0.2.4
+%dir %{_datadir}/vielotus
+%dir %{_datadir}/vielotus/VietLotusIM_VieLotusCore.resources
 %{_datadir}/vielotus/typing-modes.yml
 %{_datadir}/vielotus/VietLotusIM_VieLotusCore.resources/typing-modes.yml
 
+%files -n libvielotus-devel
+%license LICENSE LICENSE-MIT
+%{_libdir}/libVieLotusCAPI.so
+%{_includedir}/vielotus.h
+%{_includedir}/vielotus_native.h
+
 %files -n ibus-vielotus
-%{_bindir}/vielotus
-%{_bindir}/vielotus-settings
-%{_mandir}/man1/vielotus-settings.1*
-%{_prefix}/lib/ibus/ibus-engine-vielotus
+%license LICENSE
+%{_libexecdir}/ibus-engine-vielotus
 %{_datadir}/ibus/component/vielotus.xml
+%dir %{_datadir}/ibus-vielotus
 %{_datadir}/ibus-vielotus/typing-modes.yml
 %{_datadir}/icons/hicolor/*/apps/ibus-vielotus.png
-%{_datadir}/applications/vielotus.desktop
-%{_datadir}/metainfo/org.vielotus.VieLotus.metainfo.xml
 
 %files -n fcitx5-vielotus
+%license LICENSE
 %{_libdir}/fcitx5/vielotus.so
 %{_datadir}/fcitx5/addon/vielotus.conf
 %{_datadir}/fcitx5/inputmethod/vielotus-telex.conf
 %{_datadir}/fcitx5/inputmethod/vielotus-vni.conf
+%dir %{_datadir}/fcitx5/vielotus
 %{_datadir}/fcitx5/vielotus/typing-modes.yml
 %{_datadir}/icons/hicolor/*/apps/fcitx-vielotus.png
 
 %changelog
 * Mon Dec 14 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.5-1
-- Release 2.1.5: Modular Linux/Debian packaging split (vielotus-settings), canonical Linux App-ID normalizer, closed-loop Tier-1/Tier-2 delivery verifier, consistent VL_PYTHON handling, and ibus-vielotus icons
+- Update to upstream 2.1.5 matching Debian unstable 2.1.5-1
+- Package dedicated ibus-vielotus.png hicolor icons (with hicolor-icon-theme)
+- Enable MIT/DFSG-clean 12_global_latin_autocorrect.txt (-DVIELOTUS_ENABLE_GLOBAL_LATIN=ON)
+  for 8 offline Latin typing languages
+- Install /usr/share/vielotus/distro-package marker (PACKAGE_CHANNEL=distro)
+  and add Provides: vielotus-settings on vielotus for seamless upgrades
+- Add canonical Linux App-ID normalizer (vl_normalize_linux_app_id), upgraded
+  closed-loop direct-commit delivery verifier (zero preedit/InputPanel symbols),
+  Unified Grouped Native Inspector GTK3 UI, and consistent VL_PYTHON handling
 
-* Mon Dec 14 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.4-1
-- Release 2.1.4: Unified Grouped Native Inspector Settings UI across macOS, Windows & Linux (streamlined menus/toolbars), unified open-syllable deferred stroke-d (d...d) Swift/C++20 engine parity, 3-platform sleep/wake endurance hardening, and UniKey/EVKey .txt macro sync
-
-* Sun Dec 13 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.3-1
-- Release 2.1.3: Full desktop feature parity across macOS, Windows & Linux — 15 UI languages (with Arabic RTL on Windows), 8 offline typing languages backed by MIT/DFSG-clean global-latin-autocorrect lexicon, Advanced Vietnamese settings (modern oà/uý vs òa/úy & Extended Telex w->ư), portable .senviet.json macro sync, and SHA-256 verified desktop updater
-
-* Sun Dec 13 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.2-1
-- Release 2.1.2: Multi-layout & CJK hardware keyboard preservation across macOS, Windows TSF & Linux IBus/Fcitx5 (JIS, Korean, Chinese, European Dead Keys/AltGr/AZERTY/QWERTZ/UK), plus Debian/Ubuntu multi-DE activation hardening and zombie-safe process checks
-
-* Fri Dec 11 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.1-1
-- Release 2.1.1: Pure Vietnamese core parity (docs/PURE_VIETNAMESE_CORE_SPEC.md + 111 shared JSON vectors, VNI sd9t -> sđt), Linux CI/packaging alignment, and macOS Smart Bilingual & Chromium Direct fixes
-
-* Thu Dec 10 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.0-1
-- Release 2.1.0: Pure C++20 source-built release with Zero-Underline IBus/Fcitx5, 8 Latin languages + additive C-ABI, and dual-license GPL-3.0-only OR LicenseRef-VieLotus-Commercial
-
-* Thu Nov 26 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.0.11-1
-- Official Pure C++20 source-built release of Sen Việt (VieLotusIM) 2.0.11
-
-* Wed Nov 25 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.0.10-1
-- Official Pure C++20 source-built release of Sen Việt (VieLotusIM) 2.0.10
-
-* Mon Nov 23 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.0.9-1
-- Official Pure C++20 source-built release of Sen Việt (VieLotusIM) 2.0.9
+* Wed Dec 09 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.0.13-1
+- Update to upstream 2.0.13 matching Debian unstable 2.0.13-1
+- Default direct-commit backend to "forward"; never open /dev/uinput unless
+  explicitly selected ("uinput"), with example udev/modules-load rules under docs
+- Keep Fcitx5 config/DefaultIM and GNOME current/mru-sources unchanged on
+  vielotus-settings --activate unless --set-default is passed
+- Disable optional 12_global_latin_autocorrect.txt (-DVIELOTUS_ENABLE_GLOBAL_LATIN=OFF)
+- Split libvielotus and libvielotus-devel; clarify GPL-3.0-only licensing and
+  include docs/THIRD_PARTY_NOTICES.md, LICENSE-MIT, and LICENSE-FSFAP
 
 * Sun Nov 22 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.0.8-1
-- Official Pure C++20 source-built release of Sen Việt (VieLotusIM) 2.0.8
-
-* Fri Nov 20 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.0.6-1
-- Official Pure C++20 source-built release of Sen Việt (VieLotusIM) 2.0.6 (preserve existing Fcitx5 profile entries and DefaultIM unless --set-default)
-
-* Thu Nov 19 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.0.5-1
-- Official Pure C++20 source-built release of Sen Việt (VieLotusIM) 2.0.5 (strict opt-in IM activation, no unsolicited desktop/fontconfig mutation)
-
-* Tue Nov 17 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.0.4-1
-- Official Pure C++20 source-built release of Sen Việt (VieLotusIM) 2.0.4
-
-* Sat Nov 14 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.0.3-1
-- Official Pure C++20 source-built release of Sen Việt (VieLotusIM) 2.0.3
-
-* Wed Nov 11 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.0.2-1
-- Official Pure C++20 source-built release of Sen Việt (VieLotusIM) 2.0.2
+- Official C++20 source-built release 2.0.8
