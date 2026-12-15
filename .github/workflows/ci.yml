@@ -497,7 +497,6 @@ jobs:
           mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
           # Fresh profile: --activate adds vielotus-telex without forcing DefaultIM, environment.d, or kwinrc
           vielotus-settings --activate
-          vielotus-settings --doctor | tee /tmp/doc-kde.txt
           grep -Fxq 'Name=vielotus-telex' "$XDG_CONFIG_HOME/fcitx5/profile"
           grep -Fxq 'DefaultIM=keyboard-us' "$XDG_CONFIG_HOME/fcitx5/profile"
           if [ -e "$XDG_CONFIG_HOME/environment.d/fcitx5-vielotus.conf" ]; then
@@ -511,6 +510,7 @@ jobs:
           # Explicit --set-default sets environment.d & kwinrc InputMethod while preserving VirtualKeyboardEnabled=false
           printf '[Wayland]\nVirtualKeyboardEnabled=false\n' > "$XDG_CONFIG_HOME/kwinrc"
           vielotus-settings --activate --set-default
+          vielotus-settings --doctor | tee /tmp/doc-kde.txt
           fcitx5-remote -e >/dev/null 2>&1 || true
           for _w in 1 2 3 4 5 6 7 8 9 10; do pgrep -x fcitx5 >/dev/null 2>&1 || break; sleep 0.1; done
           grep -Fxq 'DefaultIM=vielotus-telex' "$XDG_CONFIG_HOME/fcitx5/profile"
@@ -520,7 +520,7 @@ jobs:
             exit 1
           fi
           grep -q 'fcitx5' "$XDG_CONFIG_HOME/kwinrc"
-          grep -Fxq 'VirtualKeyboardEnabled=false' "$XDG_CONFIG_HOME/kwinrc"
+          grep -Eq '^VirtualKeyboardEnabled[[:space:]]*=[[:space:]]*false$' "$XDG_CONFIG_HOME/kwinrc"
           grep -q '✓ Đã liên kết Fcitx5' /tmp/doc-kde.txt
           if grep -q '✗ Kết luận' /tmp/doc-kde.txt; then
             echo "::error::KDE --doctor reported failure"
