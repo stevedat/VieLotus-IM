@@ -1,8 +1,24 @@
+%global __provides_exclude_from ^%{_libdir}/fcitx5/.*\.so$
+
 Name:           vielotus
 Version:        2.1.5
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Zero-underline Vietnamese input method for IBus and Fcitx5
 
+# Upstream is dual-licensed (GPL-3.0-only OR LicenseRef-VieLotus-Commercial);
+# Fedora redistributes these RPMs under GPL-3.0-only plus the permissive
+# component licenses documented per subpackage:
+# - vielotus: GPL-3.0-only (settings helper, desktop entry, manpages, icons)
+#             AND FSFAP (org.vielotus.VieLotus.metainfo.xml)
+# - libvielotus / libvielotus-devel: GPL-3.0-only (C++20 engine & C-ABI headers)
+#             AND MIT (first-party lexicon tables under
+#             Sources/VieLotusCoreWindows/lexicon/*.txt and generated
+#             WindowsNativeLexiconGenerated.inc)
+# - ibus-vielotus: GPL-3.0-only
+# - fcitx5-vielotus: GPL-3.0-only
+# Note: Sources/VieLotusCore/Resources/English/{scowl-en.txt,SCOWL-Copyright.txt}
+# belong strictly to the macOS Swift 6 target and are never compiled, linked,
+# or shipped in any Linux binary RPM produced by this spec.
 License:        GPL-3.0-only AND FSFAP
 URL:            https://github.com/stevedat/VieLotus-IM
 Source0:        %{url}/archive/refs/tags/v%{version}/%{name}-%{version}.tar.gz
@@ -81,6 +97,7 @@ Summary:        Zero-underline Vietnamese input method addon for Fcitx5
 License:        GPL-3.0-only
 Requires:       libvielotus%{?_isa} = %{version}-%{release}
 Requires:       fcitx5 >= 5.0
+Requires:       fcitx5-data
 Requires:       hicolor-icon-theme
 Recommends:     vielotus = %{version}-%{release}
 Supplements:    (vielotus and fcitx5)
@@ -255,6 +272,11 @@ HOME="$(mktemp -d)" \
 %{_datadir}/icons/hicolor/*/apps/fcitx-vielotus.png
 
 %changelog
+* Tue Dec 15 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.5-2
+- Add Requires: fcitx5-data on fcitx5-vielotus for /usr/share/fcitx5 directory ownership
+- Exclude private Fcitx5 plugin module from RPM Provides (__provides_exclude_from)
+- Document per-subpackage license breakdown and clarify macOS-only SCOWL file is unused in Linux RPMs
+
 * Mon Dec 14 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.5-1
 - Update to upstream 2.1.5 matching Debian unstable 2.1.5-1
 - Package dedicated ibus-vielotus.png hicolor icons (with hicolor-icon-theme)
