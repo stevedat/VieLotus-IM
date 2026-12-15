@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sen Việt (VieLotusIM) — WebAssembly Playground</title>
-  <meta name="description" content="Try the Sen Việt (VieLotusIM) C++20 Vietnamese IME engine directly in your browser via freestanding WebAssembly — Telex, VNI, Smart Bilingual, 100% local." />
+  <title>SenBoard (VieLotusIM) — WebAssembly Playground</title>
+  <meta name="description" content="Try the SenBoard (VieLotusIM) C++20 Vietnamese IME engine directly in your browser via freestanding WebAssembly — Telex, VNI, Smart Bilingual, 100% local." />
   <style>
     :root {
       --bg: #f2f5f3;
@@ -264,6 +264,29 @@
     .btn-quiet:hover {
       background: var(--surface-subtle);
       border-color: var(--border-strong);
+    }
+
+    .btn-report {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid #b5ddd0;
+      border-radius: var(--radius-sm);
+      padding: 8px 13px;
+      min-height: 40px;
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .btn-report:hover {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
     }
 
     /* Asymmetric workbench: spacious writing sheet + focused control rail */
@@ -683,10 +706,11 @@
   <div class="shell">
     <nav class="sitenav" aria-label="Điều hướng chính">
       <div class="nav-links">
-        <a class="nav-home" href="../index.html" data-i18n="navHome">VieLotusIM (Sen Việt)</a>
-        <a href="../index.html#downloads" data-i18n="navDownloads">Tải xuống</a>
+        <a class="nav-home" href="../index.html" data-i18n="navHome">SenBoard (VieLotusIM)</a>
+        <a href="../index.html#download" data-i18n="navDownloads">Tải xuống</a>
         <a href="../privacy.html" data-i18n="navPrivacy">Quyền riêng tư</a>
         <a href="https://github.com/stevedat/VieLotus-IM" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/stevedat/VieLotus-IM/issues" target="_blank" rel="noopener" data-i18n="navIssues">Báo lỗi (Issues)</a>
       </div>
       <div class="lang-switch" role="group" aria-label="Language">
         <button id="lang-vi" type="button" aria-pressed="true">VI</button>
@@ -696,7 +720,7 @@
 
     <header class="topbar">
       <div class="brand">
-        <h1 data-i18n="pageTitle">Sen Việt WebAssembly</h1>
+        <h1 data-i18n="pageTitle">SenBoard WebAssembly</h1>
         <span class="brand-tag" id="engine-meta">Đang khởi tạo lõi C++20 WebAssembly…</span>
       </div>
       <div class="status-controls">
@@ -723,6 +747,7 @@
           <div class="sheet-header">
             <span class="sheet-title" data-i18n="sheetTitle">Gõ thử trực tiếp (Telex / VNI + Song ngữ)</span>
             <div class="sheet-actions">
+              <a id="report-word-btn" class="btn-report" href="https://github.com/stevedat/VieLotus-IM/issues/new?template=wrong_word.yml" target="_blank" rel="noopener noreferrer" data-i18n="reportWordBtn">Báo từ gõ sai ↗</a>
               <button id="sim-ime-btn" class="btn-quiet" type="button" data-i18n="simImeBtn">Thử xung đột IME</button>
               <button id="clear-btn" class="btn-quiet" type="button" data-i18n="clearBtn">Xoá nội dung</button>
             </div>
@@ -922,10 +947,11 @@ const ime = await attach(document.querySelector("textarea"), {
 
     const STRINGS = {
       vi: {
-        navHome: "VieLotusIM (Sen Việt)",
+        navHome: "SenBoard (VieLotusIM)",
         navDownloads: "Tải xuống",
         navPrivacy: "Quyền riêng tư",
-        pageTitle: "Sen Việt WebAssembly",
+        navIssues: "Báo lỗi (Issues)",
+        pageTitle: "SenBoard WebAssembly",
         booting: "Đang khởi tạo lõi C++20 WebAssembly…",
         ready: (ms) => `Lõi C++20 WebAssembly, sẵn sàng sau ${ms} ms`,
         loadFail: "Không thể nạp module WASM",
@@ -934,10 +960,11 @@ const ime = await attach(document.querySelector("textarea"), {
         stateOn: (mode) => `Đang bật (${mode})`,
         stateOff: "Đang tắt",
         stateYielded: "Tạm nhường bộ gõ máy",
-        resumeBtn: "Bật lại Sen Việt Web",
+        resumeBtn: "Bật lại SenBoard Web",
         imeTip:
-          "Đang bật sẵn bộ gõ máy (Sen Việt, EVKey, UniKey)? Hãy chuyển bàn phím sang tiếng Anh (ABC/EN) để gõ thử lõi WebAssembly, hoặc bấm các nút mô phỏng phím thật bên phải.",
+          "Đang bật sẵn bộ gõ máy (SenBoard, EVKey, UniKey)? Hãy chuyển bàn phím sang tiếng Anh (ABC/EN) để gõ thử lõi WebAssembly, hoặc bấm các nút mô phỏng phím thật bên phải.",
         sheetTitle: "Gõ thử trực tiếp (Telex / VNI + Song ngữ)",
+        reportWordBtn: "Báo từ gõ sai ↗",
         simImeBtn: "Thử xung đột IME",
         clearBtn: "Xoá nội dung",
         editorPlaceholder:
@@ -984,10 +1011,11 @@ const ime = await attach(document.querySelector("textarea"), {
         },
       },
       en: {
-        navHome: "VieLotusIM (Sen Việt)",
+        navHome: "SenBoard (VieLotusIM)",
         navDownloads: "Downloads",
         navPrivacy: "Privacy",
-        pageTitle: "Sen Việt WebAssembly",
+        navIssues: "Report Issue",
+        pageTitle: "SenBoard WebAssembly",
         booting: "Loading C++20 WebAssembly core…",
         ready: (ms) => `C++20 WebAssembly core, ready in ${ms} ms`,
         loadFail: "Failed to load WASM module",
@@ -996,10 +1024,11 @@ const ime = await attach(document.querySelector("textarea"), {
         stateOn: (mode) => `Active (${mode})`,
         stateOff: "Paused",
         stateYielded: "Yielded to system IME",
-        resumeBtn: "Re-enable Sen Việt Web",
+        resumeBtn: "Re-enable SenBoard Web",
         imeTip:
           "Already running a system Vietnamese IME? Switch your keyboard to English (ABC/EN) to test the WebAssembly core directly, or click any live keystroke replay chip on the right.",
         sheetTitle: "Live typing sandbox (Telex / VNI + Smart Bilingual)",
+        reportWordBtn: "Report wrong word ↗",
         simImeBtn: "Simulate OS IME",
         clearBtn: "Clear",
         editorPlaceholder:
@@ -1059,6 +1088,7 @@ const ime = await attach(document.querySelector("textarea"), {
     const telComposing = document.getElementById("tel-composing");
     const telRaw = document.getElementById("tel-raw");
     const telLatency = document.getElementById("tel-latency");
+    const reportWordBtn = document.getElementById("report-word-btn");
     const langViBtn = document.getElementById("lang-vi");
     const langEnBtn = document.getElementById("lang-en");
 
@@ -1082,6 +1112,9 @@ const ime = await attach(document.querySelector("textarea"), {
     let mainCtrl = null;
     let ceCtrl = null;
     let replayToken = 0;
+    let lastTrackedRaw = "";
+    let lastTrackedComposed = "";
+    let recentRawBuffer = "";
 
     function t() {
       return STRINGS[currentLang];
@@ -1152,10 +1185,53 @@ const ime = await attach(document.querySelector("textarea"), {
       refreshStatusUi();
     }
 
+    function buildReportWordUrl() {
+      const opts = currentOptions();
+      const editorText = (editor.value || "").trim();
+      const ceText = (ceEditor.textContent || "").trim();
+      const sampleText = editorText || ceText;
+      const lastToken = sampleText ? sampleText.split(/\s+/).filter(Boolean).slice(-3).join(" ") : "";
+      const keystrokes = (lastTrackedRaw || recentRawBuffer).trim();
+      const actual = (lastToken || lastTrackedComposed).trim();
+
+      const p = new URLSearchParams();
+      p.set("template", "wrong_word.yml");
+      if (keystrokes) {
+        p.set("title", `[Word] ${keystrokes}${actual ? " → " + actual : ""}`);
+        p.set("keystrokes", keystrokes);
+      }
+      if (actual) p.set("actual", actual);
+      p.set("input_method", opts.inputMethod === "vni" ? "VNI" : "Telex");
+      p.set("platform", "Web WASM (/try/)");
+      const activeFlags = [
+        `smartBilingual=${opts.smartBilingual}`,
+        `modernOrthography=${opts.modernOrthography}`,
+        `quickTelex=${opts.quickTelex}`,
+        `relaxedCoda=${opts.relaxedCoda}`,
+        `macroEnabled=${opts.macroEnabled}`
+      ].join(", ");
+      const ctxLines = [`Playground options: ${activeFlags}`];
+      if (recentRawBuffer.trim()) ctxLines.push(`Recent raw keys: ${recentRawBuffer.trim()}`);
+      if (sampleText) ctxLines.push(`Editor text: ${sampleText.slice(-140)}`);
+      p.set("context", ctxLines.join("\n"));
+      return `https://github.com/stevedat/VieLotus-IM/issues/new?${p.toString()}`;
+    }
+
+    function syncReportLink() {
+      if (reportWordBtn) reportWordBtn.href = buildReportWordUrl();
+    }
+
     function handleKeyProcessed({ result, elapsedUs }) {
       telComposing.textContent = result.composing ? result.composingText : "—";
       telRaw.textContent = result.composing ? result.rawText : "—";
       telLatency.textContent = elapsedUs > 0 ? `${elapsedUs.toFixed(1)} µs` : "< 1 µs";
+      if (result.composing && result.rawText) {
+        lastTrackedRaw = result.rawText;
+        lastTrackedComposed = result.composingText || result.text || "";
+      } else if (result.text) {
+        lastTrackedComposed = result.text;
+      }
+      syncReportLink();
     }
 
     function syncAllOptions() {
@@ -1163,6 +1239,7 @@ const ime = await attach(document.querySelector("textarea"), {
       mainCtrl?.setOptions(opts);
       ceCtrl?.setOptions(opts);
       refreshStatusUi();
+      syncReportLink();
     }
 
     function setInputMethod(method) {
@@ -1230,8 +1307,28 @@ const ime = await attach(document.querySelector("textarea"), {
       telComposing.textContent = "—";
       telRaw.textContent = "—";
       telLatency.textContent = "—";
+      lastTrackedRaw = "";
+      lastTrackedComposed = "";
+      recentRawBuffer = "";
+      syncReportLink();
       editor.focus();
     });
+
+    const recordRawKey = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "Backspace") {
+        recentRawBuffer = recentRawBuffer.slice(0, -1);
+      } else if (e.key.length === 1) {
+        recentRawBuffer = (recentRawBuffer + e.key).slice(-80);
+      }
+      syncReportLink();
+    };
+    editor.addEventListener("keydown", recordRawKey);
+    ceEditor.addEventListener("keydown", recordRawKey);
+    if (reportWordBtn) {
+      reportWordBtn.addEventListener("click", syncReportLink);
+      syncReportLink();
+    }
 
     document.getElementById("sim-ime-btn").addEventListener("click", () => {
       editor.dispatchEvent(new Event("compositionstart"));
@@ -1274,6 +1371,7 @@ const ime = await attach(document.querySelector("textarea"), {
       for (const ch of seq) {
         if (myToken !== replayToken) return;
         const isBs = ch === "<";
+        recentRawBuffer = isBs ? recentRawBuffer.slice(0, -1) : (recentRawBuffer + ch).slice(-80);
         const t0 = performance.now();
         const res = isBs ? mainCtrl.engine.backspace() : mainCtrl.engine.feed(ch);
         const elapsedUs = (performance.now() - t0) * 1000;

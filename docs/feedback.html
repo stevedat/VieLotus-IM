@@ -109,6 +109,71 @@
       padding: 22px;
       margin-bottom: 16px;
     }
+    .gh-banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px 18px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin-bottom: 16px;
+    }
+    .gh-banner-copy {
+      flex: 1 1 260px;
+      min-width: 0;
+    }
+    .gh-banner-copy strong {
+      display: block;
+      font-size: 14.5px;
+      color: var(--text-primary);
+      margin-bottom: 3px;
+    }
+    .gh-banner-copy p {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+    }
+    .gh-banner-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .gh-link-primary,
+    .gh-link-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      padding: 0 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .gh-link-primary {
+      background: var(--lotus-green);
+      color: #FFFFFF;
+      border: 1px solid var(--lotus-green);
+    }
+    .gh-link-primary:hover {
+      opacity: 0.92;
+    }
+    .gh-link-secondary {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      border: 1px solid var(--border-hairline);
+    }
+    .gh-link-secondary:hover {
+      border-color: var(--lotus-green);
+      color: var(--lotus-green);
+    }
     .fbkinds {
       display: flex;
       flex-wrap: wrap;
@@ -376,6 +441,7 @@
       <nav class="sb-nav" aria-label="Điều hướng" data-vi-label="Điều hướng" data-en-label="Navigation">
           <a href="/support"><span data-sub-i18n="nav_support" data-vi="Hỗ trợ" data-en="Support">Hỗ trợ</span></a>
           <a href="/feedback" aria-current="page"><span data-sub-i18n="nav_feedback" data-vi="Góp ý" data-en="Feedback">Góp ý</span></a>
+          <a href="https://github.com/stevedat/VieLotus-IM" target="_blank" rel="noopener noreferrer">GitHub</a>
       </nav>
       <div class="sb-locale" role="group" aria-label="Site language"></div>
     </div>
@@ -390,6 +456,17 @@
         <span class="meta-dot" aria-hidden="true"></span>
         <span id="meta-badge-text">SenBoard</span>
       </div>
+
+      <section class="gh-banner" aria-label="GitHub Issues">
+        <div class="gh-banner-copy">
+          <strong><span data-vi="Theo dõi sửa lỗi công khai trên GitHub?" data-en="Prefer public issue tracking on GitHub?">Theo dõi sửa lỗi công khai trên GitHub?</span></strong>
+          <p><span data-vi="Mở GitHub Issue cho lỗi từ vựng, tương thích ứng dụng hoặc đề xuất tính năng — nội dung bạn nhập bên dưới sẽ được điền sẵn tự động." data-en="Open a GitHub Issue for mistyped words, app compatibility, or feature requests — any fields entered below are pre-filled automatically.">Mở GitHub Issue cho lỗi từ vựng, tương thích ứng dụng hoặc đề xuất tính năng — nội dung bạn nhập bên dưới sẽ được điền sẵn tự động.</span></p>
+        </div>
+        <div class="gh-banner-actions">
+          <a id="open-gh-issue" class="gh-link-primary" href="https://github.com/stevedat/VieLotus-IM/issues/new/choose" target="_blank" rel="noopener noreferrer"><span data-vi="Mở GitHub Issue ↗" data-en="Open GitHub Issue ↗">Mở GitHub Issue ↗</span></a>
+          <a class="gh-link-secondary" href="https://github.com/stevedat/VieLotus-IM/discussions" target="_blank" rel="noopener noreferrer"><span data-vi="Thảo luận ↗" data-en="Discussions ↗">Thảo luận ↗</span></a>
+        </div>
+      </section>
 
       <form id="fb" class="card" method="post" action="/api/feedback" enctype="multipart/form-data" novalidate>
         <div class="fbkinds" role="radiogroup" aria-label="Loại góp ý" data-vi-label="Loại góp ý" data-en-label="Feedback type">
@@ -471,6 +548,8 @@
       <nav class="sb-nav" aria-label="Liên kết cuối trang" data-vi-label="Liên kết cuối trang" data-en-label="Footer links">
           <a href="/support"><span data-sub-i18n="nav_support" data-vi="Hỗ trợ" data-en="Support">Hỗ trợ</span></a>
           <a href="/feedback" aria-current="page"><span data-sub-i18n="nav_feedback" data-vi="Góp ý" data-en="Feedback">Góp ý</span></a>
+          <a href="https://github.com/stevedat/VieLotus-IM" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/stevedat/VieLotus-IM/issues" target="_blank" rel="noopener noreferrer">Issues</a>
           <a href="/privacy"><span data-sub-i18n="nav_privacy" data-vi="Quyền riêng tư" data-en="Privacy">Quyền riêng tư</span></a>
           <a href="/terms"><span data-sub-i18n="nav_terms" data-vi="Điều khoản" data-en="Terms">Điều khoản</span></a>
       </nav>
@@ -790,6 +869,92 @@
         errEl.textContent = "";
         renderFiles();
       });
+
+      const ghIssueBtn = document.getElementById("open-gh-issue");
+      if (ghIssueBtn) {
+        const buildGitHubIssueUrl = () => {
+          const kind = form.kind ? form.kind.value : "word_bug";
+          const keys = (keysInput?.value || "").trim();
+          const actual = (actualInput?.value || "").trim();
+          const expected = (expectedInput?.value || "").trim();
+          const appName = (appInput?.value || "").trim();
+          const msg = (msgInput?.value || "").trim();
+          const base = "https://github.com/stevedat/VieLotus-IM/issues/new";
+          const p = new URLSearchParams();
+
+          const imOption = im === "vni" ? "VNI" : "Telex";
+          const wordPlatformMap = {
+            macos: "macOS",
+            windows: "Windows",
+            linux: "Linux (IBus)",
+            ios: "iOS / iPadOS",
+            android: "Android",
+            web: "Web WASM (/try/)"
+          };
+          const bugPlatformMap = {
+            macos: "macOS (InputMethodKit)",
+            windows: "Windows 10 / 11 (TSF)",
+            linux: "Linux (IBus)",
+            ios: "iOS / iPadOS",
+            android: "Android",
+            web: "WebAssembly SDK (/try/)"
+          };
+          const featPlatformMap = {
+            macos: "macOS",
+            windows: "Windows",
+            linux: "Linux",
+            ios: "iOS / iPadOS / Android",
+            android: "iOS / iPadOS / Android",
+            web: "WebAssembly SDK"
+          };
+
+          if (kind === "word_bug") {
+            p.set("template", "wrong_word.yml");
+            if (keys) {
+              p.set("title", `[Word] ${keys}${expected ? " → " + expected : ""}`);
+              p.set("keystrokes", keys);
+            }
+            if (actual) p.set("actual", actual);
+            if (expected) p.set("expected", expected);
+            p.set("input_method", imOption);
+            if (wordPlatformMap[platform]) p.set("platform", wordPlatformMap[platform]);
+            const ctxParts = [metadata()];
+            if (appName) ctxParts.push("App: " + appName);
+            if (msg) ctxParts.push(msg);
+            p.set("context", ctxParts.join("\n"));
+          } else if (kind === "bug") {
+            p.set("template", "app_bug.yml");
+            if (appName) {
+              p.set("title", `[Bug] ${appName}`);
+              p.set("target_app", appName);
+            }
+            if (bugPlatformMap[platform]) p.set("platform", bugPlatformMap[platform]);
+            p.set("version", metadata());
+            p.set("input_method", imOption);
+            const sumParts = [];
+            if (msg) sumParts.push(msg);
+            if (keys || actual || expected) {
+              sumParts.push(`Keystrokes: ${keys || "-"} | Actual: ${actual || "-"} | Expected: ${expected || "-"}`);
+            }
+            if (sumParts.length) p.set("summary", sumParts.join("\n\n"));
+          } else if (kind === "idea") {
+            p.set("template", "feature_request.yml");
+            if (featPlatformMap[platform]) p.set("platform", featPlatformMap[platform]);
+            if (msg) p.set("problem", msg);
+          } else {
+            return "https://github.com/stevedat/VieLotus-IM/issues/new/choose";
+          }
+          return `${base}?${p.toString()}`;
+        };
+
+        const syncGitHubHref = () => {
+          ghIssueBtn.href = buildGitHubIssueUrl();
+        };
+        ghIssueBtn.addEventListener("click", syncGitHubHref);
+        form.addEventListener("input", syncGitHubHref);
+        form.addEventListener("change", syncGitHubHref);
+        syncGitHubHref();
+      }
     })();
   </script>
   <script src="assets/senboard-i18n-v1.js?v=14"></script>

@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "Gõ thử trực tuyến (Try Online · WebAssembly)"
+    url: https://stevedat.github.io/VieLotus-IM/try/
+    about: "Kiểm thử trực tiếp lõi C++20 Telex/VNI + Song ngữ ngay trên trình duyệt, không cần cài đặt."
+  - name: "Thảo luận cộng đồng & Hỏi đáp (GitHub Discussions)"
+    url: https://github.com/stevedat/VieLotus-IM/discussions
+    about: "Đặt câu hỏi, chia sẻ cấu hình macro, thảo luận ý tưởng mới cùng cộng đồng."
+  - name: "Gửi góp ý kín không cần tài khoản GitHub (Private Feedback)"
+    url: https://senboard.app/feedback
+    about: "Dành cho người dùng không dùng GitHub hoặc cần gửi tệp đính kèm riêng tư."

@@ -1,0 +1,73 @@
+name: "Báo lỗi ứng dụng / Hệ điều hành (App Bug)"
+description: "Báo lỗi nuốt chữ, nhảy con trỏ, cài đặt hoặc tương thích trong một ứng dụng cụ thể / Report an app compatibility, cursor, or installer bug"
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Báo lỗi xảy ra trong ứng dụng cụ thể (trình duyệt, Terminal, IDE, chat, văn phòng) hoặc trong quá trình cài đặt.
+        *Report an issue in a specific app (browser, terminal, IDE, chat, office) or during installation.*
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: "Hệ điều hành / Platform"
+      options:
+        - "macOS (InputMethodKit)"
+        - "Windows 10 / 11 (TSF)"
+        - "Linux (IBus)"
+        - "Linux (Fcitx5)"
+        - "WebAssembly SDK (/try/)"
+        - "iOS / iPadOS"
+        - Android
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: "Phiên bản SenBoard & HĐH / App & OS version"
+      placeholder: "Ví dụ: SenBoard v2.1.5 · macOS 15.2 (Apple Silicon) / Ubuntu 24.04 GNOME Wayland"
+    validations:
+      required: true
+
+  - type: input
+    id: target_app
+    attributes:
+      label: "Ứng dụng hoặc trang web gặp lỗi / Target app or website"
+      placeholder: "Ví dụ: Google Chrome 131, VS Code, Ghostty, Zalo, Microsoft Word, Spotlight..."
+    validations:
+      required: true
+
+  - type: dropdown
+    id: input_method
+    attributes:
+      label: "Kiểu gõ đang dùng / Input method"
+      options:
+        - Telex
+        - VNI
+        - "Multilingual / Khác"
+    validations:
+      required: false
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: "Mô tả lỗi & các bước tái hiện / Description & steps to reproduce"
+      description: "Cho biết hiện tượng (nuốt chữ, lặp từ, mất gạch chân, không hiện trong danh sách bộ gõ...) và cách tái hiện."
+      placeholder: |
+        1. Mở ứng dụng...
+        2. Gõ chuỗi phím...
+        3. Kết quả thực tế...
+        4. Kết quả mong đợi...
+    validations:
+      required: true
+
+  - type: textarea
+    id: attachments
+    attributes:
+      label: "Ảnh chụp, video hoặc thông tin bổ sung (không bắt buộc) / Screenshots or extra info (optional)"
+      description: "Kéo thả ảnh/GIF/video hoặc kết quả lệnh `vielotus --doctor` (Linux). Vui lòng không dán mật khẩu, token hoặc dữ liệu cá nhân nhạy cảm."
+    validations:
+      required: false

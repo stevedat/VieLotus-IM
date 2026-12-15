@@ -1,0 +1,36 @@
+name: "Đề xuất tính năng (Feature Request)"
+description: "Đề xuất tính năng mới, kiểu gõ, phím tắt hoặc cải tiến giao diện / Suggest a new feature, layout, shortcut, or UI improvement"
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: "Nền tảng liên quan / Target platform"
+      options:
+        - "Tất cả Desktop (macOS / Windows / Linux)"
+        - macOS
+        - Windows
+        - Linux
+        - "WebAssembly SDK"
+        - "iOS / iPadOS / Android"
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Nhu cầu hoặc vấn đề hiện tại / Problem or use case"
+      description: "Bạn đang gặp bất tiện gì trong quá trình gõ hàng ngày?"
+      placeholder: "Ví dụ: Khi dùng nhiều màn hình hoặc chuyển giữa code và chat tiếng Việt..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Đề xuất cách hoạt động / Proposed solution"
+      description: "Mô tả cách bạn muốn tính năng hoạt động."
+      placeholder: "Ví dụ: Cho phép gán phím tắt chuyển nhanh hoặc đồng bộ cài đặt..."
+    validations:
+      required: true

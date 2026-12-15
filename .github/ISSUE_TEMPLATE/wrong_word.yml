@@ -1,0 +1,72 @@
+name: "Báo từ gõ sai / Song ngữ (Wrong Word / Bilingual)"
+description: "Báo từ tiếng Việt hoặc tiếng Anh bị biến đổi sai khi gõ (chỉ mất 15 giây) / Report a mistyped Vietnamese or English word"
+title: "[Word] "
+labels: ["typing-engine"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Cảm ơn bạn đã giúp SenBoard (VieLotus Engine) chính xác hơn! Mọi ca biên bạn gửi sẽ được kiểm tra và bổ sung vào bộ kiểm thử hồi quy mở.
+        *Thank you for helping improve SenBoard! Confirmed edge cases are added directly to the open regression test suite.*
+
+  - type: input
+    id: keystrokes
+    attributes:
+      label: "Chuỗi phím đã gõ / Keystrokes typed"
+      description: "Gõ đúng các phím chữ cái gốc bạn đã bấm (không dấu). / Exact raw ASCII keys you pressed."
+      placeholder: "Ví dụ: same as, ddowifo, git push, cos"
+    validations:
+      required: true
+
+  - type: input
+    id: actual
+    attributes:
+      label: "Kết quả thực tế nhận được / Actual output"
+      description: "Chữ hiện ra trên màn hình. / Text that appeared on screen."
+      placeholder: "Ví dụ: sám as"
+    validations:
+      required: true
+
+  - type: input
+    id: expected
+    attributes:
+      label: "Kết quả mong muốn / Expected output"
+      description: "Chữ đúng mà bạn kỳ vọng. / Text you expected."
+      placeholder: "Ví dụ: same as"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: input_method
+    attributes:
+      label: "Kiểu gõ / Input method"
+      options:
+        - Telex
+        - VNI
+        - "Other / Khác"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: "Nền tảng / Platform"
+      options:
+        - "Web WASM (/try/)"
+        - macOS
+        - Windows
+        - "Linux (IBus)"
+        - "Linux (Fcitx5)"
+        - "iOS / iPadOS"
+        - Android
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: "Ngữ cảnh & tuỳ chọn đang bật (không bắt buộc) / Context & active options (optional)"
+      description: "Câu xung quanh, trạng thái Song ngữ thông minh, kiểu bỏ dấu mới/cũ, hoặc phiên bản app."
+      placeholder: "Ví dụ: Smart Bilingual ON, bỏ dấu kiểu mới, đang gõ câu 'this works the same as expected'..."
+    validations:
+      required: false
