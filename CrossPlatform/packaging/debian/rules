@@ -10,7 +10,7 @@ DEB_HOST_MULTIARCH ?= $(shell dpkg-architecture -qDEB_HOST_MULTIARCH)
 override_dh_auto_build-arch:
 	dh_auto_configure --buildsystem=cmake+ninja --sourcedirectory=CrossPlatform/capi-native --builddirectory=build-core -- \
 		-DCMAKE_INSTALL_LIBDIR=lib/$(DEB_HOST_MULTIARCH) \
-		-DVIELOTUS_ENABLE_GLOBAL_LATIN=ON
+		-DVIELOTUS_ENABLE_GLOBAL_LATIN=OFF
 	dh_auto_build --buildsystem=cmake+ninja --builddirectory=build-core
 	dh_auto_configure --buildsystem=cmake+ninja --sourcedirectory=CrossPlatform/fcitx5-vielotus --builddirectory=build-fcitx5 -- \
 		-DCMAKE_INSTALL_LIBDIR=lib/$(DEB_HOST_MULTIARCH) \

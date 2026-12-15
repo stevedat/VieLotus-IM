@@ -630,7 +630,8 @@ def main():
     os.chmod(imcfg_mock, 0o755)
 
     # 10a. Xubuntu (XFCE + DESKTOP_SESSION=xubuntu) with active IBus session & missing GNOME schema:
-    #      must NOT misdetect "ubuntu" as GNOME, must NOT create fcitx5/profile, MUST update ibus preload-engines & im-config -n ibus
+    #      must NOT misdetect "ubuntu" as GNOME, must NOT create fcitx5/profile, MUST update ibus preload-engines,
+    #      must NOT call im-config without --set-default, and MUST call im-config -n ibus with --set-default.
     xub_home = os.path.join(tmp_root, "xubuntu-ibus-home")
     xub_cfg = os.path.join(xub_home, ".config")
     os.makedirs(xub_cfg, exist_ok=True)
@@ -659,8 +660,14 @@ def main():
     assert not any(c[:3] == ["gsettings", "set", "sources"] for c in log_10a), f"10a mutated GNOME sources on Xubuntu: {log_10a}"
     assert not os.path.exists(os.path.join(xub_cfg, "fcitx5", "profile")), "10a created orphan fcitx5/profile while IBus is active"
     with open(imcfg_log_path, "r", encoding="utf-8") as lf:
-        im_calls_10a = [json.loads(ln) for ln in lf if ln.strip()]
-    assert ["-n", "ibus"] in im_calls_10a, f"10a expected im-config -n ibus on X11 Xubuntu: {im_calls_10a}"
+        im_calls_10a_plain = [json.loads(ln) for ln in lf if ln.strip()]
+    assert im_calls_10a_plain == [], f"10a plain --activate unexpectedly called im-config: {im_calls_10a_plain}"
+    assert not os.path.exists(os.path.join(xub_home, ".xinputrc")), "10a plain --activate unexpectedly created ~/.xinputrc"
+
+    run_settings(script, ["--activate", "--set-default"], xub_env)
+    with open(imcfg_log_path, "r", encoding="utf-8") as lf:
+        im_calls_10a_def = [json.loads(ln) for ln in lf if ln.strip()]
+    assert ["-n", "ibus"] in im_calls_10a_def, f"10a --set-default expected im-config -n ibus on X11 Xubuntu: {im_calls_10a_def}"
 
     # 10b. Ubuntu Cinnamon, Ubuntu MATE, Ubuntu Budgie, Lubuntu with missing GNOME schema:
     #      none may crash on missing org.gnome.desktop.input-sources or touch GNOME sources
@@ -781,19 +788,33 @@ def main():
     doc_kde_out = run_settings(script, ["--doctor"], doc_kde_env)
     assert "pacman -S fcitx5-im" not in doc_kde_out, f"10e leaked Arch pacman hint on Debian/Ubuntu KDE:\n{doc_kde_out}"
 
-    # 10f. When Fcitx5 plugin is installed on host: verify XFCE/LXQt X11 env vars (GTK+QT+XMODIFIERS + im-config)
-    #      and KDE Plasma 5 Wayland (kwriteconfig5 sets VirtualKeyboardEnabled=true + dbus-send reconfigure)
+    # 10f. When Fcitx5 plugin is installed on host: verify plain --activate NEVER mutates environment.d,
+    #      im-config, or kwinrc; --activate --set-default configures X11 env/im-config and KDE Wayland
+    #      kwinrc while still preserving an explicit user VirtualKeyboardEnabled=false.
     has_fcitx5_plugin = any(
         glob.glob(p) for p in ("/usr/lib/fcitx5/vielotus.so", "/usr/lib64/fcitx5/vielotus.so", "/usr/lib/*-linux-*/fcitx5/vielotus.so")
     )
     if has_fcitx5_plugin:
         fc_bin = os.path.join(tmp_root, "fc-mock-bin")
         os.makedirs(fc_bin, exist_ok=True)
-        for tool_name in ("fcitx5", "fcitx5-remote", "kreadconfig5"):
+        for tool_name in ("fcitx5", "fcitx5-remote"):
             tp = os.path.join(fc_bin, tool_name)
             with open(tp, "w", encoding="utf-8") as f:
                 f.write("#!/bin/sh\nexit 0\n")
             os.chmod(tp, 0o755)
+        kread5_path = os.path.join(fc_bin, "kreadconfig5")
+        with open(kread5_path, "w", encoding="utf-8") as f:
+            f.write(
+                "#!/usr/bin/python3\n"
+                "import os, sys\n"
+                "if '--key' in sys.argv:\n"
+                "    idx = sys.argv.index('--key')\n"
+                "    if idx + 1 < len(sys.argv) and sys.argv[idx + 1] == 'VirtualKeyboardEnabled':\n"
+                "        v = os.environ.get('MOCK_KWIN_VK', '')\n"
+                "        if v:\n"
+                "            print(v)\n"
+            )
+        os.chmod(kread5_path, 0o755)
         for tool_name in ("kwriteconfig5", "dbus-send"):
             tp = os.path.join(fc_bin, tool_name)
             with open(tp, "w", encoding="utf-8") as f:
@@ -819,16 +840,28 @@ def main():
             "DISPLAY": ":99",
             "LC_ALL": "C.UTF-8",
         }
+        # 10f-1. Plain --activate on XFCE X11 only adds vielotus-telex; must NOT touch environment.d or im-config
         run_settings(script, ["--activate"], xfce_fc_env)
+        xfce_prof = open(os.path.join(xfce_fc_cfg, "fcitx5", "profile"), "r", encoding="utf-8").read()
+        assert "Name=vielotus-telex" in xfce_prof and "DefaultIM=keyboard-us" in xfce_prof, (
+            f"10f plain --activate did not add vielotus-telex cleanly:\n{xfce_prof}"
+        )
         envd_xfce = os.path.join(xfce_fc_cfg, "environment.d", "fcitx5-vielotus.conf")
-        assert os.path.isfile(envd_xfce), "10f XFCE X11 did not write environment.d/fcitx5-vielotus.conf"
+        assert not os.path.exists(envd_xfce), "10f plain --activate unexpectedly wrote environment.d/fcitx5-vielotus.conf"
+        with open(imcfg_log_path, "r", encoding="utf-8") as lf:
+            im_calls_10f_plain = [json.loads(ln) for ln in lf if ln.strip()]
+        assert im_calls_10f_plain == [], f"10f plain --activate unexpectedly ran im-config: {im_calls_10f_plain}"
+
+        # 10f-2. Explicit --activate --set-default configures X11 environment.d and im-config -n fcitx5
+        run_settings(script, ["--activate", "--set-default"], xfce_fc_env)
+        assert os.path.isfile(envd_xfce), "10f --set-default XFCE X11 did not write environment.d/fcitx5-vielotus.conf"
         envd_txt = open(envd_xfce, "r", encoding="utf-8").read().splitlines()
         assert "GTK_IM_MODULE=fcitx" in envd_txt and "QT_IM_MODULE=fcitx" in envd_txt and "XMODIFIERS=@im=fcitx" in envd_txt, (
-            f"10f XFCE X11 missing GTK/QT/XMODIFIERS in environment.d: {envd_txt}"
+            f"10f --set-default XFCE X11 missing GTK/QT/XMODIFIERS in environment.d: {envd_txt}"
         )
         with open(imcfg_log_path, "r", encoding="utf-8") as lf:
             im_calls_10f = [json.loads(ln) for ln in lf if ln.strip()]
-        assert ["-n", "fcitx5"] in im_calls_10f, f"10f XFCE X11 expected im-config -n fcitx5: {im_calls_10f}"
+        assert ["-n", "fcitx5"] in im_calls_10f, f"10f --set-default XFCE X11 expected im-config -n fcitx5: {im_calls_10f}"
 
         # KDE Plasma 5 Wayland check (if fcitx5 desktop file exists on host)
         if os.path.isfile("/usr/share/applications/fcitx5-wayland-launcher.desktop") or os.path.isfile("/usr/share/applications/org.fcitx.Fcitx5.desktop"):
@@ -846,11 +879,40 @@ def main():
                 "WAYLAND_DISPLAY": "wayland-0",
                 "LC_ALL": "C.UTF-8",
             }
+            # 10f-3. Plain --activate on KDE Wayland only adds vielotus-telex; must NOT touch environment.d or kwinrc
             run_settings(script, ["--activate"], kde5_env)
+            kde5_prof = open(os.path.join(kde5_cfg, "fcitx5", "profile"), "r", encoding="utf-8").read()
+            assert "Name=vielotus-telex" in kde5_prof and "DefaultIM=keyboard-us" in kde5_prof, (
+                f"10f KDE5 plain --activate profile mismatch:\n{kde5_prof}"
+            )
+            assert not os.path.exists(os.path.join(kde5_cfg, "environment.d", "fcitx5-vielotus.conf")), (
+                "10f KDE5 plain --activate unexpectedly wrote environment.d/fcitx5-vielotus.conf"
+            )
+            with open(kwin_log_path, "r", encoding="utf-8") as lf:
+                kw_calls_plain = [json.loads(ln) for ln in lf if ln.strip()]
+            assert kw_calls_plain == [], f"10f KDE5 plain --activate unexpectedly mutated kwinrc: {kw_calls_plain}"
+
+            # 10f-4. --activate --set-default with explicit VirtualKeyboardEnabled=false preserves user choice
+            open(kwin_log_path, "w", encoding="utf-8").close()
+            kde5_vk_false_env = dict(kde5_env)
+            kde5_vk_false_env["MOCK_KWIN_VK"] = "false"
+            run_settings(script, ["--activate", "--set-default"], kde5_vk_false_env)
             envd_kde5 = open(os.path.join(kde5_cfg, "environment.d", "fcitx5-vielotus.conf"), "r", encoding="utf-8").read().splitlines()
             assert "XMODIFIERS=@im=fcitx" in envd_kde5 and "QT_IM_MODULE=fcitx" not in envd_kde5 and "GTK_IM_MODULE=fcitx" not in envd_kde5, (
                 f"10f KDE5 Wayland polluted environment.d: {envd_kde5}"
             )
+            with open(kwin_log_path, "r", encoding="utf-8") as lf:
+                kw_calls_false = [json.loads(ln) for ln in lf if ln.strip()]
+            assert any(c[0] == "kwriteconfig5" and "InputMethod" in c for c in kw_calls_false), (
+                f"10f KDE5 --set-default missing InputMethod: {kw_calls_false}"
+            )
+            assert not any(c[0] == "kwriteconfig5" and "VirtualKeyboardEnabled" in c for c in kw_calls_false), (
+                f"10f KDE5 --set-default overwrote explicit VirtualKeyboardEnabled=false: {kw_calls_false}"
+            )
+
+            # 10f-5. --activate --set-default with unset VirtualKeyboardEnabled sets VirtualKeyboardEnabled=true
+            open(kwin_log_path, "w", encoding="utf-8").close()
+            run_settings(script, ["--activate", "--set-default"], kde5_env)
             with open(kwin_log_path, "r", encoding="utf-8") as lf:
                 kw_calls = [json.loads(ln) for ln in lf if ln.strip()]
             assert any(c[0] == "kwriteconfig5" and "VirtualKeyboardEnabled" in c for c in kw_calls), f"10f KDE5 missing VirtualKeyboardEnabled: {kw_calls}"

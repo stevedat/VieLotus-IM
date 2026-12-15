@@ -1,0 +1,107 @@
+Description: Keep vielotus-settings --activate scoped to adding VieLotus
+ Without --set-default, vielotus-settings --activate should only add the
+ VieLotus entry to the active input method list (Fcitx5 profile, IBus
+ preload-engines, or GNOME sources) and never alter global session
+ settings: do not run im-config -n, do not write ~/.config/environment.d/
+ fcitx5-vielotus.conf or update systemd/D-Bus activation env, do not start
+ an unrelated IM daemon, and do not modify kwinrc.
+ .
+ Even when --set-default is passed on KDE Wayland, preserve an explicit
+ VirtualKeyboardEnabled=false in kwinrc instead of overwriting it.
+Author: Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
+Origin: upstream
+Forwarded: not-needed
+Last-Update: 2026-12-16
+---
+diff --git a/CrossPlatform/packaging/linux/vielotus-settings b/CrossPlatform/packaging/linux/vielotus-settings
+index c9e54d7..e43e0b0 100755
+--- a/CrossPlatform/packaging/linux/vielotus-settings
++++ b/CrossPlatform/packaging/linux/vielotus-settings
+@@ -549,6 +549,9 @@ should_manage_fcitx5_profile() {
+ sync_im_config_x11() {
+     TARGET_IM_CFG="$1"
+     FORCE_IM_CFG="${2:-0}"
++    # Never change the user's global X11 IM framework unless explicitly requested
++    # via --set-default (or an explicit GUI action that sets default).
++    [ "${FORCE_IM_CFG}" = "1" ] || return 0
+     is_gnome_desktop && return 0
+     is_x11_session || return 0
+     command -v im-config >/dev/null 2>&1 || return 0
+@@ -560,9 +563,7 @@ sync_im_config_x11() {
+     if [ "${CUR_IM_CFG}" = "${TARGET_IM_CFG}" ]; then
+         return 0
+     fi
+-    if [ "${FORCE_IM_CFG}" = "1" ] || [ -z "${CUR_IM_CFG}" ] || [ "${CUR_IM_CFG}" = "default" ] || [ "${CUR_IM_CFG}" = "auto" ] || [ "${CUR_IM_CFG}" = "none" ]; then
+-        im-config -n "${TARGET_IM_CFG}" >/dev/null 2>&1 || true
+-    fi
++    im-config -n "${TARGET_IM_CFG}" >/dev/null 2>&1 || true
+ }
+ 
+ write_fcitx5_addon_config() {
+@@ -876,7 +877,20 @@ ensure_fcitx5_session_ready() {
+     ACTIVATE_NOW="${2:-0}"
+     SWITCH_NOW="${3:-0}"
+     if [ "${ACTIVATE_NOW}" != "1" ]; then
+-        reload_running_fcitx5_config
++        # Plain --activate (without --set-default): never alter environment.d, im-config,
++        # kwinrc, or start a new IM framework. Only restart an already-running fcitx5 that
++        # was paused to safely edit profile, or reload a still-running instance.
++        if [ "${FCITX_WAS_STOPPED_FOR_PROFILE:-0}" = "1" ] && has_session_dbus && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && ! is_proc_running fcitx5; then
++            ( fcitx5 -d ) </dev/null >/dev/null 2>&1 || true
++            if command -v fcitx5-remote >/dev/null 2>&1; then
++                for _rw in 1 2 3 4 5 6 7 8 9 10; do
++                    ( fcitx5-remote ) >/dev/null 2>&1 && break
++                    sleep 0.12
++                done
++            fi
++        else
++            reload_running_fcitx5_config
++        fi
+         return 0
+     fi
+     has_fcitx5_vielotus_plugin || return 0
+@@ -977,7 +991,7 @@ ENVD_EOF
+                             kwriteconfig6 --file kwinrc --group Wayland --key InputMethod "${FCITX_KWIN_DESKTOP}" >/dev/null 2>&1 || true
+                         KWIN_CHANGED=1
+                     fi
+-                    if [ "${CUR_KWIN_VK}" = "false" ] || [ -z "${CUR_KWIN_VK}" ]; then
++                    if [ -z "${CUR_KWIN_VK}" ]; then
+                         kwriteconfig6 --notify --file kwinrc --group Wayland --key VirtualKeyboardEnabled true >/dev/null 2>&1 || \
+                             kwriteconfig6 --file kwinrc --group Wayland --key VirtualKeyboardEnabled true >/dev/null 2>&1 || true
+                         KWIN_CHANGED=1
+@@ -996,7 +1010,7 @@ ENVD_EOF
+                         kwriteconfig5 --file kwinrc --group Wayland --key InputMethod "${FCITX_KWIN_DESKTOP}" >/dev/null 2>&1 || true
+                         KWIN_CHANGED=1
+                     fi
+-                    if [ "${CUR_KWIN_VK}" = "false" ] || [ -z "${CUR_KWIN_VK}" ]; then
++                    if [ -z "${CUR_KWIN_VK}" ]; then
+                         kwriteconfig5 --file kwinrc --group Wayland --key VirtualKeyboardEnabled true >/dev/null 2>&1 || true
+                         KWIN_CHANGED=1
+                     fi
+@@ -1057,7 +1071,7 @@ else:
+             vk_val = v_s
+ 
+     need_im = (not im_val) or (not os.path.isfile(im_val))
+-    need_vk = (not vk_val) or (vk_val.lower() == "false")
++    need_vk = not vk_val
+     if need_im:
+         new_line = f"InputMethod={desktop_path}"
+         if im_idx is not None:
+@@ -1476,7 +1490,7 @@ sync_non_gnome_ibus_session() {
+         return 0
+     fi
+ 
+-    if is_x11_session; then
++    if is_x11_session && [ "${SET_DEFAULT_IBUS}" = "1" ]; then
+         sync_im_config_x11 "ibus" "${SET_DEFAULT_IBUS}"
+         if has_session_dbus && command -v ibus-daemon >/dev/null 2>&1 && ! is_proc_running ibus-daemon && ! is_proc_running fcitx5; then
+             nohup ibus-daemon -drx </dev/null >/dev/null 2>&1 &
+@@ -1585,7 +1599,7 @@ save_and_apply() {
+     if [ "${SET_DEFAULT_ARG}" = "1" ]; then
+         configure_fcitx5_behavior "global" || true
+     fi
+-    ensure_fcitx5_session_ready "${FCITX_IM_ID}" "1" "${SET_DEFAULT_ARG}" || true
++    ensure_fcitx5_session_ready "${FCITX_IM_ID}" "${SET_DEFAULT_ARG}" "${SET_DEFAULT_ARG}" || true
+ 
+     # 2. Ensure live ibus-daemon has loaded vielotus.xml before binding GNOME / non-GNOME IBus engines
+     REBIND_FLAG="${FORCE_REBIND_ARG}"

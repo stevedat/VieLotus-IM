@@ -2,6 +2,10 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: VieLotusIM
 Upstream-Contact: Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 Source: https://github.com/stevedat/VieLotus-IM
+Files-Excluded:
+ Sources/VieLotusCoreWindows/lexicon/12_global_latin_autocorrect.txt
+ Sources/VieLotusCore/Resources/global-latin-autocorrect.txt
+ Sources/VieLotusCoreWindows/prebuilt/VieLotusLexicon/WindowsNativeLexiconGenerated.inc
 
 Files: *
 Copyright: 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
@@ -20,19 +24,19 @@ Comment:
  GPL-3.0-only OR LicenseRef-VieLotus-Commercial (see LICENSE-COMMERCIAL.md).
 
 Files: Sources/VieLotusCoreWindows/lexicon/*
-       Sources/VieLotusCoreWindows/prebuilt/VieLotusLexicon/WindowsNativeLexiconGenerated.inc
        Sources/VieLotusCoreWindows/scripts/generate_lexicon_hashes.py
-       Sources/VieLotusCore/Resources/global-latin-autocorrect.txt
        scripts/audit_telex_lexicon.py
 Copyright: 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 License: Expat
 Comment:
  Canonical UTF-8 (Unicode NFC) plaintext lexicon wordlists
- (00_initial_onsets.txt through 12_global_latin_autocorrect.txt documented in
+ (00_initial_onsets.txt through 11_extended_english_escapes.txt documented in
  Sources/VieLotusCoreWindows/lexicon/README.md), deterministic offline 64-bit
  FNV-1a build-time table generator (scripts/generate_lexicon_hashes.py),
- reference generated header (prebuilt/.../WindowsNativeLexiconGenerated.inc),
  and lexicon audit script retain their declared Expat (MIT) headers.
+ The optional 12_global_latin_autocorrect.txt / global-latin-autocorrect.txt
+ tables and prebuilt reference header are excluded from the Debian repacked
+ source tarball (+dfsg) via Files-Excluded above.
 
 Files: Sources/VieLotusCore/Resources/English/*
 Copyright: 2000-2018 Kevin Atkinson

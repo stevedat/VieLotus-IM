@@ -1,139 +1,28 @@
-vielotus (2.1.5-1) unstable; urgency=medium
+vielotus (2.1.5+dfsg-1) unstable; urgency=medium
 
-  * New upstream release 2.1.5 (Modular Debian split, Linux closed-loop
-    delivery verification, canonical App-ID normalizer & macOS TIS cleanup):
-    - Split architecture-independent vielotus-settings (Multi-Arch: foreign —
-      GTK3 GUI, CLI, --doctor, icons, AppStream metainfo, manpages, shared
-      typing-modes.yml, and /usr/share/vielotus/distro-package marker) out of
-      ibus-vielotus with Breaks/Replaces: ibus-vielotus (<< 2.1.5-1~). Both
-      ibus-vielotus and fcitx5-vielotus stay lean native plugins with zero
-      direct Python/GTK dependencies and Recommend vielotus-settings.
-    - Split debian/rules into override_dh_auto_{build,install}-{arch,indep} so
-      arch-all buildds build without C++ compilation, and add ibus-vielotus
-      postinst/postrm hooks to refresh the system IBus registry cache.
-    - Add canonical Linux App-ID normalizer (vl_normalize_linux_app_id) for
-      toolkit-prefixed, .desktop, Flatpak, and Snap client IDs with single-pass
-      first-match-wins resolution in typing-modes.yml.
-    - Upgrade closed-loop Linux delivery verification (Tier-1 partial-delete
-      detection + Tier-2 adaptive post-BS delay verifier) while preserving zero
-      preedit/InputPanel ELF symbols.
-    - Enforce consistent system Python (VL_PYTHON) and distro-package channel
-      awareness across all vielotus-settings CLI/GUI paths, harden DEP-8
-      plugin-symbols for minimal containers, and fold macOS pure-TIS
-      --register-source into VieLotusIM.app.
+  * New upstream release 2.1.5 (repacked +dfsg to exclude the optional
+    global-latin autocorrect tables and prebuilt reference header while
+    building with -DVIELOTUS_ENABLE_GLOBAL_LATIN=OFF):
+    - C++20 engine (libvielotus0): Pure Vietnamese phonotactic and deferred
+      stroke-d (d...d) fixes, Extended Telex w support, language-aware macro
+      lookup, and additive C-ABI exports.
+    - IBus & Fcitx5 plugins: canonical Linux App-ID normalizer
+      (vl_normalize_linux_app_id), closed-loop Direct-Commit delivery
+      verification, CLOCK_BOOTTIME guard windows across suspend/hibernation,
+      and preservation of non-Vietnamese/CJK/European XKB layouts and dead keys.
+    - Packaging: split architecture-independent vielotus-settings
+      (Multi-Arch: foreign, Breaks/Replaces: ibus-vielotus (<< 2.1.5+dfsg-1~))
+      with override_dh_auto_{build,install}-{arch,indep} in debian/rules and
+      /usr/share/vielotus/distro-package; keep ibus-vielotus and fcitx5-vielotus
+      free of direct Python/GTK dependencies and drop IBus cache maintainer
+      scripts.
+    - vielotus-settings: refreshed GTK3 UI with UniKey/EVKey .txt macro sync
+      and multi-DE handling; patch --activate via debian/patches so plain
+      --activate only adds VieLotus without running im-config, writing
+      environment.d, or modifying kwinrc (and preserve explicit
+      VirtualKeyboardEnabled=false even under --set-default).
 
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Mon, 14 Dec 2026 20:35:00 +0700
-
-vielotus (2.1.4-1) unstable; urgency=medium
-
-  * New upstream release 2.1.4 (Unified Grouped Native Inspector UI, long-uptime
-    endurance hardening, peer-audited fixes & open-syllable d...d core parity):
-    - Unified Grouped Native Inspector desktop Settings UI across macOS,
-      Windows TSF, and Linux GTK3 (vielotus-settings) with consistent Lotus
-      Emerald accent, hairline-divided groups, fixed Linux window geometry
-      (686x566), and streamlined menus/toolbars (clipboard conversion hidden
-      from menus while keeping CLI --convert-clipboard intact).
-    - Engine parity across Swift and C++20 for open-syllable deferred stroke-d
-      (dud->đu, dod->đo, did->đi, ded->đe, dad->đa, tone-before/after-d, and
-      open double-d cancel dudd->dud when Smart Bilingual is off; keeping
-      English deed/dood/didnt/disdain untouched while allowing unambiguous
-      toned/shaped Vietnamese stems dasd->đá, dieeufd->điều when Smart
-      Bilingual is on).
-    - Long-uptime, sleep/wake & hibernation hardening (Linux CLOCK_BOOTTIME
-      guard windows, bounded macOS caches & NSWorkspace wake flush, plus
-      reproducible 3-platform soak QA).
-    - Peer-audited edge-case hardening across macOS, Windows TSF (fullscreen
-      game guard) and Linux IBus/Fcitx5, plus UniKey/EVKey .txt macro sync.
-
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Mon, 14 Dec 2026 16:30:00 +0700
-
-vielotus (2.1.3-1) unstable; urgency=medium
-
-  * New upstream release 2.1.3 (Full 3-platform desktop feature parity):
-    - Enable MIT/DFSG-clean 12_global_latin_autocorrect.txt (UTF-8 NFC) in
-      the C++20 engine (libvielotus0) and macOS VieLotusCore so all three
-      desktop platforms share 8-language offline typing (VI/EN/ES/PT/FR/DE/
-      ID/IT) with per-language macros and single-Backspace undo.
-    - Full macOS & Windows desktop parity with Linux vielotus-settings:
-      * 15 UI languages (including Arabic RTL layout on Windows),
-      * Advanced Vietnamese settings (modern oà/uý vs traditional òa/úy
-        orthography and Extended Telex consonant+w -> ư with ww cancel),
-      * Unified .senviet.json portable macro/quick-phrase sync codec and
-        on-demand SHA-256 verified desktop updater.
-
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Sun, 13 Dec 2026 10:30:00 +0700
-
-vielotus (2.1.2-1) unstable; urgency=medium
-
-  * New upstream release 2.1.2 (Multi-layout / CJK hardware keyboards &
-    Debian/Ubuntu multi-DE hardening):
-    - Multi-layout & CJK hardware keyboard preservation across macOS,
-      Windows TSF, and Linux IBus/Fcitx5:
-      * Linux: switch IBus component descriptor to <layout>default</layout>,
-        stop hijacking standard European/US-Intl X11 dead keys (0xFE50..0xFE55)
-        and non-Vietnamese EU letters (é/è/à/ù/ç/ä/ö/ü/ß/ñ) while retaining
-        xkb:vn combining marks and characters, commit cleanly on JIS/Korean
-        X11 IME switch keysyms (0xFF21..0xFF3F), and detect system XKB layout
-        when initializing fresh Fcitx5/GNOME/IBus profiles.
-      * macOS: stop forcing com.apple.keylayout.ABC on non-Vietnamese layouts
-        (preserving JIS, AZERTY, QWERTZ, UK ISO, Dvorak, Colemak), add
-        TICapsLockLanguageSwitchCapable=true, handle JIS Eisu/Kana and
-        layout-aware Command shortcuts, and commit cleanly on dead keys /
-        non-ASCII European letters.
-      * Windows TSF: translate keys with active non-VN thread HKL, preserve
-        non-Vietnamese HKCU Keyboard Layout Preload\1 & physical substitute
-        KLIDs (JIS/KR/EU/AltGr), and cleanly end composition on CJK IME VKs.
-    - Debian/Ubuntu multi-DE install & activation hardening:
-      * Strict GNOME detection excluding Xubuntu/Lubuntu/Kubuntu/Ubuntu-MATE/
-        Ubuntu-Cinnamon/Budgie, consistent IBus vs Fcitx5 backend routing,
-        X11 GTK/QT/XMODIFIERS + im-config sync, KDE Plasma 5 Wayland support,
-        D-Bus guard for fcitx5-remote, zombie-safe /proc/<pid>/status checks,
-        unsplit GTK/Qt frontend Recommends, and glibc < 2.39 native source
-        fallback in install.sh.
-
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Sun, 13 Dec 2026 09:00:00 +0700
-
-vielotus (2.1.1-1) unstable; urgency=medium
-
-  * New upstream release 2.1.1 (Pure Vietnamese core parity & macOS hardening):
-    - Pure Vietnamese core & cross-engine conformance (Swift 6 & C++20):
-      enforce strict coda tone checks, deferred offglide reshapes, clean
-      reset/clearHistory isolation, SB=OFF '_' delimiter, qu- horn guard,
-      VNI uo->uo^ reshape, and VNI consonant-only stroke-d abbreviations
-      (sd9t -> sđt; preserving ssd9/hdd9/ipad9), backed by formal spec
-      docs/PURE_VIETNAMESE_CORE_SPEC.md and 111 shared JSON spec vectors.
-    - macOS InputMethodKit: keep Smart Bilingual enabled by default while
-      unlocking a persistent toggle in Settings (switching cleanly to Pure
-      Vietnamese mode), and latch per-focus Chromium Direct -> Marked Text
-      fallback on frozen cursor editors such as Google Docs.
-    - Debian/Ubuntu/Arch packaging: align Lintian Priority fields, GNOME
-      mru-sources verification, and autopkgtest metadata with 2.1.x.
-
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Fri, 11 Dec 2026 06:50:00 +0700
-
-vielotus (2.1.0-1) unstable; urgency=medium
-
-  * New upstream release 2.1.0 (SenBoard desktop release):
-    - Brand refresh & dual-license: adopt SenBoard desktop identity and icon
-      suite (retaining VieLotus / org.vielotus.* technical IDs) under
-      GPL-3.0-only OR LicenseRef-VieLotus-Commercial.
-    - Linux Zero-Underline Direct-Commit (IBus & Fcitx5) & Debian hardening:
-      integrate 2.0.13-1 updates, forwardKey default with strict opt-in
-      /dev/uinput, Fcitx5 per-context config sync & global ShareInputState,
-      DFSG-clean lexicon, and vielotus-settings v2.1.0.
-    - Core engine & bilingual precision (Swift 6 & C++20): language-aware
-      MacroEngine lookup (Vietnamese vs English isolation), C++20
-      extendedTelexW + 8 Latin languages + additive C-ABI, updated
-      freestanding wasm32 sysroot, and refined collocation arbitration.
-    - Windows TSF: cross-process global VI/EN persistence via settings
-      revision tracking with per-app bypass and Remote Desktop isolation.
-  * Benchmark snapshot (2026-12-10):
-    - Swift CLI: 9,091/9,091 (100.00%) primary, 362/369 (98.10%)
-      ambiguous_both_sides, 179/179 (100.00%) whitelist_safe=never.
-    - Native C++20: 9,091/9,091 (100.00%) primary, 369/369 (100.00%)
-      ambiguous_both_sides, 179/179 (100.00%) whitelist_safe=never.
-
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Thu, 10 Dec 2026 05:06:00 +0700
+ -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Wed, 16 Dec 2026 06:20:00 +0700
 
 vielotus (2.0.13-1) unstable; urgency=medium
 

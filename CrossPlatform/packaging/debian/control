@@ -75,8 +75,8 @@ Depends:
  gir1.2-gtk-3.0,
  ${misc:Depends}
 Recommends: ibus-vielotus | fcitx5-vielotus, zenity, fonts-noto-mono | fonts-liberation, fonts-noto-core | fonts-dejavu-core
-Breaks: ibus-vielotus (<< 2.1.5-1~)
-Replaces: ibus-vielotus (<< 2.1.5-1~)
+Breaks: ibus-vielotus (<< 2.1.5+dfsg-1~)
+Replaces: ibus-vielotus (<< 2.1.5+dfsg-1~)
 Enhances: ibus-vielotus, fcitx5-vielotus
 Description: VieLotus (VieLotusIM) desktop settings GUI and CLI helper
  Architecture-independent GTK3 desktop control panel, CLI activation tool,

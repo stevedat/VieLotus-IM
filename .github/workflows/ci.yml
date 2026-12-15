@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Extract package version
         id: version
@@ -73,6 +75,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Extract package version
         id: version
@@ -118,9 +122,16 @@ jobs:
 
       - name: Build Debian Split Packages via dpkg-buildpackage (Zero Swift Dependency)
         run: |
-          ln -sfn CrossPlatform/packaging/debian debian
-          dpkg-buildpackage -us -uc -b
-          rm -f debian
+          CL_VER="$(head -n 1 CrossPlatform/packaging/debian/changelog | sed -E 's/^vielotus \(([^)]+)\).*/\1/')"
+          DEB_UPSTREAM_VER="${CL_VER%-*}"
+          DEB_REV="${CL_VER##*-}"
+          USE_LOCAL_TAG_ARCHIVE=1 SKIP_GPG_SIGN=1 ./scripts/build_debian_source_pkg.sh "${DEB_UPSTREAM_VER}" "${DEB_REV}"
+          rm -rf /tmp/ubuntu-deb-src
+          mkdir -p /tmp/ubuntu-deb-src
+          cp -a dist/debian-src/* /tmp/ubuntu-deb-src/
+          dpkg-source -x "/tmp/ubuntu-deb-src/vielotus_${CL_VER}.dsc" "/tmp/ubuntu-deb-src/unpacked"
+          (cd "/tmp/ubuntu-deb-src/unpacked" && dpkg-buildpackage -us -uc -b)
+          cp /tmp/ubuntu-deb-src/*vielotus*.deb ..
           ls -lh ../*vielotus*.deb
 
       - name: Run Lintian check on generated Debian split packages
@@ -194,26 +205,41 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Build 3.0 (quilt) source + binary packages from clean archive
+      - name: Build 3.0 (quilt) +dfsg source + binary packages via build_debian_source_pkg.sh & dpkg-source -x
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-          VERSION="${VERSION:-2.1.5}"
+          CL_VER="$(head -n 1 CrossPlatform/packaging/debian/changelog | sed -E 's/^vielotus \(([^)]+)\).*/\1/')"
+          DEB_UPSTREAM_VER="${CL_VER%-*}"
+          DEB_REV="${CL_VER##*-}"
+          echo "DEB_FULL_VER=${CL_VER}" >> "$GITHUB_ENV"
+          echo "DEB_UPSTREAM_VER=${DEB_UPSTREAM_VER}" >> "$GITHUB_ENV"
+          echo "DEB_REV=${DEB_REV}" >> "$GITHUB_ENV"
+          USE_LOCAL_TAG_ARCHIVE=1 SKIP_GPG_SIGN=1 ./scripts/build_debian_source_pkg.sh "${DEB_UPSTREAM_VER}" "${DEB_REV}"
           rm -rf /tmp/deb-src
           mkdir -p /tmp/deb-src
-          git archive --format=tar.gz --prefix="VieLotus-IM-${VERSION}/" HEAD > "/tmp/deb-src/vielotus_${VERSION}.orig.tar.gz"
-          tar -xzf "/tmp/deb-src/vielotus_${VERSION}.orig.tar.gz" -C /tmp/deb-src
-          cp -R CrossPlatform/packaging/debian "/tmp/deb-src/VieLotus-IM-${VERSION}/debian"
-          (cd "/tmp/deb-src/VieLotus-IM-${VERSION}" && dpkg-buildpackage -us -uc)
+          cp -a dist/debian-src/* /tmp/deb-src/
+          # Verify excluded global-latin tables and prebuilt header are completely absent from .orig.tar.gz
+          if tar -tzf "/tmp/deb-src/vielotus_${DEB_UPSTREAM_VER}.orig.tar.gz" | grep -Eq '12_global_latin_autocorrect\.txt|global-latin-autocorrect\.txt|prebuilt/VieLotusLexicon/WindowsNativeLexiconGenerated\.inc'; then
+            echo "::error::Excluded global-latin file leaked into vielotus_${DEB_UPSTREAM_VER}.orig.tar.gz"
+            exit 1
+          fi
+          # Unpack directly from .dsc via dpkg-source -x so 3.0 (quilt) patch application is genuinely tested
+          dpkg-source -x "/tmp/deb-src/vielotus_${CL_VER}.dsc" "/tmp/deb-src/unpacked-${DEB_UPSTREAM_VER}"
+          # Confirm quilt patch actually took effect in the unpacked source tree
+          if ! grep -q '\[ "\${FORCE_IM_CFG}" = "1" \] || return 0' "/tmp/deb-src/unpacked-${DEB_UPSTREAM_VER}/CrossPlatform/packaging/linux/vielotus-settings"; then
+            echo "::error::Quilt patch 0001-settings-activate-no-global-side-effects.patch was not applied by dpkg-source -x"
+            exit 1
+          fi
+          (cd "/tmp/deb-src/unpacked-${DEB_UPSTREAM_VER}" && dpkg-buildpackage -us -uc)
           ls -lh /tmp/deb-src
 
       - name: Verify Debian 2.1.x update metadata (.dsc and .changes)
         run: |
-          VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-          VERSION="${VERSION:-2.1.5}"
-          DSC="/tmp/deb-src/vielotus_${VERSION}-1.dsc"
-          CHANGES="$(ls /tmp/deb-src/vielotus_${VERSION}-1_*.changes | head -n 1)"
+          DSC="/tmp/deb-src/vielotus_${DEB_FULL_VER}.dsc"
+          CHANGES="$(ls /tmp/deb-src/vielotus_${DEB_FULL_VER}_*.changes | grep -v '_source\.changes$' | head -n 1)"
           grep -q '^Vcs-Git: https://github.com/stevedat/VieLotus-IM.git \[CrossPlatform/packaging\]$' "$DSC"
           grep -q '^Testsuite: autopkgtest$' "$DSC"
           if grep -qi '^Closes:' "$CHANGES"; then
@@ -225,38 +251,34 @@ jobs:
 
       - name: Gate Lintian on Debian unstable (.dsc + all 5 .deb packages)
         run: |
-          CHANGES="$(ls /tmp/deb-src/vielotus_*-1_*.changes | head -n 1)"
+          CHANGES="$(ls /tmp/deb-src/vielotus_${DEB_FULL_VER}_*.changes | grep -v '_source\.changes$' | head -n 1)"
           lintian -I --fail-on error,warning --tag-display-limit 0 "$CHANGES"
 
       - name: Run Debian DEP-8 autopkgtest suite
         run: |
           export DEBIAN_FRONTEND=noninteractive
-          VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-          VERSION="${VERSION:-2.1.5}"
-          LIB_DEB="$(ls /tmp/deb-src/libvielotus0_${VERSION}-1_*.deb | head -n 1)"
-          FCITX_DEB="$(ls /tmp/deb-src/fcitx5-vielotus_${VERSION}-1_*.deb | head -n 1)"
-          IBUS_DEB="$(ls /tmp/deb-src/ibus-vielotus_${VERSION}-1_*.deb | head -n 1)"
-          SETTINGS_DEB="$(ls /tmp/deb-src/vielotus-settings_${VERSION}-1_all.deb | head -n 1)"
-          META_DEB="$(ls /tmp/deb-src/vielotus_${VERSION}-1_all.deb | head -n 1)"
-          DSC="/tmp/deb-src/vielotus_${VERSION}-1.dsc"
+          LIB_DEB="$(ls /tmp/deb-src/libvielotus0_${DEB_FULL_VER}_*.deb | head -n 1)"
+          FCITX_DEB="$(ls /tmp/deb-src/fcitx5-vielotus_${DEB_FULL_VER}_*.deb | head -n 1)"
+          IBUS_DEB="$(ls /tmp/deb-src/ibus-vielotus_${DEB_FULL_VER}_*.deb | head -n 1)"
+          SETTINGS_DEB="$(ls /tmp/deb-src/vielotus-settings_${DEB_FULL_VER}_all.deb | head -n 1)"
+          META_DEB="$(ls /tmp/deb-src/vielotus_${DEB_FULL_VER}_all.deb | head -n 1)"
+          DSC="/tmp/deb-src/vielotus_${DEB_FULL_VER}.dsc"
           apt-get install -y --no-install-recommends \
             "$LIB_DEB" "$FCITX_DEB" "$IBUS_DEB" "$SETTINGS_DEB" "$META_DEB"
-          dpkg-query -W -f='${Version}\n' libvielotus0 | grep -Fx "${VERSION}-1"
+          dpkg-query -W -f='${Version}\n' libvielotus0 | grep -Fx "${DEB_FULL_VER}"
           autopkgtest --no-built-binaries "$DSC" -- null
-          dpkg-query -W -f='${Version}\n' libvielotus0 | grep -Fx "${VERSION}-1"
+          dpkg-query -W -f='${Version}\n' libvielotus0 | grep -Fx "${DEB_FULL_VER}"
           apt-get purge -y vielotus vielotus-settings fcitx5-vielotus ibus-vielotus libvielotus0 >/dev/null 2>&1 || true
           apt-get autoremove --purge -y >/dev/null 2>&1 || true
 
       - name: Verify standalone engine installs, co-install, symbol resolution & purge
         run: |
           export DEBIAN_FRONTEND=noninteractive
-          VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-          VERSION="${VERSION:-2.1.5}"
-          LIB_DEB="$(ls /tmp/deb-src/libvielotus0_${VERSION}-1_*.deb | head -n 1)"
-          FCITX_DEB="$(ls /tmp/deb-src/fcitx5-vielotus_${VERSION}-1_*.deb | head -n 1)"
-          IBUS_DEB="$(ls /tmp/deb-src/ibus-vielotus_${VERSION}-1_*.deb | head -n 1)"
-          SETTINGS_DEB="$(ls /tmp/deb-src/vielotus-settings_${VERSION}-1_all.deb | head -n 1)"
-          META_DEB="$(ls /tmp/deb-src/vielotus_${VERSION}-1_all.deb | head -n 1)"
+          LIB_DEB="$(ls /tmp/deb-src/libvielotus0_${DEB_FULL_VER}_*.deb | head -n 1)"
+          FCITX_DEB="$(ls /tmp/deb-src/fcitx5-vielotus_${DEB_FULL_VER}_*.deb | head -n 1)"
+          IBUS_DEB="$(ls /tmp/deb-src/ibus-vielotus_${DEB_FULL_VER}_*.deb | head -n 1)"
+          SETTINGS_DEB="$(ls /tmp/deb-src/vielotus-settings_${DEB_FULL_VER}_all.deb | head -n 1)"
+          META_DEB="$(ls /tmp/deb-src/vielotus_${DEB_FULL_VER}_all.deb | head -n 1)"
           is_pkg_installed() {
             dpkg-query -W -f='${Status}\n' "$1" 2>/dev/null | grep -Fq "install ok installed"
           }
@@ -282,12 +304,21 @@ jobs:
           apt-get purge -y vielotus vielotus-settings fcitx5-vielotus libvielotus0
           apt-get autoremove --purge -y
 
-          echo "=== 2. Headless standalone ibus-vielotus + vielotus metapackage (zero vielotus-settings / Fcitx5 / direct Python-GTK Depends) ==="
+          echo "=== 2. Headless standalone ibus-vielotus + vielotus metapackage (zero vielotus-settings / Fcitx5 / direct Python-GTK Depends / zero IBus cache scripts) ==="
+          IBUS_CTRL_TMP="$(mktemp -d)"
+          dpkg-deb -e "$IBUS_DEB" "$IBUS_CTRL_TMP"
+          if [ -e "$IBUS_CTRL_TMP/postinst" ] || [ -e "$IBUS_CTRL_TMP/postrm" ]; then
+            echo "::error::ibus-vielotus must not ship postinst/postrm cache scripts"
+            ls -la "$IBUS_CTRL_TMP"
+            exit 1
+          fi
+          rm -rf "$IBUS_CTRL_TMP"
           IBUS_DEPS="$(dpkg-deb -f "$IBUS_DEB" Depends)"
           if printf '%s\n' "$IBUS_DEPS" | grep -Eq 'python3|gir1\.2-gtk|vielotus-settings'; then
             echo "::error::ibus-vielotus must not declare direct Python/GTK/vielotus-settings Depends: $IBUS_DEPS"
             exit 1
           fi
+          IBUS_CACHE_BEFORE="$(find /var/cache/ibus -mindepth 1 2>/dev/null | sort || true)"
           apt-get install -y --no-install-recommends "$LIB_DEB" "$IBUS_DEB" "$META_DEB"
           if is_pkg_installed fcitx5-vielotus || is_pkg_installed vielotus-settings; then
             echo "::error::Installing ibus-vielotus + vielotus (--no-install-recommends) unexpectedly pulled in fcitx5-vielotus or vielotus-settings"
@@ -325,10 +356,17 @@ jobs:
           fi
           rm -rf "$TMP_HOME"
           apt-get purge -y vielotus vielotus-settings ibus-vielotus libvielotus0
-          apt-get autoremove -y
+          apt-get autoremove --purge -y
+          IBUS_CACHE_AFTER="$(find /var/cache/ibus -mindepth 1 2>/dev/null | sort || true)"
+          if [ "$IBUS_CACHE_AFTER" != "$IBUS_CACHE_BEFORE" ]; then
+            echo "::error::Purging ibus-vielotus left new files under /var/cache/ibus"
+            echo "Before: $IBUS_CACHE_BEFORE"
+            echo "After:  $IBUS_CACHE_AFTER"
+            exit 1
+          fi
 
           echo "=== 3. Co-installation of all 5 packages, ldd -r, Fcitx5 DefaultIM preservation & clean purge ==="
-          apt-get install -y --no-install-recommends /tmp/deb-src/*_${VERSION}-1_*.deb
+          apt-get install -y --no-install-recommends /tmp/deb-src/*_${DEB_FULL_VER}_*.deb
           for bin in /usr/lib/*/libVieLotusCAPI.so.0 /usr/lib/*/fcitx5/vielotus.so /usr/libexec/ibus-engine-vielotus; do
             OUT="$(LC_ALL=C ldd -r "$bin" 2>&1)"
             echo "=== ldd -r $bin ==="
@@ -372,6 +410,8 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Build package via makepkg
         run: |
@@ -455,19 +495,32 @@ jobs:
           #!/bin/bash
           set -euo pipefail
           mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
-          # Fresh profile: --activate adds vielotus-telex without forcing DefaultIM away from keyboard-us
+          # Fresh profile: --activate adds vielotus-telex without forcing DefaultIM, environment.d, or kwinrc
           vielotus-settings --activate
           vielotus-settings --doctor | tee /tmp/doc-kde.txt
           grep -Fxq 'Name=vielotus-telex' "$XDG_CONFIG_HOME/fcitx5/profile"
           grep -Fxq 'DefaultIM=keyboard-us' "$XDG_CONFIG_HOME/fcitx5/profile"
+          if [ -e "$XDG_CONFIG_HOME/environment.d/fcitx5-vielotus.conf" ]; then
+            echo "::error::Plain --activate must not write environment.d/fcitx5-vielotus.conf"
+            exit 1
+          fi
+          if [ -e "$XDG_CONFIG_HOME/kwinrc" ]; then
+            echo "::error::Plain --activate must not create or modify kwinrc"
+            exit 1
+          fi
+          # Explicit --set-default sets environment.d & kwinrc InputMethod while preserving VirtualKeyboardEnabled=false
+          printf '[Wayland]\nVirtualKeyboardEnabled=false\n' > "$XDG_CONFIG_HOME/kwinrc"
+          vielotus-settings --activate --set-default
           fcitx5-remote -e >/dev/null 2>&1 || true
           for _w in 1 2 3 4 5 6 7 8 9 10; do pgrep -x fcitx5 >/dev/null 2>&1 || break; sleep 0.1; done
+          grep -Fxq 'DefaultIM=vielotus-telex' "$XDG_CONFIG_HOME/fcitx5/profile"
           grep -q '^XMODIFIERS=@im=fcitx$' "$XDG_CONFIG_HOME/environment.d/fcitx5-vielotus.conf"
           if grep -q '^QT_IM_MODULE=fcitx$' "$XDG_CONFIG_HOME/environment.d/fcitx5-vielotus.conf"; then
             echo "::error::KDE Wayland environment.d must not set QT_IM_MODULE=fcitx"
             exit 1
           fi
           grep -q 'fcitx5' "$XDG_CONFIG_HOME/kwinrc"
+          grep -Fxq 'VirtualKeyboardEnabled=false' "$XDG_CONFIG_HOME/kwinrc"
           grep -q '✓ Đã liên kết Fcitx5' /tmp/doc-kde.txt
           if grep -q '✗ Kết luận' /tmp/doc-kde.txt; then
             echo "::error::KDE --doctor reported failure"
@@ -561,6 +614,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Run Native MSVC Windows Engine & TSF Lifecycle Regression Suite (9,091 cases)
         shell: pwsh
@@ -639,6 +694,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install LLVM clang and wasm-ld
         run: |
