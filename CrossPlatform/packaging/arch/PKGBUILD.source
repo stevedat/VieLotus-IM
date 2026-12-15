@@ -16,7 +16,7 @@ provides=('vielotus' 'fcitx5-vielotus' 'ibus-vielotus')
 conflicts=('vielotus-bin' 'fcitx5-vielotus' 'ibus-vielotus')
 install=vielotus.install
 source=("${pkgname}-${pkgver}.tar.gz::https://github.com/stevedat/VieLotus-IM/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('2abd43898936b7b2a1a970b7c5711fb249a5943c9fca36bc3cce0eab8740503a')
 
 build() {
     cd "${srcdir}/VieLotus-IM-${pkgver}"

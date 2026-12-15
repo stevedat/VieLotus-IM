@@ -2210,6 +2210,68 @@ if competing_imes:
     warnings += 1
     print(f"• Bộ gõ tiếng Việt khác    : ⚠ Phát hiện bộ gõ song song ({', '.join(sorted(set(competing_imes)))}) — chú ý tránh chuyển nhầm khi nhấn phím tắt đổi bộ gõ")
 
+# Electron / Chromium Wayland IME flag advisor (read-only /proc/*/cmdline scan)
+if session_type == "wayland" and os.path.isdir("/proc"):
+    _electron_bins = {
+        "code": "VS Code",
+        "code-oss": "Code - OSS",
+        "codium": "VSCodium",
+        "cursor": "Cursor",
+        "windsurf": "Windsurf",
+        "discord": "Discord",
+        "vesktop": "Vesktop",
+        "slack": "Slack",
+        "obsidian": "Obsidian",
+        "element-desktop": "Element",
+        "signal-desktop": "Signal",
+        "spotify": "Spotify",
+        "chromium": "Chromium",
+        "chromium-browser": "Chromium",
+        "google-chrome": "Google Chrome",
+        "google-chrome-stable": "Google Chrome",
+        "brave": "Brave",
+        "brave-browser": "Brave",
+        "vivaldi-bin": "Vivaldi",
+        "microsoft-edge": "Microsoft Edge",
+        "microsoft-edge-stable": "Microsoft Edge",
+    }
+    _missing_wl_ime = set()
+    for _pid in os.listdir("/proc"):
+        if not _pid.isdigit():
+            continue
+        try:
+            with open(f"/proc/{_pid}/cmdline", "rb") as _cf:
+                _raw = _cf.read(8192)
+            if not _raw:
+                continue
+            _argv = [a.decode("utf-8", errors="ignore") for a in _raw.split(b"\x00") if a]
+            if not _argv:
+                continue
+            _exe = os.path.basename(_argv[0]).lower()
+            _label = _electron_bins.get(_exe)
+            if not _label:
+                if _exe.startswith("electron"):
+                    _label = "Electron"
+                else:
+                    continue
+            if any(a.startswith("--type=") for a in _argv[1:]):
+                continue
+            _has_wl_ime = any(
+                a == "--enable-wayland-ime" or a.startswith("--wayland-text-input-version=")
+                for a in _argv[1:]
+            )
+            if not _has_wl_ime:
+                _missing_wl_ime.add(_label)
+        except OSError:
+            continue
+    if _missing_wl_ime:
+        warnings += 1
+        _apps_str = ", ".join(sorted(_missing_wl_ime))
+        print(f"• Cờ Wayland Electron/Web  : ⚠ Phát hiện app đang chạy thiếu --enable-wayland-ime ({_apps_str})")
+        print("  ↳ Giải pháp: Thêm '--enable-wayland-ime' và '--wayland-text-input-version=3' vào ~/.config/electron-flags.conf hoặc ~/.config/code-flags.conf rồi mở lại app.")
+    else:
+        print("• Cờ Wayland Electron/Web  : ✓ Không phát hiện Electron/Chromium đang chạy thiếu --enable-wayland-ime")
+
 print("----------------------------------------------------------------------")
 if errors == 0 and warnings == 0:
     print("✓ Kết luận: Hệ thống VieLotus hoạt động hoàn hảo (0 lỗi, 0 cảnh báo).")

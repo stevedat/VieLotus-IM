@@ -76,6 +76,31 @@ vielotus-settings --activate --set-default
 | **XFCE** (Xubuntu / Debian XFCE) | IBus or Fcitx5 | When `ibus-daemon` is active, `--activate` registers `vielotus` in IBus `preload-engines` and syncs `im-config -n ibus`. When using Fcitx5 on X11, `--activate` writes `GTK_IM_MODULE=fcitx`, `QT_IM_MODULE=fcitx`, `XMODIFIERS=@im=fcitx` and syncs `im-config -n fcitx5`. Log out and back in once after switching IM frameworks. |
 | **Cinnamon / MATE / Budgie** (Mint / Ubuntu / Debian) | IBus or Fcitx5 | Same as XFCE: `--activate` respects whichever daemon is active (`ibus-daemon` or `fcitx5`) to avoid dual-daemon conflicts. |
 | **LXQt** (Lubuntu / Debian LXQt) | Fcitx5 | Uses Fcitx5 with Qt5/Qt6 and GTK3/GTK4 frontends; run `vielotus-settings --activate --set-default` and log out/in once on X11. |
-| **Sway / Hyprland / COSMIC** | Fcitx5 | Native Wayland `text-input-v3` via `fcitx5`; run `vielotus-settings --activate --set-default`. |
+| **Sway / Hyprland / niri / COSMIC** | Fcitx5 | Native Wayland `text-input-v3` via `fcitx5`; run `vielotus-settings --activate --set-default` and see the Wayland compositor snippet below. |
+
+### 1-minute Wayland compositor setup (Hyprland, Sway, niri, COSMIC)
+
+Fcitx5 already implements Wayland `zwp_input_method_v2`, `zwp_virtual_keyboard_v1`, and `zwp_text_input_v3`, so `fcitx5-vielotus` runs natively on tiling compositors without needing `evdev` keyboard grabs or adding your user to the `input` group:
+
+1. **Autostart Fcitx5** in your compositor config (pick the line for your compositor):
+   ```sh
+   # Hyprland (~/.config/hypr/hyprland.conf):
+   exec-once = fcitx5 -d --replace
+
+   # Sway (~/.config/sway/config):
+   exec fcitx5 -d --replace
+
+   # niri (~/.config/niri/config.kdl):
+   spawn-at-startup "fcitx5" "-d" "--replace"
+   ```
+2. **Environment variables:** Keep `XMODIFIERS=@im=fcitx` (for XWayland apps) and avoid forcing `GTK_IM_MODULE=fcitx` / `QT_IM_MODULE=fcitx` globally so native GTK4/Qt6 clients talk directly over Wayland `text-input-v3`.
+3. **Electron & Chromium apps (VS Code, Cursor, Discord, Obsidian, Chrome):** Enable Wayland IME flags so they use `text-input-v3` instead of falling back to XWayland:
+   ```sh
+   # ~/.config/electron-flags.conf (and ~/.config/code-flags.conf for VS Code):
+   --ozone-platform-hint=auto
+   --enable-wayland-ime
+   --wayland-text-input-version=3
+   ```
+4. **Verify:** Run `vielotus-settings --doctor` — it checks Fcitx5 status and automatically warns if any running Electron/Chromium app is missing `--enable-wayland-ime`.
 
 For diagnostics, run `vielotus-settings --doctor`. See [Linux test status](TEST_STATUS.md) for CI and maintainer-reported manual results.

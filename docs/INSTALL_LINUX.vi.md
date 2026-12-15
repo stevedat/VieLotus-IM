@@ -76,6 +76,31 @@ vielotus-settings --activate --set-default
 | **XFCE** (Xubuntu / Debian XFCE) | IBus hoặc Fcitx5 | Nếu đang chạy `ibus-daemon`, `--activate` tự thêm `vielotus` vào `ibus` (`preload-engines`) và đồng bộ `im-config -n ibus`. Nếu dùng Fcitx5 trên X11, `--activate` thiết lập đủ `GTK_IM_MODULE=fcitx`, `QT_IM_MODULE=fcitx`, `XMODIFIERS=@im=fcitx` và `im-config -n fcitx5`. Đăng xuất/đăng nhập lại 1 lần sau khi đổi khung IM. |
 | **Cinnamon / MATE / Budgie** (Mint / Ubuntu / Debian) | IBus hoặc Fcitx5 | Giống XFCE: `--activate` tôn trọng daemon đang chạy (`ibus-daemon` hoặc `fcitx5`) và không tạo xung đột dual-daemon. |
 | **LXQt** (Lubuntu / Debian LXQt) | Fcitx5 | Khuyên dùng Fcitx5 kèm `fcitx5-frontend-qt5`/`qt6` và `gtk3`/`gtk4`; chạy `vielotus-settings --activate --set-default` rồi đăng xuất/đăng nhập lại 1 lần trên X11. |
-| **Sway / Hyprland / COSMIC** | Fcitx5 | Dùng Wayland `text-input-v3` qua `fcitx5`; chạy `vielotus-settings --activate --set-default`. |
+| **Sway / Hyprland / niri / COSMIC** | Fcitx5 | Dùng Wayland `text-input-v3` qua `fcitx5`; chạy `vielotus-settings --activate --set-default` và xem đoạn cấu hình nhanh bên dưới. |
+
+### Cấu hình nhanh 1 phút cho Hyprland, Sway, niri, COSMIC (Wayland `text-input-v3`)
+
+Fcitx5 đã cài sẵn `zwp_input_method_v2`, `zwp_virtual_keyboard_v1` và `zwp_text_input_v3`, nên `fcitx5-vielotus` chạy thuần Wayland trên các tiling compositor mà **không cần `evdev` grab hay thêm user vào nhóm `input`**:
+
+1. **Tự chạy Fcitx5** trong tệp cấu hình compositor (chọn đúng dòng cho compositor bạn dùng):
+   ```sh
+   # Hyprland (~/.config/hypr/hyprland.conf):
+   exec-once = fcitx5 -d --replace
+
+   # Sway (~/.config/sway/config):
+   exec fcitx5 -d --replace
+
+   # niri (~/.config/niri/config.kdl):
+   spawn-at-startup "fcitx5" "-d" "--replace"
+   ```
+2. **Biến môi trường:** Giữ `XMODIFIERS=@im=fcitx` (cho app XWayland) và không ép `GTK_IM_MODULE=fcitx` / `QT_IM_MODULE=fcitx` toàn cục để app GTK4/Qt6 nói chuyện trực tiếp qua Wayland `text-input-v3`.
+3. **Ứng dụng Electron & Chromium (VS Code, Cursor, Discord, Obsidian, Chrome):** Bật cờ Wayland IME để app dùng `text-input-v3` thay vì tụt về XWayland:
+   ```sh
+   # ~/.config/electron-flags.conf (và ~/.config/code-flags.conf cho VS Code):
+   --ozone-platform-hint=auto
+   --enable-wayland-ime
+   --wayland-text-input-version=3
+   ```
+4. **Kiểm tra:** Chạy `vielotus-settings --doctor` — công cụ sẽ tự phát hiện nếu có ứng dụng Electron/Chromium đang mở bị thiếu `--enable-wayland-ime`.
 
 Chẩn đoán môi trường bằng `vielotus-settings --doctor`. Xem [trạng thái kiểm thử Linux](TEST_STATUS.md).
