@@ -563,7 +563,13 @@ sync_im_config_x11() {
     if [ "${CUR_IM_CFG}" = "${TARGET_IM_CFG}" ]; then
         return 0
     fi
-    im-config -n "${TARGET_IM_CFG}" >/dev/null 2>&1 || true
+    # im-config 1.x (Debian sid/forky, Ubuntu 26.10+) renamed -n to -w;
+    # im-config 0.x (Debian 12/13, Ubuntu 22.04–26.04) uses -n.
+    if im-config -h 2>&1 | grep -Eq '(^|[[:space:]])-w([[:space:],<]|$)'; then
+        im-config -w "${TARGET_IM_CFG}" >/dev/null 2>&1 || im-config -n "${TARGET_IM_CFG}" >/dev/null 2>&1 || true
+    else
+        im-config -n "${TARGET_IM_CFG}" >/dev/null 2>&1 || im-config -w "${TARGET_IM_CFG}" >/dev/null 2>&1 || true
+    fi
 }
 
 write_fcitx5_addon_config() {
@@ -2169,7 +2175,7 @@ if os.path.isfile(xinputrc_path):
         if x_mode:
             if x_mode in ("none", "xim"):
                 warnings += 1
-                print(f"• Cấu hình im-config       : ⚠ ~/.xinputrc đang đặt 'run_im {x_mode}' (có thể chặn IBus/Fcitx5); khuyến nghị chạy 'im-config -n ibus' hoặc 'fcitx5'")
+                print(f"• Cấu hình im-config       : ⚠ ~/.xinputrc đang đặt 'run_im {x_mode}' (có thể chặn IBus/Fcitx5); khuyến nghị chạy 'im-config' hoặc 'vielotus-settings --activate --set-default'")
             elif (fcitx_up and not ibus_up and x_mode == "ibus") or (ibus_up and not fcitx_up and x_mode in ("fcitx", "fcitx5")):
                 warnings += 1
                 print(f"• Cấu hình im-config       : ⚠ ~/.xinputrc đặt 'run_im {x_mode}' nhưng tiến trình đang chạy lại khác — dễ gây xung đột sau khi đăng nhập lại")

@@ -69,8 +69,8 @@ These are regression-suite results, not a claim of error-free typing in every ap
 
 | Ecosystem | Current status | Channel & tracking |
 | :--- | :--- | :--- |
-| **Debian** | In `testing` (`forky`, `2.0.8-1`) & `unstable` (`sid`, `2.0.13-1`); `2.1.5-1` staged | [Debian Tracker](https://tracker.debian.org/pkg/vielotus) · [ITP #1152533](https://bugs.debian.org/1152533) |
-| **Ubuntu** | In `tenacious` (26.10) archive (`2.0.8-1` Release, `2.0.13-1` Proposed) + LTS PPA | [Ubuntu Archive](https://launchpad.net/ubuntu/+source/vielotus) · [PPA](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus) · [`language-selector` LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) |
+| **Debian** | In `testing` (`forky`, `2.0.8-1`) & `unstable` (`sid`, `2.0.13-1`); `2.1.5+dfsg-1` on Mentors | [Debian Tracker](https://tracker.debian.org/pkg/vielotus) · [Mentors](https://mentors.debian.net/package/vielotus/) · [ITP #1152533](https://bugs.debian.org/1152533) |
+| **Ubuntu** | In `tenacious` (26.10) archive (`2.0.13-1` Release) + LTS PPA | [Ubuntu Archive](https://launchpad.net/ubuntu/+source/vielotus) · [PPA](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus) · [`language-selector` LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) |
 | **Fedora** | Official package review submitted (`NEW`); Copr active (`F43–F45` & `Rawhide`, `x86_64`/`aarch64`) | [Bugzilla #2595314](https://bugzilla.redhat.com/show_bug.cgi?id=2595314) · [Copr `stevedat/vielotus`](https://copr.fedorainfracloud.org/coprs/stevedat/vielotus/) |
 | **Arch Linux** | Source `PKGBUILD` verified in CI (`makepkg` + KDE/GNOME Wayland checks) | [`CrossPlatform/packaging/arch`](CrossPlatform/packaging/arch/) |
 | **macOS (Homebrew)** | Notarized Developer ID cask (`v2.1.5` staged) | [`stevedat/homebrew-tap`](https://github.com/stevedat/homebrew-tap) (`brew install --cask stevedat/tap/vielotusim`) |

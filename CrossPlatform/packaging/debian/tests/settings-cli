@@ -621,11 +621,21 @@ def main():
             "#!/usr/bin/python3\n"
             "import json, os, sys\n"
             f"log_path = {imcfg_log_path!r}\n"
+            "v1 = os.environ.get('MOCK_IM_CONFIG_V1', '0') == '1'\n"
+            "if len(sys.argv) >= 2 and sys.argv[1] == '-h':\n"
+            "    if v1:\n"
+            "        print('  -w <input_method_name> Write the IM framework')\n"
+            "    else:\n"
+            "        print('  -n <input_method_name> Set the IM framework')\n"
+            "    sys.exit(0)\n"
             "with open(log_path, 'a', encoding='utf-8') as lf:\n"
             "    lf.write(json.dumps(sys.argv[1:]) + '\\n')\n"
-            "if len(sys.argv) >= 3 and sys.argv[1] == '-n':\n"
+            "expected_flag = '-w' if v1 else '-n'\n"
+            "if len(sys.argv) >= 3 and sys.argv[1] == expected_flag:\n"
             "    with open(os.path.join(os.environ['HOME'], '.xinputrc'), 'w', encoding='utf-8') as xf:\n"
             "        xf.write(f'run_im {sys.argv[2]}\\n')\n"
+            "    sys.exit(0)\n"
+            "sys.exit(1)\n"
         )
     os.chmod(imcfg_mock, 0o755)
 
@@ -667,7 +677,18 @@ def main():
     run_settings(script, ["--activate", "--set-default"], xub_env)
     with open(imcfg_log_path, "r", encoding="utf-8") as lf:
         im_calls_10a_def = [json.loads(ln) for ln in lf if ln.strip()]
-    assert ["-n", "ibus"] in im_calls_10a_def, f"10a --set-default expected im-config -n ibus on X11 Xubuntu: {im_calls_10a_def}"
+    assert ["-n", "ibus"] in im_calls_10a_def, f"10a --set-default expected im-config -n ibus on im-config 0.x: {im_calls_10a_def}"
+
+    # Verify im-config 1.x (-w) compatibility on X11 Xubuntu
+    os.remove(os.path.join(xub_home, ".xinputrc"))
+    open(imcfg_log_path, "w", encoding="utf-8").close()
+    xub_v1_env = dict(xub_env)
+    xub_v1_env["MOCK_IM_CONFIG_V1"] = "1"
+    run_settings(script, ["--activate", "--set-default"], xub_v1_env)
+    with open(imcfg_log_path, "r", encoding="utf-8") as lf:
+        im_calls_10a_v1 = [json.loads(ln) for ln in lf if ln.strip()]
+    assert ["-w", "ibus"] in im_calls_10a_v1, f"10a --set-default expected im-config -w ibus on im-config 1.x: {im_calls_10a_v1}"
+    assert os.path.isfile(os.path.join(xub_home, ".xinputrc")), "10a im-config 1.x (-w) did not write ~/.xinputrc"
 
     # 10b. Ubuntu Cinnamon, Ubuntu MATE, Ubuntu Budgie, Lubuntu with missing GNOME schema:
     #      none may crash on missing org.gnome.desktop.input-sources or touch GNOME sources
@@ -852,7 +873,7 @@ def main():
             im_calls_10f_plain = [json.loads(ln) for ln in lf if ln.strip()]
         assert im_calls_10f_plain == [], f"10f plain --activate unexpectedly ran im-config: {im_calls_10f_plain}"
 
-        # 10f-2. Explicit --activate --set-default configures X11 environment.d and im-config -n fcitx5
+        # 10f-2. Explicit --activate --set-default configures X11 environment.d and im-config (-n on 0.x, -w on 1.x)
         run_settings(script, ["--activate", "--set-default"], xfce_fc_env)
         assert os.path.isfile(envd_xfce), "10f --set-default XFCE X11 did not write environment.d/fcitx5-vielotus.conf"
         envd_txt = open(envd_xfce, "r", encoding="utf-8").read().splitlines()
@@ -861,7 +882,17 @@ def main():
         )
         with open(imcfg_log_path, "r", encoding="utf-8") as lf:
             im_calls_10f = [json.loads(ln) for ln in lf if ln.strip()]
-        assert ["-n", "fcitx5"] in im_calls_10f, f"10f --set-default XFCE X11 expected im-config -n fcitx5: {im_calls_10f}"
+        assert ["-n", "fcitx5"] in im_calls_10f, f"10f --set-default XFCE X11 expected im-config -n fcitx5 on 0.x: {im_calls_10f}"
+
+        os.remove(os.path.join(xfce_fc_home, ".xinputrc"))
+        open(imcfg_log_path, "w", encoding="utf-8").close()
+        xfce_fc_v1_env = dict(xfce_fc_env)
+        xfce_fc_v1_env["MOCK_IM_CONFIG_V1"] = "1"
+        run_settings(script, ["--activate", "--set-default"], xfce_fc_v1_env)
+        with open(imcfg_log_path, "r", encoding="utf-8") as lf:
+            im_calls_10f_v1 = [json.loads(ln) for ln in lf if ln.strip()]
+        assert ["-w", "fcitx5"] in im_calls_10f_v1, f"10f --set-default XFCE X11 expected im-config -w fcitx5 on 1.x: {im_calls_10f_v1}"
+        assert os.path.isfile(os.path.join(xfce_fc_home, ".xinputrc")), "10f im-config 1.x (-w) did not write ~/.xinputrc"
 
         # KDE Plasma 5 Wayland check (if fcitx5 desktop file exists on host)
         if os.path.isfile("/usr/share/applications/fcitx5-wayland-launcher.desktop") or os.path.isfile("/usr/share/applications/org.fcitx.Fcitx5.desktop"):

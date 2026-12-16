@@ -19,8 +19,9 @@ vielotus (2.1.5+dfsg-1) unstable; urgency=medium
     - vielotus-settings: refreshed GTK3 UI with UniKey/EVKey .txt macro sync
       and multi-DE handling; patch --activate via debian/patches so plain
       --activate only adds VieLotus without running im-config, writing
-      environment.d, or modifying kwinrc (and preserve explicit
-      VirtualKeyboardEnabled=false even under --set-default).
+      environment.d, or modifying kwinrc, preserve explicit
+      VirtualKeyboardEnabled=false even under --set-default, and support both
+      im-config 1.x (-w) and 0.x (-n) CLI interfaces.
 
  -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Wed, 16 Dec 2026 06:20:00 +0700
 
