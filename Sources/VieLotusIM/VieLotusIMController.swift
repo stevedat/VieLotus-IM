@@ -3925,8 +3925,9 @@ final class VieLotusIMController: IMKInputController {
         let settingsItem = NSMenuItem(
             title: L10n.tr("Cài đặt SenBoard...", "SenBoard Settings..."),
             action: #selector(openSettings(_:)),
-            keyEquivalent: ","
+            keyEquivalent: Preferences.shared.settingsMenuShortcut.keyEquivalent
         )
+        settingsItem.keyEquivalentModifierMask = Preferences.shared.settingsMenuShortcut.modifierMask
         settingsItem.target = self
         menu.addItem(settingsItem)
 

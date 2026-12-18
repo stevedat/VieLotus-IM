@@ -2147,6 +2147,23 @@ private struct MultilingualSettingsSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
+                        Text(prefs.tr("PHÍM TẮT MỞ CÀI ĐẶT SENBOARD (MENU BỘ GÕ)", "SETTINGS MENU SHORTCUT (INPUT MENU)"))
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.secondary)
+
+                        Picker("", selection: $prefs.settingsMenuShortcut) {
+                            ForEach(SettingsMenuShortcut.allCases) { shortcut in
+                                Text(shortcut.displayTitle(uiLanguage: prefs.resolvedUILanguage)).tag(shortcut)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.radioGroup)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
                         Text(prefs.tr("NHỚ NGÔN NGỮ THEO TỪNG ỨNG DỤNG", "PER-APP LANGUAGE MEMORY"))
                             .font(.system(size: 10, weight: .bold))
                             .foregroundColor(.secondary)
