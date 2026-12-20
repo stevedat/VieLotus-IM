@@ -1084,31 +1084,42 @@ static gboolean ibus_vielotus_engine_process_key_event(
                                               self->purpose != IBUS_INPUT_PURPOSE_TERMINAL;
                     if (can_direct_sur_del) {
                         size_t sur_cp = vl_utf8_codepoint_count(sur_str);
-                        if (del_offset == -(int32_t)del_len && del_len > 0 &&
-                            cursor_pos >= del_len && (size_t)cursor_pos <= sur_cp) {
-                            const char *slice_start = vl_utf8_offset_ptr(sur_str, (size_t)(cursor_pos - del_len));
-                            const char *slice_end = vl_utf8_offset_ptr(sur_str, (size_t)cursor_pos);
-                            size_t sl_bytes = (size_t)(slice_end - slice_start);
-                            char prev_slice[VL_SHADOW_MAX];
-                            if (sl_bytes >= sizeof(prev_slice)) sl_bytes = sizeof(prev_slice) - 1;
-                            memcpy(prev_slice, slice_start, sl_bytes);
-                            prev_slice[sl_bytes] = '\0';
-                            vl_tier1_probe_arm(
-                                &self->tier1_probe,
-                                prev_slice,
-                                (int)del_len,
-                                commit_buf,
-                                self->core.shadow,
-                                now_us,
-                                self->sur_cache.seq
-                            );
-                            self->sur_guard.expect_updates = true;
-                            self->sur_guard.last_key_time_us = now_us;
-                            ibus_engine_delete_surrounding_text(engine, (gint)del_offset, (guint)del_len);
-                            if (commit_buf[0] != '\0') {
-                                emit_commit_text(self, commit_buf);
+                        if (del_len > 0 && del_offset <= 0 &&
+                            del_offset >= -(int32_t)del_len) {
+                            uint32_t left_del = (uint32_t)(-del_offset);
+                            uint32_t right_del = del_len - left_del;
+                            if (cursor_pos >= left_del &&
+                                (size_t)cursor_pos + (size_t)right_del <= sur_cp) {
+                                if (right_del == 0) {
+                                    const char *slice_start = vl_utf8_offset_ptr(sur_str, (size_t)(cursor_pos - del_len));
+                                    const char *slice_end = vl_utf8_offset_ptr(sur_str, (size_t)cursor_pos);
+                                    size_t sl_bytes = (size_t)(slice_end - slice_start);
+                                    char prev_slice[VL_SHADOW_MAX];
+                                    if (sl_bytes >= sizeof(prev_slice)) sl_bytes = sizeof(prev_slice) - 1;
+                                    memcpy(prev_slice, slice_start, sl_bytes);
+                                    prev_slice[sl_bytes] = '\0';
+                                    vl_tier1_probe_arm(
+                                        &self->tier1_probe,
+                                        prev_slice,
+                                        (int)del_len,
+                                        commit_buf,
+                                        self->core.shadow,
+                                        now_us,
+                                        self->sur_cache.seq
+                                    );
+                                } else {
+                                    /* Cross-cursor replacement (`h|oa` + `f` -> `hòa`) spans right of
+                                     * the caret, so disarm left-only Tier-1 probe expectations. */
+                                    self->tier1_probe.probe_pending = false;
+                                }
+                                self->sur_guard.expect_updates = true;
+                                self->sur_guard.last_key_time_us = now_us;
+                                ibus_engine_delete_surrounding_text(engine, (gint)del_offset, (guint)del_len);
+                                if (commit_buf[0] != '\0') {
+                                    emit_commit_text(self, commit_buf);
+                                }
+                                return TRUE;
                             }
-                            return TRUE;
                         }
                     }
                     if (del_offset == -(int32_t)del_len && del_len > 0) {
@@ -1736,19 +1747,39 @@ static int run_self_test(void) {
         return 1;
     }
 
-    /* 3. PresentationRules */
+    /* 3. PresentationRules (raw, toolkit-prefixed, Snap, Flatpak reverse-DNS leaf) */
     vl_presentation_rules_t rules;
     vl_presentation_rules_init(&rules);
     vl_presentation_rules_parse_text(&rules,
+        "org.mozilla.firefox: directReplacement\n"
         "*remmina*: passthrough\n"
-        "org.mozilla.*: directReplacement\n"
         "code: passthrough\n"
+        "zen: directReplacement\n"
+        "librewolf-community: directReplacement\n"
+        "firefox-esr: markedText\n"
+        "bin: passthrough\n"
     );
     if (vl_presentation_rules_resolve(&rules, "gtk-im:org.remmina.Remmina") != VL_PRESENTATION_PASSTHROUGH ||
         vl_presentation_rules_resolve(&rules, "org.mozilla.firefox") != VL_PRESENTATION_DIRECT_REPLACEMENT ||
+        vl_presentation_rules_resolve(&rules, "gtk4-im:org.mozilla.firefox.desktop") != VL_PRESENTATION_DIRECT_REPLACEMENT ||
+        vl_presentation_rules_resolve(&rules, "com.visualstudio.code") != VL_PRESENTATION_PASSTHROUGH ||
+        vl_presentation_rules_resolve(&rules, "gtk3-im:snap.code.code.desktop") != VL_PRESENTATION_PASSTHROUGH ||
+        vl_presentation_rules_resolve(&rules, "app.zen_browser.zen") != VL_PRESENTATION_DIRECT_REPLACEMENT ||
+        vl_presentation_rules_resolve(&rules, "io.gitlab.librewolf-community") != VL_PRESENTATION_DIRECT_REPLACEMENT ||
+        vl_presentation_rules_resolve(&rules, "gtk3-im:/usr/lib/firefox-esr/firefox-esr") != VL_PRESENTATION_MARKED_TEXT ||
+        vl_presentation_rules_resolve(&rules, "soffice.bin") != VL_PRESENTATION_AUTOMATIC ||
+        vl_presentation_rules_resolve(&rules, "org.libreoffice.soffice.bin") != VL_PRESENTATION_AUTOMATIC ||
         vl_presentation_rules_resolve(&rules, "nautilus") != VL_PRESENTATION_AUTOMATIC) {
         fprintf(stderr, "[FAIL] typing-modes.yml PresentationRules check failed\n");
         return 1;
+    }
+    {
+        char norm[128];
+        if (!vl_normalize_linux_app_id("gtk3-im:firefox_firefox.desktop", norm, sizeof(norm)) ||
+            strcmp(norm, "firefox") != 0) {
+            fprintf(stderr, "[FAIL] vl_normalize_linux_app_id Snap dedup failed: '%s'\n", norm);
+            return 1;
+        }
     }
 
     /* 4. config.env atomic merge round-trip + DIRECT_BS_BACKEND / NIDO_BS_BACKEND */
@@ -1871,6 +1902,16 @@ static int run_self_test(void) {
                 &st, 'f', "chao", 4, 4, &del_off, &del_len, commit_buf, sizeof(commit_buf)) ||
             del_off != -2 || del_len != 2 || strcmp(commit_buf, "ào") != 0) {
             fprintf(stderr, "[FAIL] End-of-word adoption chao| + f -> chào| failed\n");
+            ok = false;
+        }
+        vl_direct_core_reset(&st);
+        if (!vl_direct_try_adopt_surrounding_modifier(
+                &st, 'f', "hoa", 1, 1, &del_off, &del_len, commit_buf, sizeof(commit_buf)) ||
+            del_off != -1 || del_len != 3 ||
+            (strcmp(commit_buf, "hòa") != 0 && strcmp(commit_buf, "hoà") != 0) ||
+            strcmp(st.shadow, commit_buf) != 0) {
+            fprintf(stderr, "[FAIL] Cross-cursor adoption h|oa + f -> hòa/hoà failed (off=%d len=%u buf='%s')\n",
+                    del_off, del_len, commit_buf);
             ok = false;
         }
         vl_direct_core_reset(&st);

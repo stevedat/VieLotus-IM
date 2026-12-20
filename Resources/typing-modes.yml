@@ -36,9 +36,11 @@
 #     3. the SwiftPM resource bundle (CLI, tests, library consumers)
 #   Linux (IBus & Fcitx5):
 #     1. ~/.config/vielotus/typing-modes.yml
-#        (matches both raw client IDs and canonical IDs with toolkit prefixes
-#         like `gtk4-im:` / `qt6-im:`, `.desktop` suffixes, and Snap duplicates
-#         like `firefox_firefox` stripped automatically)
+#        (matches raw client IDs, canonical IDs with toolkit prefixes like
+#         `gtk4-im:` / `qt6-im:`, `.desktop` suffixes, and Snap duplicates like
+#         `firefox_firefox` stripped, plus Flatpak reverse-DNS short leaf names
+#         such as `firefox` for `org.mozilla.firefox` or `code` for
+#         `com.visualstudio.code`)
 #     2. /usr/share/ibus-vielotus/typing-modes.yml or /usr/share/fcitx5/vielotus/typing-modes.yml
 #     3. /usr/share/vielotus/typing-modes.yml
 #

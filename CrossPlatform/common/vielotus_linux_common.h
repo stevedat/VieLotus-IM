@@ -1453,6 +1453,50 @@ static inline VL_COMMON_UNUSED bool vl_normalize_linux_app_id(
     return true;
 }
 
+/* Extract the short application leaf from a normalized D-Bus / Flatpak
+ * reverse-DNS identifier (requiring at least two dots, e.g.
+ * `org.mozilla.firefox` -> `firefox`, `com.visualstudio.code` -> `code`,
+ * `app.zen_browser.zen` -> `zen`), while ignoring generic executable/file
+ * suffixes (`bin`, `exe`, `app`, `sh`, `desktop`, `client`) and plain
+ * single-dot filenames (`soffice.bin`). */
+static inline VL_COMMON_UNUSED bool vl_extract_reverse_dns_leaf(
+    const char *norm_id,
+    char *out,
+    size_t cap
+) {
+    if (!out || cap == 0) return false;
+    out[0] = '\0';
+    if (!norm_id || norm_id[0] == '\0') return false;
+
+    size_t dot_count = 0;
+    const char *last_dot = NULL;
+    for (const char *p = norm_id; *p != '\0'; p++) {
+        if (*p == '/' || *p == ':' || *p == ' ') return false;
+        if (*p == '.') {
+            dot_count++;
+            last_dot = p;
+        }
+    }
+    if (dot_count < 2 || !last_dot || last_dot[1] == '\0') {
+        return false;
+    }
+    const char *leaf = last_dot + 1;
+    size_t leaf_len = strlen(leaf);
+    if (leaf_len < 2) return false;
+    if (strcmp(leaf, "bin") == 0 ||
+        strcmp(leaf, "exe") == 0 ||
+        strcmp(leaf, "app") == 0 ||
+        strcmp(leaf, "sh") == 0 ||
+        strcmp(leaf, "desktop") == 0 ||
+        strcmp(leaf, "client") == 0) {
+        return false;
+    }
+    if (leaf_len >= cap) leaf_len = cap - 1;
+    memcpy(out, leaf, leaf_len);
+    out[leaf_len] = '\0';
+    return true;
+}
+
 static inline VL_COMMON_UNUSED vl_presentation_mode_t vl_presentation_rules_resolve(
     const vl_presentation_rules_t *rules,
     const char *app_id
@@ -1468,15 +1512,22 @@ static inline VL_COMMON_UNUSED vl_presentation_mode_t vl_presentation_rules_reso
     lower_id[i] = '\0';
 
     char norm_id[256];
-    bool has_norm = vl_normalize_linux_app_id(app_id, norm_id, sizeof(norm_id)) &&
-                    strcmp(norm_id, lower_id) != 0;
+    bool has_norm = vl_normalize_linux_app_id(app_id, norm_id, sizeof(norm_id));
+    bool match_norm = has_norm && strcmp(norm_id, lower_id) != 0;
+
+    char leaf_id[128];
+    const char *leaf_src = has_norm ? norm_id : lower_id;
+    bool match_leaf = vl_extract_reverse_dns_leaf(leaf_src, leaf_id, sizeof(leaf_id)) &&
+                      strcmp(leaf_id, lower_id) != 0 &&
+                      (!has_norm || strcmp(leaf_id, norm_id) != 0);
 
     /* Single first-match-wins pass over rules so a specific rule matching the
-     * canonical ID always takes precedence over a later wildcard rule matching
-     * the raw toolkit-prefixed string. */
+     * canonical ID or reverse-DNS leaf always takes precedence over a later
+     * broad wildcard rule matching the raw toolkit-prefixed string. */
     for (size_t r = 0; r < rules->count; r++) {
         if (vl_presentation_rule_matches(rules->items[r].key, lower_id) ||
-            (has_norm && vl_presentation_rule_matches(rules->items[r].key, norm_id))) {
+            (match_norm && vl_presentation_rule_matches(rules->items[r].key, norm_id)) ||
+            (match_leaf && vl_presentation_rule_matches(rules->items[r].key, leaf_id))) {
             return rules->items[r].mode;
         }
     }

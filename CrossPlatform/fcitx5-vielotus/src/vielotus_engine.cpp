@@ -983,36 +983,45 @@ void VieLotusState::onKeyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent
                             !surCaps.test(CapabilityFlag::Terminal);
                         if (canDirectSurDel) {
                             const size_t surCp = vl_utf8_codepoint_count(surStr);
-                            if (delOffset == -static_cast<int32_t>(delLen) &&
-                                delLen > 0 &&
-                                cursorPos >= delLen &&
-                                static_cast<size_t>(cursorPos) <= surCp) {
-                                const char *sliceStart = vl_utf8_offset_ptr(surStr, static_cast<size_t>(cursorPos - delLen));
-                                const char *sliceEnd = vl_utf8_offset_ptr(surStr, static_cast<size_t>(cursorPos));
-                                size_t slBytes = static_cast<size_t>(sliceEnd - sliceStart);
-                                char prevSlice[VL_SHADOW_MAX];
-                                if (slBytes >= sizeof(prevSlice)) {
-                                    slBytes = sizeof(prevSlice) - 1;
+                            if (delLen > 0 && delOffset <= 0 &&
+                                delOffset >= -static_cast<int32_t>(delLen)) {
+                                const uint32_t leftDel = static_cast<uint32_t>(-delOffset);
+                                const uint32_t rightDel = delLen - leftDel;
+                                if (cursorPos >= leftDel &&
+                                    static_cast<size_t>(cursorPos) + static_cast<size_t>(rightDel) <= surCp) {
+                                    if (rightDel == 0) {
+                                        const char *sliceStart = vl_utf8_offset_ptr(surStr, static_cast<size_t>(cursorPos - delLen));
+                                        const char *sliceEnd = vl_utf8_offset_ptr(surStr, static_cast<size_t>(cursorPos));
+                                        size_t slBytes = static_cast<size_t>(sliceEnd - sliceStart);
+                                        char prevSlice[VL_SHADOW_MAX];
+                                        if (slBytes >= sizeof(prevSlice)) {
+                                            slBytes = sizeof(prevSlice) - 1;
+                                        }
+                                        std::memcpy(prevSlice, sliceStart, slBytes);
+                                        prevSlice[slBytes] = '\0';
+                                        vl_tier1_probe_arm(
+                                            &tier1Probe_,
+                                            prevSlice,
+                                            static_cast<int>(delLen),
+                                            commitBuf,
+                                            core_.shadow,
+                                            nowUs,
+                                            surCache_.seq
+                                        );
+                                    } else {
+                                        /* Cross-cursor replacement (`h|oa` + `f` -> `hòa`) spans right of
+                                         * the caret, so disarm left-only Tier-1 probe expectations. */
+                                        tier1Probe_.probe_pending = false;
+                                    }
+                                    surGuard_.expect_updates = true;
+                                    surGuard_.last_key_time_us = nowUs;
+                                    ic_->deleteSurroundingText(delOffset, delLen);
+                                    if (commitBuf[0] != '\0') {
+                                        emitCommitText(commitBuf);
+                                    }
+                                    keyEvent.filterAndAccept();
+                                    return;
                                 }
-                                std::memcpy(prevSlice, sliceStart, slBytes);
-                                prevSlice[slBytes] = '\0';
-                                vl_tier1_probe_arm(
-                                    &tier1Probe_,
-                                    prevSlice,
-                                    static_cast<int>(delLen),
-                                    commitBuf,
-                                    core_.shadow,
-                                    nowUs,
-                                    surCache_.seq
-                                );
-                                surGuard_.expect_updates = true;
-                                surGuard_.last_key_time_us = nowUs;
-                                ic_->deleteSurroundingText(delOffset, delLen);
-                                if (commitBuf[0] != '\0') {
-                                    emitCommitText(commitBuf);
-                                }
-                                keyEvent.filterAndAccept();
-                                return;
                             }
                         }
                         if (delOffset == -static_cast<int32_t>(delLen) && delLen > 0) {
