@@ -115,10 +115,10 @@ jobs:
             sleep 10
           done
 
-      - name: Run C++20 Engine, C-ABI & TSF Lifecycle Regression Suite (9,091 cases)
+      - name: Run C++20 Engine, C-ABI, TSF & ASan/UBSan/LSan Fuzz Suite (9,091 cases + 52K fuzz)
         run: |
-          ./scripts/test_windows_engine.sh
-          rm -rf .build/windows-lab
+          ./scripts/test_windows_engine.sh --sanitize
+          rm -rf .build/windows-lab .build/windows-lab-san
 
       - name: Build Debian Split Packages via dpkg-buildpackage (Zero Swift Dependency)
         run: |
