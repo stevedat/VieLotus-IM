@@ -2147,6 +2147,30 @@ private struct MultilingualSettingsSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
+                        Text(prefs.tr("PHÍM TẮT MỞ CÀI ĐẶT", "SETTINGS MENU SHORTCUT"))
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.secondary)
+
+                        Text(prefs.tr(
+                            "Mặc định tắt để giữ ⌘, cho cửa sổ Cài đặt của ứng dụng đang dùng.",
+                            "Disabled by default so ⌘, stays with the frontmost app's Settings."
+                        ))
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+
+                        Picker("", selection: $prefs.settingsMenuShortcut) {
+                            ForEach(SettingsMenuShortcut.allCases) { shortcut in
+                                Text(shortcut.displayTitle(uiLanguage: prefs.resolvedUILanguage)).tag(shortcut)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.radioGroup)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
                         Text(prefs.tr("NHỚ NGÔN NGỮ THEO TỪNG ỨNG DỤNG", "PER-APP LANGUAGE MEMORY"))
                             .font(.system(size: 10, weight: .bold))
                             .foregroundColor(.secondary)
@@ -2194,7 +2218,7 @@ private struct MultilingualSettingsSheet: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
         }
-        .frame(width: 520, height: 476)
+        .frame(width: 520, height: 556)
         .tint(brandAccent)
     }
 }

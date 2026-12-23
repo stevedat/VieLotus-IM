@@ -189,6 +189,46 @@ enum LanguageSwitchHotkey: String, CaseIterable, Identifiable, Sendable {
     #endif
 }
 
+enum SettingsMenuShortcut: String, CaseIterable, Identifiable, Sendable {
+    case disabled = "disabled"
+    case commandComma = "cmd_comma"
+    case optionCommandComma = "opt_cmd_comma"
+    case shiftCommandComma = "shift_cmd_comma"
+
+    var id: String { rawValue }
+
+    var keyEquivalent: String {
+        switch self {
+        case .disabled: return ""
+        case .commandComma, .optionCommandComma, .shiftCommandComma: return ","
+        }
+    }
+
+    #if os(macOS)
+    var modifierMask: NSEvent.ModifierFlags {
+        switch self {
+        case .disabled: return []
+        case .commandComma: return [.command]
+        case .optionCommandComma: return [.option, .command]
+        case .shiftCommandComma: return [.shift, .command]
+        }
+    }
+    #endif
+
+    func displayTitle(uiLanguage: ResolvedUILanguage) -> String {
+        switch self {
+        case .disabled:
+            return L10n.tr("Tắt phím tắt", "Disabled", language: uiLanguage)
+        case .commandComma:
+            return "⌘, (Command + ,)"
+        case .optionCommandComma:
+            return "⌥⌘, (Option + Command + ,)"
+        case .shiftCommandComma:
+            return "⇧⌘, (Shift + Command + ,)"
+        }
+    }
+}
+
 final class Preferences: ObservableObject {
     static let shared = Preferences()
     static let localPreferencesChangedNotification = Notification.Name("org.vielotus.inputmethod.localPreferencesChanged")
@@ -223,6 +263,7 @@ final class Preferences: ObservableObject {
         static let latinAutoAccentEnabled = "VieLotusIM.latinAutoAccentEnabled"
         static let enabledDesktopLanguages = "VieLotusIM.enabledDesktopLanguages"
         static let languageSwitchHotkey = "VieLotusIM.languageSwitchHotkey"
+        static let settingsMenuShortcut = "VieLotusIM.settingsMenuShortcut"
         static let rememberLanguagePerApp = "VieLotusIM.rememberLanguagePerApp"
         static let appLanguageMap = "VieLotusIM.appLanguageMap"
         static let uiLanguage = UILanguagePreference.userDefaultsKey
@@ -483,6 +524,13 @@ final class Preferences: ObservableObject {
         didSet {
             guard !isReloading else { return }
             writeAppPreference(languageSwitchHotkey.rawValue, forKey: Key.languageSwitchHotkey)
+        }
+    }
+
+    @Published var settingsMenuShortcut: SettingsMenuShortcut {
+        didSet {
+            guard !isReloading else { return }
+            writeAppPreference(settingsMenuShortcut.rawValue, forKey: Key.settingsMenuShortcut)
         }
     }
 
@@ -780,6 +828,8 @@ final class Preferences: ObservableObject {
         self.enabledDesktopLanguages = Self.normalizeEnabledLanguages(parsedEnabledLangs)
         let rawHotkey = Self.readAppPreference(Key.languageSwitchHotkey, as: String.self, defaults: storageDefaults, usesStandardDefaults: isStandard)
         self.languageSwitchHotkey = rawHotkey.flatMap(LanguageSwitchHotkey.init(rawValue:)) ?? .ctrlShiftL
+        let rawSettingsShortcut = Self.readAppPreference(Key.settingsMenuShortcut, as: String.self, defaults: storageDefaults, usesStandardDefaults: isStandard)
+        self.settingsMenuShortcut = rawSettingsShortcut.flatMap(SettingsMenuShortcut.init(rawValue:)) ?? .disabled
         self.rememberLanguagePerApp = Self.readAppPreference(Key.rememberLanguagePerApp, as: Bool.self, defaults: storageDefaults, usesStandardDefaults: isStandard) ?? false
         let rawAppMap = Self.readAppPreference(Key.appLanguageMap, as: [String: String].self, defaults: storageDefaults, usesStandardDefaults: isStandard) ?? [:]
         self.appLanguageMap = Self.sanitizeAppLanguageMap(
@@ -924,6 +974,11 @@ final class Preferences: ObservableObject {
         let resolvedHotkey = rawHotkey.flatMap(LanguageSwitchHotkey.init(rawValue:)) ?? .ctrlShiftL
         if self.languageSwitchHotkey != resolvedHotkey {
             self.languageSwitchHotkey = resolvedHotkey
+        }
+        let rawSettingsShortcut = readAppPreference(Key.settingsMenuShortcut, as: String.self)
+        let resolvedSettingsShortcut = rawSettingsShortcut.flatMap(SettingsMenuShortcut.init(rawValue:)) ?? .disabled
+        if self.settingsMenuShortcut != resolvedSettingsShortcut {
+            self.settingsMenuShortcut = resolvedSettingsShortcut
         }
         let resolvedRemember = readAppPreference(Key.rememberLanguagePerApp, as: Bool.self) ?? false
         if self.rememberLanguagePerApp != resolvedRemember {
