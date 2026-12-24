@@ -20,6 +20,7 @@ set(SOURCES
     src/ClassFactory.cpp
     src/EditSession.cpp
     src/LangBarButton.cpp
+    src/LanguageSwitchHud.cpp
     src/VieLotusTIP.cpp
     src/Register.cpp
     src/dllmain.cpp

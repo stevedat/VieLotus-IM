@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Globals.h"
+#include "LanguageSwitchHud.h"
 #include "TsfGameGuardLogic.h"
 #if defined(VIELOTUS_EMBEDDED_ENGINE)
 #include "WindowsNativeEngine.h"
@@ -75,6 +76,7 @@ public:
     bool IsSmartBilingual() const { return m_smartBilingual; }
     uint32_t GetTypingLanguage() const { return m_typingLanguage; }
     uint32_t GetEnabledLanguagesMask() const { return m_enabledLanguagesMask; }
+    uint32_t GetToggleHotkeyMode() const { return m_toggleHotkeyMode; }
     bool IsLatinAutoAccent() const { return m_latinAutoAccent; }
     bool IsBypassedProcess() const { return m_isBypassed; }
     HWND GetFocusedContextWindow() const;
@@ -82,7 +84,7 @@ public:
     void ToggleVietnameseModeFromUi(ITfContext *pic = nullptr);
     void SetVietnameseModeFromUi(bool enable, ITfContext *pic = nullptr);
     void SetTypingLanguageFromUi(uint32_t typingLanguage, ITfContext *pic = nullptr);
-    void CycleNextLanguageFromUi(ITfContext *pic = nullptr);
+    void CycleNextLanguageFromUi(ITfContext *pic = nullptr, bool showHud = false);
     void SetSmartBilingualFromUi(bool enabled);
     void SetLatinAutoAccentFromUi(bool enabled);
     void ConvertClipboardFromUi(uint32_t charsetMode);
@@ -97,6 +99,7 @@ private:
     DWORD m_dwProfileNotifySinkCookie{TF_INVALID_COOKIE};
     bool m_advisedFunctionProvider{false};
     CLangBarItemButton *m_pLangBarButton{nullptr};
+    LanguageSwitchHud m_langHud{};
 
     vielotus_session_t m_session{nullptr};
 #if defined(VIELOTUS_EMBEDDED_ENGINE)

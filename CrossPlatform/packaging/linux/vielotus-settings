@@ -92,9 +92,10 @@ DIRECT_BS_DELAY_US="22000"
 AUTOSTART="false"
 UI_LANGUAGE="auto"
 TYPING_LANGUAGE="vi"
-ENABLED_LANGUAGES="vi"
+ENABLED_LANGUAGES="vi,en"
 LATIN_AUTO_ACCENT="true"
 LANGUAGE_SWITCH_HOTKEY="ctrl_shift_l"
+PER_APP_LANGUAGE_MEMORY="false"
 
 vl_cli_is_en() {
     case "${UI_LANGUAGE:-auto}" in
@@ -250,7 +251,7 @@ load_config() {
                 if [ -n "${_clean_langs}" ]; then
                     ENABLED_LANGUAGES="${_clean_langs}"
                 else
-                    ENABLED_LANGUAGES="vi"
+                    ENABLED_LANGUAGES="vi,en"
                 fi
                 ;;
             LATIN_AUTO_ACCENT)
@@ -265,6 +266,12 @@ load_config() {
                     alt_shift_space|ALT_SHIFT_SPACE) LANGUAGE_SWITCH_HOTKEY="alt_shift_space" ;;
                     ctrl_shift_space|CTRL_SHIFT_SPACE) LANGUAGE_SWITCH_HOTKEY="ctrl_shift_space" ;;
                     *) LANGUAGE_SWITCH_HOTKEY="ctrl_shift_l" ;;
+                esac
+                ;;
+            PER_APP_LANGUAGE_MEMORY)
+                case "${val}" in
+                    true|True|TRUE|1) PER_APP_LANGUAGE_MEMORY="true" ;;
+                    *) PER_APP_LANGUAGE_MEMORY="false" ;;
                 esac
                 ;;
         esac
@@ -293,7 +300,8 @@ merge_save_config_env() {
             "${DIRECT_BS_BACKEND}" \
             "${DIRECT_BS_DELAY_US}" \
             "${EXTENDED_TELEX_W}" \
-            "${LANGUAGE_SWITCH_HOTKEY}" <<'MERGE_PYEOF'
+            "${LANGUAGE_SWITCH_HOTKEY}" \
+            "${PER_APP_LANGUAGE_MEMORY}" <<'MERGE_PYEOF'
 import os, sys, tempfile
 
 cfg_path = sys.argv[1]
@@ -316,6 +324,7 @@ ordered_keys = [
     ("ENABLED_LANGUAGES", sys.argv[14]),
     ("LATIN_AUTO_ACCENT", sys.argv[15]),
     ("LANGUAGE_SWITCH_HOTKEY", sys.argv[19] if len(sys.argv) > 19 else "ctrl_shift_l"),
+    ("PER_APP_LANGUAGE_MEMORY", sys.argv[20] if len(sys.argv) > 20 else "false"),
 ]
 updates = dict(ordered_keys)
 seen = set()
@@ -363,7 +372,7 @@ MERGE_PYEOF
         (
             umask 077
             if [ -f "${CONFIG_FILE}" ]; then
-                grep -v -E '^[[:space:]]*(INPUT_METHOD|GRAMMAR_PROFILE|SMART_BILINGUAL|MODERN_ORTHOGRAPHY|QUICK_TELEX|EXTENDED_TELEX_W|RELAXED_CODA|MACRO_ENABLED|DEVELOPER_MODE|PREEDIT_UNDERLINE|DIRECT_BS_BACKEND|DIRECT_BS_DELAY_US|NIDO_BS_BACKEND|NIDO_BS_DELAY_US|AUTOSTART|UI_LANGUAGE|TYPING_LANGUAGE|ENABLED_LANGUAGES|LATIN_AUTO_ACCENT|LANGUAGE_SWITCH_HOTKEY)[[:space:]]*=' "${CONFIG_FILE}" > "${TMP_ENV}" 2>/dev/null || : > "${TMP_ENV}"
+                grep -v -E '^[[:space:]]*(INPUT_METHOD|GRAMMAR_PROFILE|SMART_BILINGUAL|MODERN_ORTHOGRAPHY|QUICK_TELEX|EXTENDED_TELEX_W|RELAXED_CODA|MACRO_ENABLED|DEVELOPER_MODE|PREEDIT_UNDERLINE|DIRECT_BS_BACKEND|DIRECT_BS_DELAY_US|NIDO_BS_BACKEND|NIDO_BS_DELAY_US|AUTOSTART|UI_LANGUAGE|TYPING_LANGUAGE|ENABLED_LANGUAGES|LATIN_AUTO_ACCENT|LANGUAGE_SWITCH_HOTKEY|PER_APP_LANGUAGE_MEMORY)[[:space:]]*=' "${CONFIG_FILE}" > "${TMP_ENV}" 2>/dev/null || : > "${TMP_ENV}"
             else
                 : > "${TMP_ENV}"
             fi
@@ -386,6 +395,7 @@ TYPING_LANGUAGE="${TYPING_LANGUAGE}"
 ENABLED_LANGUAGES="${ENABLED_LANGUAGES}"
 LATIN_AUTO_ACCENT="${LATIN_AUTO_ACCENT}"
 LANGUAGE_SWITCH_HOTKEY="${LANGUAGE_SWITCH_HOTKEY}"
+PER_APP_LANGUAGE_MEMORY="${PER_APP_LANGUAGE_MEMORY}"
 ENV_EOF
             mv -f "${TMP_ENV}" "${CONFIG_FILE}"
         )
@@ -2461,6 +2471,7 @@ CANONICAL_KEYS = (
     "ENABLED_LANGUAGES",
     "LATIN_AUTO_ACCENT",
     "LANGUAGE_SWITCH_HOTKEY",
+    "PER_APP_LANGUAGE_MEMORY",
 )
 
 ALL_LANG_CODES = ("vi", "en", "es", "pt", "fr", "de", "id", "it")
@@ -2534,7 +2545,7 @@ def normalize_enabled_languages(raw_csv, active_lang=None):
     return ",".join(ordered) if ordered else "vi"
 
 def enabled_languages_list(raw_csv=None, active_lang=None):
-    csv_val = cfg.get("ENABLED_LANGUAGES", "vi") if raw_csv is None else raw_csv
+    csv_val = cfg.get("ENABLED_LANGUAGES", "vi,en") if raw_csv is None else raw_csv
     act_val = cfg.get("TYPING_LANGUAGE", "vi") if active_lang is None else active_lang
     norm = normalize_enabled_languages(csv_val, act_val)
     return [c for c in norm.split(",") if c in ALL_LANG_CODES]
@@ -2712,9 +2723,10 @@ def reload_cfg_from_disk():
         "AUTOSTART": "false",
         "UI_LANGUAGE": "auto",
         "TYPING_LANGUAGE": "vi",
-        "ENABLED_LANGUAGES": "vi",
+        "ENABLED_LANGUAGES": "vi,en",
         "LATIN_AUTO_ACCENT": "true",
         "LANGUAGE_SWITCH_HOTKEY": "ctrl_shift_l",
+        "PER_APP_LANGUAGE_MEMORY": "false",
     }
     cfg.update(defaults)
     if os.path.exists(config_path):
@@ -2729,7 +2741,7 @@ def reload_cfg_from_disk():
     cfg["GRAMMAR_PROFILE"] = "sen_flex" if cfg.get("GRAMMAR_PROFILE", "").lower() in ("sen_flex", "senflex") else "classic"
     cfg["UI_LANGUAGE"] = normalize_ui_language(cfg.get("UI_LANGUAGE", "auto"))
     cfg["TYPING_LANGUAGE"] = normalize_typing_language(cfg.get("TYPING_LANGUAGE", "vi"))
-    cfg["ENABLED_LANGUAGES"] = normalize_enabled_languages(cfg.get("ENABLED_LANGUAGES", "vi"), cfg["TYPING_LANGUAGE"])
+    cfg["ENABLED_LANGUAGES"] = normalize_enabled_languages(cfg.get("ENABLED_LANGUAGES", "vi,en"), cfg["TYPING_LANGUAGE"])
     _raw_hk = cfg.get("LANGUAGE_SWITCH_HOTKEY", "ctrl_shift_l").strip().lower()
     cfg["LANGUAGE_SWITCH_HOTKEY"] = _raw_hk if _raw_hk in ("ctrl_shift_l", "alt_shift_space", "ctrl_shift_space", "disabled") else "ctrl_shift_l"
     for bool_key, default_val in (
@@ -2743,6 +2755,7 @@ def reload_cfg_from_disk():
         ("PREEDIT_UNDERLINE", "false"),
         ("AUTOSTART", "false"),
         ("LATIN_AUTO_ACCENT", "true"),
+        ("PER_APP_LANGUAGE_MEMORY", "false"),
     ):
         raw_b = cfg.get(bool_key, default_val).strip().lower()
         if default_val == "true":
@@ -7225,7 +7238,7 @@ def on_toggle_latin_auto(*_):
 def on_select_typing_lang(lang_code):
     c = normalize_typing_language(lang_code)
     cfg["TYPING_LANGUAGE"] = c
-    cfg["ENABLED_LANGUAGES"] = normalize_enabled_languages(cfg.get("ENABLED_LANGUAGES", "vi"), c)
+    cfg["ENABLED_LANGUAGES"] = normalize_enabled_languages(cfg.get("ENABLED_LANGUAGES", "vi,en"), c)
     refresh_hero_cards()
     refresh_tile2()
     refresh_test_entry_placeholder()
@@ -7355,6 +7368,80 @@ def open_manage_langs_sheet(*_, auto_close=False):
     hk_title.set_margin_top(8)
     body.pack_start(hk_title, False, False, 0)
 
+    def _read_gsettings_val(schema, key):
+        if not shutil.which("gsettings"):
+            return ""
+        try:
+            r = subprocess.run(
+                ["gsettings", "get", schema, key],
+                capture_output=True, text=True, timeout=0.25,
+            )
+            return r.stdout.strip().lower() if r.returncode == 0 else ""
+        except Exception:
+            return ""
+
+    def _read_fcitx5_trigger_keys():
+        fc_path = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "fcitx5", "config")
+        if not os.path.isfile(fc_path):
+            return ""
+        in_trig = False
+        vals = []
+        try:
+            with open(fc_path, "r", encoding="utf-8", errors="ignore") as f:
+                for ln in f:
+                    s = ln.strip()
+                    if s.startswith("["):
+                        in_trig = (s.lower() == "[hotkey/triggerkeys]")
+                    elif in_trig and "=" in s:
+                        vals.append(s.split("=", 1)[1].strip().lower())
+        except Exception:
+            pass
+        return " ".join(vals)
+
+    _gnome_xkb = _read_gsettings_val("org.gnome.desktop.input-sources", "xkb-options")
+    _gnome_wm_sw = (
+        _read_gsettings_val("org.gnome.desktop.wm.keybindings", "switch-input-source") + " " +
+        _read_gsettings_val("org.gnome.desktop.wm.keybindings", "switch-input-source-backward")
+    )
+    _fcitx_triggers = _read_fcitx5_trigger_keys()
+
+    def _detect_hk_conflict(hk_key):
+        if hk_key == "disabled":
+            return None, None
+        def _has_conflict(k):
+            if k == "alt_shift_space":
+                if "grp:alt_shift_toggle" in _gnome_xkb or "grp:lalt_lshift_toggle" in _gnome_xkb:
+                    return tr("GNOME XKB đang chiếm Alt+Shift (grp:alt_shift_toggle)", "GNOME XKB intercepts Alt+Shift (grp:alt_shift_toggle)")
+                if "<alt><shift>space" in _gnome_wm_sw or "<shift><alt>space" in _gnome_wm_sw:
+                    return tr("Phím chuyển nguồn GNOME đang dùng Alt+Shift+Space", "GNOME switch-input-source uses Alt+Shift+Space")
+                if "alt+shift+space" in _fcitx_triggers or "shift+alt+space" in _fcitx_triggers:
+                    return tr("Fcitx5 TriggerKeys đang dùng Alt+Shift+Space", "Fcitx5 TriggerKeys uses Alt+Shift+Space")
+            elif k == "ctrl_shift_space":
+                if "grp:ctrl_shift_toggle" in _gnome_xkb or "grp:lctrl_lshift_toggle" in _gnome_xkb:
+                    return tr("GNOME XKB đang chiếm Ctrl+Shift (grp:ctrl_shift_toggle)", "GNOME XKB intercepts Ctrl+Shift (grp:ctrl_shift_toggle)")
+                if "<control><shift>space" in _gnome_wm_sw or "<primary><shift>space" in _gnome_wm_sw or "<shift><control>space" in _gnome_wm_sw:
+                    return tr("Phím chuyển nguồn GNOME đang dùng Ctrl+Shift+Space", "GNOME switch-input-source uses Ctrl+Shift+Space")
+                if "control+shift+space" in _fcitx_triggers or "shift+control+space" in _fcitx_triggers:
+                    return tr("Fcitx5 TriggerKeys đang dùng Ctrl+Shift+Space", "Fcitx5 TriggerKeys uses Ctrl+Shift+Space")
+            elif k == "ctrl_shift_l":
+                if "grp:ctrl_shift_toggle" in _gnome_xkb or "grp:lctrl_lshift_toggle" in _gnome_xkb:
+                    return tr("GNOME XKB đang chiếm Ctrl+Shift (grp:ctrl_shift_toggle)", "GNOME XKB intercepts Ctrl+Shift (grp:ctrl_shift_toggle)")
+                if "<control><shift>l" in _gnome_wm_sw or "<primary><shift>l" in _gnome_wm_sw:
+                    return tr("Phím tắt GNOME đang dùng Ctrl+Shift+L", "GNOME keybinding uses Ctrl+Shift+L")
+                if "control+shift+l" in _fcitx_triggers:
+                    return tr("Fcitx5 TriggerKeys đang dùng Ctrl+Shift+L", "Fcitx5 TriggerKeys uses Ctrl+Shift+L")
+            return None
+
+        reason = _has_conflict(hk_key)
+        if not reason:
+            return None, None
+        safe_alt = None
+        for cand in ("ctrl_shift_l", "alt_shift_space", "ctrl_shift_space"):
+            if cand != hk_key and not _has_conflict(cand):
+                safe_alt = cand
+                break
+        return reason, safe_alt
+
     hk_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
     hk_box.get_style_context().add_class("bento-card")
     cur_hk = cfg.get("LANGUAGE_SWITCH_HOTKEY", "ctrl_shift_l")
@@ -7364,11 +7451,55 @@ def open_manage_langs_sheet(*_, auto_close=False):
         ("ctrl_shift_space", "Ctrl+Shift+Space"),
         ("disabled", tr("Tắt phím tắt", "Disabled")),
     )
+    hk_label_map = dict(hk_options)
+    hk_radios = {}
+
+    conflict_banner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    conflict_banner.get_style_context().add_class("bento-card")
+    conflict_lbl = Gtk.Label()
+    conflict_lbl.set_xalign(0)
+    conflict_lbl.set_line_wrap(True)
+    conflict_fix_btn = Gtk.Button()
+    conflict_fix_btn.get_style_context().add_class("bento-btn-secondary")
+    conflict_target = {"key": None}
+
+    def _refresh_conflict_banner():
+        reason, safe_alt = _detect_hk_conflict(cfg.get("LANGUAGE_SWITCH_HOTKEY", "ctrl_shift_l"))
+        if reason:
+            conflict_lbl.set_markup(
+                f"<span size='7900' foreground='#D97706'>⚠ {GLib.markup_escape_text(reason)}</span>"
+            )
+            conflict_target["key"] = safe_alt
+            if safe_alt:
+                conflict_fix_btn.set_label(tr(f"Đổi sang {hk_label_map[safe_alt]}", f"Switch to {hk_label_map[safe_alt]}"))
+                conflict_fix_btn.set_no_show_all(False)
+                conflict_fix_btn.show()
+            else:
+                conflict_fix_btn.hide()
+                conflict_fix_btn.set_no_show_all(True)
+            conflict_banner.set_no_show_all(False)
+            conflict_banner.show_all()
+            if not safe_alt:
+                conflict_fix_btn.hide()
+        else:
+            conflict_banner.hide()
+            conflict_banner.set_no_show_all(True)
+
+    def _on_fix_conflict(*_):
+        target_k = conflict_target.get("key")
+        if target_k and target_k in hk_radios:
+            hk_radios[target_k].set_active(True)
+
+    conflict_fix_btn.connect("clicked", _on_fix_conflict)
+    conflict_banner.pack_start(conflict_lbl, True, True, 0)
+    conflict_banner.pack_end(conflict_fix_btn, False, False, 0)
+
     first_rb = None
     for hk_key, hk_label in hk_options:
         rb = Gtk.RadioButton.new_with_label_from_widget(first_rb, hk_label)
         if first_rb is None:
             first_rb = rb
+        hk_radios[hk_key] = rb
         rb.set_active(cur_hk == hk_key)
         def _on_hk_toggled(btn, key=hk_key):
             if btn.get_active() and cfg.get("LANGUAGE_SWITCH_HOTKEY", "ctrl_shift_l") != key:
@@ -7376,14 +7507,36 @@ def open_manage_langs_sheet(*_, auto_close=False):
                 refresh_section_headers()
                 refresh_footer_status()
                 save_current_config()
+            if btn.get_active():
+                _refresh_conflict_banner()
         rb.connect("toggled", _on_hk_toggled)
         hk_box.pack_start(rb, False, False, 0)
     body.pack_start(hk_box, False, False, 0)
+    body.pack_start(conflict_banner, False, False, 0)
+
+    per_app_row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    per_app_row.get_style_context().add_class("bento-card")
+    cb_per_app = Gtk.CheckButton(label=tr("Nhớ ngôn ngữ theo từng ứng dụng", "Remember language per app"))
+    cb_per_app.set_active(cfg.get("PER_APP_LANGUAGE_MEMORY", "false") == "true")
+    def _on_per_app_toggled(btn):
+        cfg["PER_APP_LANGUAGE_MEMORY"] = "true" if btn.get_active() else "false"
+        save_current_config()
+    cb_per_app.connect("toggled", _on_per_app_toggled)
+    per_app_sub = Gtk.Label()
+    per_app_sub.set_markup(
+        f"<span size='7600' foreground='{P['fg_secondary']}'>"
+        f"{tr('Tự động khôi phục VI/EN riêng cho từng app (Fcitx5 &amp; IBus hỗ trợ client ID).', 'Restore VI/EN separately per app (Fcitx5 &amp; IBus client ID).')}</span>"
+    )
+    per_app_sub.set_xalign(0)
+    per_app_sub.set_line_wrap(True)
+    per_app_row.pack_start(cb_per_app, False, False, 0)
+    per_app_row.pack_start(per_app_sub, False, False, 0)
+    body.pack_start(per_app_row, False, False, 0)
 
     hk_note = Gtk.Label()
     hk_note.set_markup(
         f"<span size='7800' foreground='{P['fg_secondary']}'>"
-        f"{tr('Chỉ kích hoạt khi bật từ 2 ngôn ngữ trở lên; khác với Super+Space của hệ thống.', 'Active only when 2+ languages are enabled; separate from desktop Super+Space.')}</span>"
+        f"{tr('Chỉ kích hoạt khi bật từ 2 ngôn ngữ trở lên; khác với Super+Space (đổi bộ gõ GNOME/Desktop).', 'Active only when 2+ languages are enabled; separate from desktop Super+Space.')}</span>"
     )
     hk_note.set_xalign(0)
     hk_note.set_line_wrap(True)
@@ -7399,6 +7552,7 @@ def open_manage_langs_sheet(*_, auto_close=False):
     vbox.pack_end(ftr, False, False, 0)
 
     dlg.show_all()
+    _refresh_conflict_banner()
     if auto_close:
         while Gtk.events_pending():
             Gtk.main_iteration_do(False)
@@ -9627,6 +9781,8 @@ case "${1:-}" in
         echo "TYPING_LANGUAGE=${TYPING_LANGUAGE}"
         echo "ENABLED_LANGUAGES=${ENABLED_LANGUAGES}"
         echo "LATIN_AUTO_ACCENT=${LATIN_AUTO_ACCENT}"
+        echo "LANGUAGE_SWITCH_HOTKEY=${LANGUAGE_SWITCH_HOTKEY}"
+        echo "PER_APP_LANGUAGE_MEMORY=${PER_APP_LANGUAGE_MEMORY}"
         echo "PACKAGE_CHANNEL=$(vl_package_channel)"
         exit 0
         ;;
@@ -10245,6 +10401,7 @@ CANONICAL_KEYS = (
     "ENABLED_LANGUAGES",
     "LATIN_AUTO_ACCENT",
     "LANGUAGE_SWITCH_HOTKEY",
+    "PER_APP_LANGUAGE_MEMORY",
 )
 cfg = {
     "INPUT_METHOD": "telex",
@@ -10262,9 +10419,10 @@ cfg = {
     "AUTOSTART": "false",
     "UI_LANGUAGE": "auto",
     "TYPING_LANGUAGE": "vi",
-    "ENABLED_LANGUAGES": "vi",
+    "ENABLED_LANGUAGES": "vi,en",
     "LATIN_AUTO_ACCENT": "true",
     "LANGUAGE_SWITCH_HOTKEY": "ctrl_shift_l",
+    "PER_APP_LANGUAGE_MEMORY": "false",
 }
 if os.path.exists(config_path):
     with open(config_path, "r", encoding="utf-8", errors="ignore") as f:

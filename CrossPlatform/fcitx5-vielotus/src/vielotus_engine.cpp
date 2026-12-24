@@ -343,10 +343,11 @@ void VieLotusState::applyConfig(bool isVni, bool forceResetIfModeChanged) {
     const bool wasVni = core_.is_vni;
     const int wasTypingLang = core_.typing_lang;
     const bool wasSmartBilingual = lastAppliedSmartBilingual_;
+    const int effTypingLang = engine_->resolveTypingLanguageForIc(ic_);
     core_.is_vni = isVni;
-    engine_->applyGlobalSettingsToSession(core_.session, isVni);
+    engine_->applyGlobalSettingsToSession(core_.session, isVni, effTypingLang);
     const vl_env_config_t &cfg = engine_->envConfig();
-    core_.typing_lang = vl_typing_lang_to_id(cfg.typing_language);
+    core_.typing_lang = effTypingLang;
     core_.developer_mode = cfg.developer_mode;
     if (!core_.developer_mode) {
         vl_dev_code_reset(&core_.dev_code);
@@ -911,9 +912,19 @@ void VieLotusState::onKeyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent
     const uint32_t uniCp = Key::keySymToUnicode(keyEvent.rawKey().sym());
     const uint32_t rawStateInt = static_cast<uint32_t>(states.toInteger());
 
-    /* Quick language cycle hotkey (active only when >= 2 languages enabled) */
+    const bool isVni = isVniEntryName(entry.uniqueName());
+
+    /* Quick language cycle hotkey (active only when >= 2 languages enabled).
+     * Reload config BEFORE matching so hotkey/language edits in vielotus-settings
+     * apply on the very first keypress without needing focus churn. */
     if (!core_.is_sensitive_field &&
-        core_.active_presentation_mode != VL_PRESENTATION_PASSTHROUGH) {
+        core_.active_presentation_mode != VL_PRESENTATION_PASSTHROUGH &&
+        (ctrlMod || altMod) &&
+        !vl_is_modifier_or_lock_keysym(keyval)) {
+        if (engine_->reloadIfChanged()) {
+            core_.active_presentation_mode = resolvePresentationMode();
+        }
+        syncConfigAndStatusIfStale(isVni, true);
         const vl_env_config_t &eCfg = engine_->envConfig();
         const uint32_t enabledMask =
             vl_parse_enabled_languages_mask(eCfg.enabled_languages) |
@@ -946,8 +957,6 @@ void VieLotusState::onKeyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent
         }
         flushPendingNow(true);
     }
-
-    const bool isVni = isVniEntryName(entry.uniqueName());
 
     if (!vl_is_modifier_or_lock_keysym(keyval)) {
         const int64_t nowUs = vl_monotonic_us();
@@ -1183,7 +1192,14 @@ void VieLotusState::onFocusIn(InputContextEvent &) {
     vl_tier2_verifier_clear(&tier2Verifier_);
 
     engine_->reloadIfChanged();
-    syncConfigAndStatusIfStale(core_.is_vni, false);
+    const int prevLang = core_.typing_lang;
+    applyConfig(core_.is_vni, false);
+    if (core_.typing_lang != prevLang || appliedStatusGen_ != engine_->configGeneration()) {
+        if (ic_) {
+            engine_->attachStatusActions(ic_);
+            ic_->updateUserInterface(UserInterfaceComponent::StatusArea);
+        }
+    }
     engine_->ensureUinputReadyIfConfigured();
 
     core_.is_sensitive_field = isClientSensitive();
@@ -1218,6 +1234,7 @@ VieLotusEngine::VieLotusEngine(Instance *instance)
     uinput_.fd = -1;
     vl_env_config_init_defaults(&envCfg_);
     vl_presentation_rules_init(&presentationRules_);
+    vl_app_lang_map_init(&appLangMap_);
     initAuxiliaryPaths();
     initStatusActions();
     loadAllConfigs(true);
@@ -1281,9 +1298,9 @@ VieLotusEngine::~VieLotusEngine() {
 
 namespace {
 
-class SmartBilingualAction final : public SimpleAction {
+class BoolFlagAction final : public SimpleAction {
 public:
-    explicit SmartBilingualAction(const bool *checkedRef) : checkedRef_(checkedRef) {
+    explicit BoolFlagAction(const bool *checkedRef) : checkedRef_(checkedRef) {
         setCheckable(true);
     }
 
@@ -1321,7 +1338,7 @@ void VieLotusEngine::initStatusActions() {
         }));
     uiManager.registerAction("vielotus-switch-lang", switchLangAction_.get());
 
-    smartBilingualAction_ = std::make_unique<SmartBilingualAction>(&envCfg_.smart_bilingual);
+    smartBilingualAction_ = std::make_unique<BoolFlagAction>(&envCfg_.smart_bilingual);
     smartBilingualAction_->setIcon("accessories-dictionary");
     actionConnections_.emplace_back(smartBilingualAction_->connect<SimpleAction::Activated>(
         [this](InputContext *ic) {
@@ -1347,6 +1364,32 @@ void VieLotusEngine::initStatusActions() {
         }));
     uiManager.registerAction("vielotus-smart-bilingual", smartBilingualAction_.get());
 
+    perAppLangAction_ = std::make_unique<BoolFlagAction>(&envCfg_.per_app_language_memory);
+    perAppLangAction_->setIcon("preferences-system-windows");
+    actionConnections_.emplace_back(perAppLangAction_->connect<SimpleAction::Activated>(
+        [this](InputContext *ic) {
+            envCfg_.per_app_language_memory = !envCfg_.per_app_language_memory;
+            syncFcitxConfigFromEnv();
+            safeSaveAsIni(config_, "conf/vielotus.conf");
+            fcitxConfMtime_ = fileMtimeOrZero(fcitxConfPath_.c_str());
+            (void)vl_file_stamp_read(fcitxConfPath_.c_str(), &fcitxConfStamp_);
+            if (!envConfigPath_.empty()) {
+                vl_env_config_save_merged(envConfigPath_.c_str(), &envCfg_, &envConfigMtime_);
+                (void)vl_file_stamp_read(envConfigPath_.c_str(), &envConfigStamp_);
+            }
+            updateStatusActionLabels(ic);
+            ++configGeneration_;
+            broadcastConfigToInputContexts(false);
+            if (ic) {
+                auto *state = ic->propertyFor(&factory_);
+                if (!state || state->appliedStatusGen() != configGeneration_) {
+                    attachStatusActions(ic);
+                    ic->updateUserInterface(UserInterfaceComponent::StatusArea);
+                }
+            }
+        }));
+    uiManager.registerAction("vielotus-per-app-lang", perAppLangAction_.get());
+
     auto makeClipAction = [this, &uiManager](const char *name, const char *mode) {
         auto act = std::make_unique<SimpleAction>();
         act->setIcon("edit-paste");
@@ -1370,7 +1413,7 @@ void VieLotusEngine::initStatusActions() {
 
 void VieLotusEngine::updateStatusActionLabels(InputContext *ic) {
     const int uiLang = vl_resolve_ui_lang_id(envCfg_.ui_language);
-    const int tid = vl_typing_lang_to_id(envCfg_.typing_language);
+    const int tid = resolveTypingLanguageForIc(ic);
 
     if (settingsAction_) {
         const bool hasSettingsBin = !resolveSettingsBinaryPath().empty();
@@ -1418,6 +1461,21 @@ void VieLotusEngine::updateStatusActionLabels(InputContext *ic) {
             )));
         if (ic) smartBilingualAction_->update(ic);
     }
+    if (perAppLangAction_) {
+        perAppLangAction_->setShortText(
+            _(vl_ui_tr(uiLang, "Nhớ ngôn ngữ theo từng App", "Remember Language per App")));
+        perAppLangAction_->setLongText(
+            _(vl_ui_tr(
+                uiLang,
+                envCfg_.per_app_language_memory
+                    ? "Nhớ ngôn ngữ theo App: Đang bật"
+                    : "Nhớ ngôn ngữ theo App: Đang tắt",
+                envCfg_.per_app_language_memory
+                    ? "Per-App Language Memory: On"
+                    : "Per-App Language Memory: Off"
+            )));
+        if (ic) perAppLangAction_->update(ic);
+    }
     if (clipNfdAction_) {
         clipNfdAction_->setShortText(
             _(vl_ui_tr(uiLang, "Chuẩn hóa Clipboard (NFD -> NFC)", "Normalize Clipboard (NFD -> NFC)")));
@@ -1440,14 +1498,18 @@ void VieLotusEngine::attachStatusActions(InputContext *ic) {
     updateStatusActionLabels(ic);
     auto &statusArea = ic->statusArea();
     statusArea.clearGroup(StatusGroup::InputMethod);
-    const int tid = vl_typing_lang_to_id(envCfg_.typing_language);
+    const int tid = resolveTypingLanguageForIc(ic);
     const uint32_t enabledMask = vl_parse_enabled_languages_mask(envCfg_.enabled_languages) |
                                  (1u << static_cast<uint32_t>(tid));
-    if (switchLangAction_ && (enabledMask & (enabledMask - 1u)) != 0u) {
+    const bool hasMulti = vl_enabled_languages_has_multiple(enabledMask);
+    if (switchLangAction_ && hasMulti) {
         statusArea.addAction(StatusGroup::InputMethod, switchLangAction_.get());
     }
     if (smartBilingualAction_ && tid == 0) {
         statusArea.addAction(StatusGroup::InputMethod, smartBilingualAction_.get());
+    }
+    if (perAppLangAction_ && hasMulti) {
+        statusArea.addAction(StatusGroup::InputMethod, perAppLangAction_.get());
     }
     const bool hasSettingsBin = !resolveSettingsBinaryPath().empty();
     if (settingsAction_ && (hasSettingsBin || hasFcitx5ConfigTool())) {
@@ -1475,6 +1537,7 @@ void VieLotusEngine::initAuxiliaryPaths() {
         envConfigPath_ = std::string(dirBuf) + "/config.env";
         macrosPath_ = std::string(dirBuf) + "/macros.json";
         rulesPath_ = std::string(dirBuf) + "/typing-modes.yml";
+        appLangsPath_ = std::string(dirBuf) + "/app-languages.conf";
     }
     fcitxConfPath_ = resolveFcitxConfFilePath();
 }
@@ -1490,6 +1553,7 @@ void VieLotusEngine::syncFcitxConfigFromEnv() {
     config_.relaxedCoda.setValue(envCfg_.relaxed_coda);
     config_.macroEnabled.setValue(envCfg_.macro_enabled);
     config_.developerMode.setValue(envCfg_.developer_mode);
+    config_.perAppLanguageMemory.setValue(envCfg_.per_app_language_memory);
     config_.directBsBackend.setValue(toFcitxBsBackend(envCfg_.direct_bs_backend));
     config_.directBsDelayUs.setValue(static_cast<int>(clampBsDelayUs(static_cast<int>(envCfg_.direct_bs_delay_us))));
 }
@@ -1503,6 +1567,7 @@ void VieLotusEngine::syncEnvFromFcitxConfig() {
     envCfg_.relaxed_coda = config_.relaxedCoda.value();
     envCfg_.macro_enabled = config_.macroEnabled.value();
     envCfg_.developer_mode = config_.developerMode.value();
+    envCfg_.per_app_language_memory = config_.perAppLanguageMemory.value();
     envCfg_.preedit_underline = false;
     envCfg_.direct_bs_backend = fromFcitxBsBackend(config_.directBsBackend.value());
     envCfg_.direct_bs_delay_us = clampBsDelayUs(config_.directBsDelayUs.value());
@@ -1541,6 +1606,9 @@ void VieLotusEngine::loadAllConfigs(bool preferEnvFileIfNewer) {
         rulesPath_.empty() ? nullptr : rulesPath_.c_str(),
         vl_resolve_system_typing_modes_path(kSystemTypingModesPath)
     );
+    if (!appLangsPath_.empty()) {
+        vl_app_lang_map_reload_if_changed(&appLangMap_, appLangsPath_.c_str());
+    }
     updateStatusActionLabels();
     ++configGeneration_;
 }
@@ -1586,6 +1654,12 @@ bool VieLotusEngine::reloadIfChanged() {
         rulesPath_.empty() ? nullptr : rulesPath_.c_str(),
         vl_resolve_system_typing_modes_path(kSystemTypingModesPath)
     );
+    if (!appLangsPath_.empty() &&
+        vl_app_lang_map_reload_if_changed(&appLangMap_, appLangsPath_.c_str())) {
+        ++configGeneration_;
+        broadcastConfigToInputContexts(false);
+        changed = true;
+    }
     return changed;
 }
 
@@ -1605,7 +1679,11 @@ void VieLotusEngine::setConfig(const RawConfig &config) {
     broadcastConfigToInputContexts(false);
 }
 
-void VieLotusEngine::applyGlobalSettingsToSession(vielotus_session_t session, bool isVni) const {
+void VieLotusEngine::applyGlobalSettingsToSession(
+    vielotus_session_t session,
+    bool isVni,
+    int typingLangOverride
+) const {
     if (!session) {
         return;
     }
@@ -1623,9 +1701,33 @@ void VieLotusEngine::applyGlobalSettingsToSession(vielotus_session_t session, bo
     vielotus_set_extended_telex_w(session, envCfg_.extended_telex_w);
     vielotus_set_relaxed_coda(session, envCfg_.relaxed_coda);
     vielotus_set_macro_enabled(session, envCfg_.macro_enabled);
-    const int tid = vl_typing_lang_to_id(envCfg_.typing_language);
+    const int tid = (typingLangOverride >= 0 && typingLangOverride < 8)
+        ? typingLangOverride
+        : vl_typing_lang_to_id(envCfg_.typing_language);
     vielotus_set_typing_language(session, static_cast<vielotus_typing_language_t>(tid));
     vielotus_set_latin_auto_accent(session, envCfg_.latin_auto_accent);
+}
+
+int VieLotusEngine::resolveTypingLanguageForIc(InputContext *ic) const {
+    const int globalTid = vl_typing_lang_to_id(envCfg_.typing_language);
+    if (!envCfg_.per_app_language_memory || !ic) {
+        return globalTid;
+    }
+    const std::string prog = ic->program();
+    char appKey[VL_MAX_APP_KEY_LEN];
+    if (!vl_normalize_app_lang_key(prog.c_str(), appKey, sizeof(appKey))) {
+        return globalTid;
+    }
+    int savedTid = globalTid;
+    if (!vl_app_lang_map_lookup(&appLangMap_, appKey, &savedTid)) {
+        return globalTid;
+    }
+    const uint32_t enabledMask = vl_parse_enabled_languages_mask(envCfg_.enabled_languages) |
+                                 (1u << static_cast<uint32_t>(globalTid));
+    if (savedTid >= 0 && savedTid < 8 && (enabledMask & (1u << static_cast<uint32_t>(savedTid))) != 0u) {
+        return savedTid;
+    }
+    return globalTid;
 }
 
 vl_presentation_mode_t VieLotusEngine::resolveClientMode(const std::string &program) const {
@@ -1640,23 +1742,41 @@ vl_presentation_mode_t VieLotusEngine::resolveClientMode(const std::string &prog
 }
 
 void VieLotusEngine::cycleTypingLanguage(InputContext *ic) {
-    const int curTid = vl_typing_lang_to_id(envCfg_.typing_language);
+    int curTid = resolveTypingLanguageForIc(ic);
+    if (ic) {
+        if (auto *state = ic->propertyFor(&factory_)) {
+            curTid = state->core().typing_lang;
+        }
+    }
     const uint32_t mask = vl_parse_enabled_languages_mask(envCfg_.enabled_languages) |
                           (1u << static_cast<uint32_t>(curTid));
     if (!vl_enabled_languages_has_multiple(mask)) {
         return;
     }
     const int nextTid = vl_cycle_next_enabled_language(curTid, mask);
-    vl_safe_strcpy(envCfg_.typing_language, sizeof(envCfg_.typing_language),
-                   vl_typing_lang_code(nextTid));
-    vl_format_enabled_languages_csv(
-        mask | (1u << static_cast<uint32_t>(nextTid)),
-        envCfg_.enabled_languages,
-        sizeof(envCfg_.enabled_languages));
-    if (!envConfigPath_.empty()) {
-        vl_env_config_save_merged(envConfigPath_.c_str(), &envCfg_, &envConfigMtime_);
-        (void)vl_file_stamp_read(envConfigPath_.c_str(), &envConfigStamp_);
+
+    char appKey[VL_MAX_APP_KEY_LEN] = {0};
+    const bool usePerApp = envCfg_.per_app_language_memory &&
+                           ic != nullptr &&
+                           vl_normalize_app_lang_key(ic->program().c_str(), appKey, sizeof(appKey));
+    if (usePerApp) {
+        vl_app_lang_map_set(&appLangMap_, appKey, nextTid);
+        if (!appLangsPath_.empty()) {
+            (void)vl_app_lang_map_save(&appLangMap_, appLangsPath_.c_str());
+        }
+    } else {
+        vl_safe_strcpy(envCfg_.typing_language, sizeof(envCfg_.typing_language),
+                       vl_typing_lang_code(nextTid));
+        vl_format_enabled_languages_csv(
+            mask | (1u << static_cast<uint32_t>(nextTid)),
+            envCfg_.enabled_languages,
+            sizeof(envCfg_.enabled_languages));
+        if (!envConfigPath_.empty()) {
+            vl_env_config_save_merged(envConfigPath_.c_str(), &envCfg_, &envConfigMtime_);
+            (void)vl_file_stamp_read(envConfigPath_.c_str(), &envConfigStamp_);
+        }
     }
+
     updateStatusActionLabels(ic);
     ++configGeneration_;
     broadcastConfigToInputContexts(true);
@@ -1771,21 +1891,16 @@ void VieLotusEngine::reset(const InputMethodEntry &entry, InputContextEvent &eve
 }
 
 std::string VieLotusEngine::subModeLabelImpl(const InputMethodEntry &entry, InputContext &ic) {
-    const int tid = vl_typing_lang_to_id(envCfg_.typing_language);
-    if (tid != VIELOTUS_LANG_VIETNAMESE) {
-        const char *code = vl_typing_lang_code(tid);
-        if (code && code[0] != '\0') {
-            std::string upper(code);
-            for (char &ch : upper) {
-                ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-            }
-            return upper;
-        }
-    }
+    int tid = resolveTypingLanguageForIc(&ic);
+    bool isVni = isVniEntryName(entry.uniqueName());
     if (auto *state = ic.propertyFor(&factory_)) {
-        return state->core().is_vni ? "VNI" : "Telex";
+        tid = state->core().typing_lang;
+        isVni = state->core().is_vni;
     }
-    return isVniEntryName(entry.uniqueName()) ? "VNI" : "Telex";
+    if (tid != VIELOTUS_LANG_VIETNAMESE) {
+        return vl_typing_lang_upper_code(tid);
+    }
+    return isVni ? "VNI" : "Telex";
 }
 
 std::string VieLotusEngine::subModeIconImpl(const InputMethodEntry &, InputContext &) {

@@ -13,6 +13,7 @@
 #endif
 
 #include <ibus.h>
+#include <gio/gio.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -33,6 +34,8 @@ static const char *const kSystemTypingModesPath =
 static vl_uinput_t g_uinput = { .fd = -1 };
 static struct _IBusVieLotusEngine *g_engine_list = NULL;
 static guint g_uinput_close_timer_id = 0;
+static GDBusConnection *g_notify_bus = NULL;
+static guint32 g_notify_replace_id = 0;
 
 typedef struct _IBusVieLotusEngine IBusVieLotusEngine;
 typedef struct _IBusVieLotusEngineClass IBusVieLotusEngineClass;
@@ -53,7 +56,12 @@ struct _IBusVieLotusEngine {
     gchar *config_path;
     gchar *macros_path;
     gchar *rules_path;
+    gchar *app_langs_path;
     vl_presentation_rules_t presentation_rules;
+    vl_app_lang_map_t app_lang_map;
+    char current_app_key[VL_MAX_APP_KEY_LEN];
+    bool has_per_app_lang_override;
+    int per_app_lang_id;
     IBusPropList *prop_list;
 
     /* Ordered async Tier-2 pipeline & echo barrier */
@@ -181,6 +189,7 @@ static void ibus_vielotus_ensure_paths(IBusVieLotusEngine *self) {
         self->config_path = g_build_filename(dir_path, "config.env", NULL);
         self->macros_path = g_build_filename(dir_path, "macros.json", NULL);
         self->rules_path = g_build_filename(dir_path, "typing-modes.yml", NULL);
+        self->app_langs_path = g_build_filename(dir_path, "app-languages.conf", NULL);
         g_free(dir_path);
     }
 }
@@ -202,6 +211,144 @@ static void ibus_vielotus_reload_auxiliary_data(IBusVieLotusEngine *self) {
         self->rules_path,
         vl_resolve_system_typing_modes_path(kSystemTypingModesPath)
     );
+    if (self->app_langs_path) {
+        vl_app_lang_map_reload_if_changed(&self->app_lang_map, self->app_langs_path);
+    }
+}
+
+static int ibus_vielotus_resolve_effective_lang(const IBusVieLotusEngine *self) {
+    int global_tid = vl_typing_lang_to_id(self->env_cfg.typing_language);
+    if (self->env_cfg.per_app_language_memory &&
+        self->has_per_app_lang_override &&
+        self->per_app_lang_id >= 0 && self->per_app_lang_id < 8) {
+        uint32_t enabled_mask = vl_parse_enabled_languages_mask(self->env_cfg.enabled_languages) |
+                                (1u << (uint32_t)global_tid);
+        if ((enabled_mask & (1u << (uint32_t)self->per_app_lang_id)) != 0u) {
+            return self->per_app_lang_id;
+        }
+    }
+    return global_tid;
+}
+
+static void ibus_vielotus_refresh_per_app_override(IBusVieLotusEngine *self) {
+    self->has_per_app_lang_override = false;
+    self->per_app_lang_id = 0;
+    if (!self->env_cfg.per_app_language_memory || self->current_app_key[0] == '\0') {
+        return;
+    }
+    int saved_lid = 0;
+    if (vl_app_lang_map_lookup(&self->app_lang_map, self->current_app_key, &saved_lid)) {
+        self->has_per_app_lang_override = true;
+        self->per_app_lang_id = saved_lid;
+    }
+}
+
+static void on_lang_osd_notify_reply(GObject *source, GAsyncResult *res, gpointer user_data) {
+    (void)user_data;
+    GError *err = NULL;
+    GVariant *ret = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), res, &err);
+    if (ret) {
+        guint32 nid = 0;
+        if (g_variant_is_of_type(ret, G_VARIANT_TYPE("(u)"))) {
+            g_variant_get(ret, "(u)", &nid);
+            if (nid != 0) {
+                g_notify_replace_id = nid;
+            }
+        }
+        g_variant_unref(ret);
+    }
+    if (err) {
+        g_error_free(err);
+    }
+}
+
+/* Non-blocking, non-activating desktop OSD feedback on hotkey language switch
+ * (especially helpful on Ubuntu GNOME where panel indicator changes are subtle). */
+static void ibus_vielotus_show_lang_osd(IBusVieLotusEngine *self, int new_lid) {
+    if (!self || g_getenv("VIELOTUS_NO_OSD") != NULL || g_getenv("DBUS_SESSION_BUS_ADDRESS") == NULL) {
+        return;
+    }
+    if (g_notify_bus && g_dbus_connection_is_closed(g_notify_bus)) {
+        g_clear_object(&g_notify_bus);
+    }
+    if (!g_notify_bus) {
+        GError *err = NULL;
+        g_notify_bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &err);
+        if (err) {
+            g_error_free(err);
+        }
+        if (!g_notify_bus) {
+            return;
+        }
+    }
+
+    const int ui_lang = vl_resolve_ui_lang_id(self->env_cfg.ui_language);
+    const char *code = vl_typing_lang_upper_code(new_lid);
+    const char *native = vl_typing_lang_native_name(new_lid);
+    const char *hk = vl_lang_switch_hotkey_badge(self->env_cfg.language_switch_hotkey);
+
+    char summary[128];
+    snprintf(summary, sizeof(summary), "%s — %s", code, native);
+
+    char mode_part[64];
+    if (new_lid == VIELOTUS_LANG_VIETNAMESE) {
+        snprintf(mode_part, sizeof(mode_part), "%s • %s",
+                 self->core.is_vni ? "VNI" : "Telex",
+                 self->env_cfg.smart_bilingual
+                     ? vl_ui_tr(ui_lang, "Song ngữ", "Bilingual")
+                     : vl_ui_tr(ui_lang, "Thuần Việt", "Pure VI"));
+    } else if (new_lid == VIELOTUS_LANG_ENGLISH) {
+        snprintf(mode_part, sizeof(mode_part), "%s",
+                 self->env_cfg.latin_auto_accent ? "Auto-Fix" : vl_ui_tr(ui_lang, "Gõ thẳng", "Direct"));
+    } else if (new_lid != VIELOTUS_LANG_INDONESIAN) {
+        snprintf(mode_part, sizeof(mode_part), "%s",
+                 self->env_cfg.latin_auto_accent ? "Auto-Accent" : vl_ui_tr(ui_lang, "Gõ thẳng", "Direct"));
+    } else {
+        snprintf(mode_part, sizeof(mode_part), "%s", "Direct");
+    }
+
+    char body[160];
+    if (hk && hk[0] != '\0') {
+        snprintf(body, sizeof(body), "%s  •  %s", mode_part, hk);
+    } else {
+        snprintf(body, sizeof(body), "%s", mode_part);
+    }
+
+    GVariantBuilder actions_b;
+    g_variant_builder_init(&actions_b, G_VARIANT_TYPE("as"));
+
+    GVariantBuilder hints_b;
+    g_variant_builder_init(&hints_b, G_VARIANT_TYPE("a{sv}"));
+    g_variant_builder_add(&hints_b, "{sv}", "transient", g_variant_new_boolean(TRUE));
+    g_variant_builder_add(&hints_b, "{sv}", "urgency", g_variant_new_byte(0));
+    g_variant_builder_add(&hints_b, "{sv}", "suppress-sound", g_variant_new_boolean(TRUE));
+    g_variant_builder_add(&hints_b, "{sv}", "x-canonical-private-synchronous",
+                          g_variant_new_string("vielotus-lang-switch"));
+
+    g_dbus_connection_call(
+        g_notify_bus,
+        "org.freedesktop.Notifications",
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+        "Notify",
+        g_variant_new(
+            "(susssasa{sv}i)",
+            "SenBoard",
+            g_notify_replace_id,
+            "ibus-vielotus",
+            summary,
+            body,
+            &actions_b,
+            &hints_b,
+            (gint32)1050
+        ),
+        G_VARIANT_TYPE("(u)"),
+        G_DBUS_CALL_FLAGS_NONE,
+        200,
+        NULL,
+        on_lang_osd_notify_reply,
+        NULL
+    );
 }
 
 static vl_presentation_mode_t ibus_vielotus_resolve_client_mode(
@@ -222,7 +369,7 @@ static void ibus_vielotus_apply_config_to_session(IBusVieLotusEngine *self) {
     if (!self->core.session) {
         return;
     }
-    int tid = vl_typing_lang_to_id(self->env_cfg.typing_language);
+    int tid = ibus_vielotus_resolve_effective_lang(self);
     self->core.typing_lang = tid;
     self->core.developer_mode = self->env_cfg.developer_mode;
 
@@ -307,11 +454,44 @@ static void ibus_vielotus_build_prop_list(IBusVieLotusEngine *self) {
     int typing_lang = self->core.typing_lang;
     uint32_t enabled_mask = vl_parse_enabled_languages_mask(self->env_cfg.enabled_languages) |
                             (1u << (uint32_t)typing_lang);
+    bool has_multi = vl_enabled_languages_has_multiple(enabled_mask);
 
     IBusProperty *prop;
     IBusText *label;
 
-    if ((enabled_mask & (enabled_mask - 1u)) != 0u) {
+    /* Special "InputMode" property: GNOME Shell reads its symbol to dynamically update
+     * the top-bar indicator (VI / VNI / EN / ES / PT / FR / DE / ID / IT), and clicking it
+     * cycles to the next enabled language when 2+ languages are active. */
+    const char *panel_sym = (typing_lang == VIELOTUS_LANG_VIETNAMESE)
+        ? (self->core.is_vni ? "VNI" : "VI")
+        : vl_typing_lang_upper_code(typing_lang);
+    char input_mode_lbl[128];
+    if (has_multi) {
+        const char *hk = vl_lang_switch_hotkey_badge(self->env_cfg.language_switch_hotkey);
+        if (hk && hk[0] != '\0') {
+            snprintf(input_mode_lbl, sizeof(input_mode_lbl), "%s (%s)",
+                     vl_ui_tr(ui_lang, "Đổi ngôn ngữ tiếp theo", "Next Language"), hk);
+        } else {
+            snprintf(input_mode_lbl, sizeof(input_mode_lbl), "%s",
+                     vl_ui_tr(ui_lang, "Đổi ngôn ngữ tiếp theo", "Next Language"));
+        }
+    } else if (typing_lang == VIELOTUS_LANG_VIETNAMESE) {
+        snprintf(input_mode_lbl, sizeof(input_mode_lbl), "SenBoard: %s (%s)",
+                 vl_typing_lang_native_name(typing_lang),
+                 self->core.is_vni ? "VNI" : "Telex");
+    } else {
+        snprintf(input_mode_lbl, sizeof(input_mode_lbl), "SenBoard: %s",
+                 vl_typing_lang_native_name(typing_lang));
+    }
+    label = ibus_text_new_from_string(input_mode_lbl);
+    prop = ibus_property_new("InputMode", PROP_TYPE_NORMAL, label, NULL, NULL,
+                             has_multi ? TRUE : FALSE, TRUE, PROP_STATE_UNCHECKED, NULL);
+#if IBUS_CHECK_VERSION(1, 5, 0)
+    ibus_property_set_symbol(prop, ibus_text_new_from_string(panel_sym));
+#endif
+    ibus_prop_list_append(self->prop_list, prop);
+
+    if (has_multi) {
         for (int lid = 0; lid < 8; lid++) {
             if ((enabled_mask & (1u << (uint32_t)lid)) == 0u) continue;
             char prop_key[24];
@@ -343,6 +523,62 @@ static void ibus_vielotus_build_prop_list(IBusVieLotusEngine *self) {
                                  self->core.is_vni ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
                                  NULL);
         ibus_prop_list_append(self->prop_list, prop);
+
+        label = ibus_text_new_from_static_string(
+            vl_ui_tr(ui_lang, "Song ngữ thông minh Anh-Việt (Smart Bilingual)", "Smart Bilingual (EN–VI)")
+        );
+        prop = ibus_property_new("smart-bilingual", PROP_TYPE_TOGGLE, label, NULL, NULL,
+                                 TRUE, TRUE,
+                                 self->env_cfg.smart_bilingual ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
+                                 NULL);
+        ibus_prop_list_append(self->prop_list, prop);
+
+        label = ibus_text_new_from_static_string(
+            vl_ui_tr(ui_lang, "Gõ dấu tự do (SEN Flex)", "Tone-First Typing (SEN Flex)")
+        );
+        prop = ibus_property_new("sen-flex", PROP_TYPE_TOGGLE, label, NULL, NULL,
+                                 TRUE, TRUE,
+                                 self->env_cfg.sen_flex ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
+                                 NULL);
+        ibus_prop_list_append(self->prop_list, prop);
+
+        label = ibus_text_new_from_static_string(
+            vl_ui_tr(ui_lang, "Chính tả hiện đại (oà, uý)", "Modern Orthography (oà, uý)")
+        );
+        prop = ibus_property_new("modern-orthography", PROP_TYPE_TOGGLE, label, NULL, NULL,
+                                 TRUE, TRUE,
+                                 self->env_cfg.modern_orthography ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
+                                 NULL);
+        ibus_prop_list_append(self->prop_list, prop);
+
+        label = ibus_text_new_from_static_string(
+            vl_ui_tr(ui_lang, "Gõ tắt phụ âm (Quick Telex: cc=ch, gg=gi...)", "Quick Consonants (cc=ch, gg=gi...)")
+        );
+        prop = ibus_property_new("quick-telex", PROP_TYPE_TOGGLE, label, NULL, NULL,
+                                 TRUE, TRUE,
+                                 self->env_cfg.quick_telex ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
+                                 NULL);
+        ibus_prop_list_append(self->prop_list, prop);
+
+        label = ibus_text_new_from_static_string(
+            vl_ui_tr(ui_lang,
+                     "Telex mở rộng (w → ư sau phụ âm, ddwocj → được)",
+                     "Extended Telex (w → ư after consonant, ddwocj → được)")
+        );
+        prop = ibus_property_new("extended-telex-w", PROP_TYPE_TOGGLE, label, NULL, NULL,
+                                 TRUE, TRUE,
+                                 self->env_cfg.extended_telex_w ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
+                                 NULL);
+        ibus_prop_list_append(self->prop_list, prop);
+
+        label = ibus_text_new_from_static_string(
+            vl_ui_tr(ui_lang, "Gõ vần tốc ký cuối từ (-g→-ng, -h, -k)", "Relaxed Coda (-g→-ng, -h, -k)")
+        );
+        prop = ibus_property_new("relaxed-coda", PROP_TYPE_TOGGLE, label, NULL, NULL,
+                                 TRUE, TRUE,
+                                 self->env_cfg.relaxed_coda ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
+                                 NULL);
+        ibus_prop_list_append(self->prop_list, prop);
     } else if (typing_lang != VIELOTUS_LANG_INDONESIAN) {
         const char *toggle_lbl = (typing_lang == VIELOTUS_LANG_ENGLISH)
             ? vl_ui_tr(ui_lang, "Tự sửa chính tả (Auto-Fix)", "English Auto-Fix")
@@ -356,67 +592,11 @@ static void ibus_vielotus_build_prop_list(IBusVieLotusEngine *self) {
     }
 
     label = ibus_text_new_from_static_string(
-        vl_ui_tr(ui_lang, "Song ngữ thông minh Anh-Việt (Smart Bilingual)", "Smart Bilingual (EN–VI)")
-    );
-    prop = ibus_property_new("smart-bilingual", PROP_TYPE_TOGGLE, label, NULL, NULL,
-                             TRUE, TRUE,
-                             self->env_cfg.smart_bilingual ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
-                             NULL);
-    ibus_prop_list_append(self->prop_list, prop);
-
-    label = ibus_text_new_from_static_string(
-        vl_ui_tr(ui_lang, "Gõ dấu tự do (SEN Flex)", "Tone-First Typing (SEN Flex)")
-    );
-    prop = ibus_property_new("sen-flex", PROP_TYPE_TOGGLE, label, NULL, NULL,
-                             TRUE, TRUE,
-                             self->env_cfg.sen_flex ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
-                             NULL);
-    ibus_prop_list_append(self->prop_list, prop);
-
-    label = ibus_text_new_from_static_string(
-        vl_ui_tr(ui_lang, "Chính tả hiện đại (oà, uý)", "Modern Orthography (oà, uý)")
-    );
-    prop = ibus_property_new("modern-orthography", PROP_TYPE_TOGGLE, label, NULL, NULL,
-                             TRUE, TRUE,
-                             self->env_cfg.modern_orthography ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
-                             NULL);
-    ibus_prop_list_append(self->prop_list, prop);
-
-    label = ibus_text_new_from_static_string(
         vl_ui_tr(ui_lang, "Gõ tắt thông minh (Smart Macro)", "Text Shortcuts (Smart Macro)")
     );
     prop = ibus_property_new("macro-enabled", PROP_TYPE_TOGGLE, label, NULL, NULL,
                              TRUE, TRUE,
                              self->env_cfg.macro_enabled ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
-                             NULL);
-    ibus_prop_list_append(self->prop_list, prop);
-
-    label = ibus_text_new_from_static_string(
-        vl_ui_tr(ui_lang, "Gõ tắt phụ âm (Quick Telex: cc=ch, gg=gi...)", "Quick Consonants (cc=ch, gg=gi...)")
-    );
-    prop = ibus_property_new("quick-telex", PROP_TYPE_TOGGLE, label, NULL, NULL,
-                             TRUE, TRUE,
-                             self->env_cfg.quick_telex ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
-                             NULL);
-    ibus_prop_list_append(self->prop_list, prop);
-
-    label = ibus_text_new_from_static_string(
-        vl_ui_tr(ui_lang,
-                 "Telex mở rộng (w → ư sau phụ âm, ddwocj → được)",
-                 "Extended Telex (w → ư after consonant, ddwocj → được)")
-    );
-    prop = ibus_property_new("extended-telex-w", PROP_TYPE_TOGGLE, label, NULL, NULL,
-                             TRUE, TRUE,
-                             self->env_cfg.extended_telex_w ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
-                             NULL);
-    ibus_prop_list_append(self->prop_list, prop);
-
-    label = ibus_text_new_from_static_string(
-        vl_ui_tr(ui_lang, "Gõ vần tốc ký cuối từ (-g→-ng, -h, -k)", "Relaxed Coda (-g→-ng, -h, -k)")
-    );
-    prop = ibus_property_new("relaxed-coda", PROP_TYPE_TOGGLE, label, NULL, NULL,
-                             TRUE, TRUE,
-                             self->env_cfg.relaxed_coda ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
                              NULL);
     ibus_prop_list_append(self->prop_list, prop);
 
@@ -428,6 +608,17 @@ static void ibus_vielotus_build_prop_list(IBusVieLotusEngine *self) {
                              self->env_cfg.developer_mode ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
                              NULL);
     ibus_prop_list_append(self->prop_list, prop);
+
+    if (has_multi) {
+        label = ibus_text_new_from_static_string(
+            vl_ui_tr(ui_lang, "Nhớ ngôn ngữ theo từng App", "Remember Language per App")
+        );
+        prop = ibus_property_new("per-app-language", PROP_TYPE_TOGGLE, label, NULL, NULL,
+                                 TRUE, TRUE,
+                                 self->env_cfg.per_app_language_memory ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
+                                 NULL);
+        ibus_prop_list_append(self->prop_list, prop);
+    }
 
     gchar *settings_bin = g_file_test("/usr/bin/vielotus-settings", G_FILE_TEST_IS_EXECUTABLE)
         ? g_strdup("/usr/bin/vielotus-settings")
@@ -452,11 +643,15 @@ static gboolean ibus_vielotus_reload_config_if_changed(IBusVieLotusEngine *self)
         return FALSE;
     }
     vl_file_stamp_t cur_stamp;
-    if (vl_file_stamp_read(path, &cur_stamp) &&
-        !vl_file_stamp_equals(&cur_stamp, &self->config_stamp)) {
+    bool app_map_changed = (self->app_langs_path != NULL) &&
+                           vl_app_lang_map_reload_if_changed(&self->app_lang_map, self->app_langs_path);
+    bool cfg_changed = vl_file_stamp_read(path, &cur_stamp) &&
+                       !vl_file_stamp_equals(&cur_stamp, &self->config_stamp);
+    if (cfg_changed || app_map_changed) {
         char prev_lang[16];
         int prev_typing = self->core.typing_lang;
         char prev_enabled[48];
+        char prev_hotkey[24];
         bool prev_latin_aa = self->env_cfg.latin_auto_accent;
         bool prev_is_vni = self->core.is_vni;
         bool prev_smart_bilingual = self->env_cfg.smart_bilingual;
@@ -467,15 +662,22 @@ static gboolean ibus_vielotus_reload_config_if_changed(IBusVieLotusEngine *self)
         bool prev_ext_w = self->env_cfg.extended_telex_w;
         bool prev_relaxed_coda = self->env_cfg.relaxed_coda;
         bool prev_dev_mode = self->env_cfg.developer_mode;
+        bool prev_per_app = self->env_cfg.per_app_language_memory;
         vl_safe_strcpy(prev_lang, sizeof(prev_lang), self->env_cfg.ui_language);
         vl_safe_strcpy(prev_enabled, sizeof(prev_enabled), self->env_cfg.enabled_languages);
+        vl_safe_strcpy(prev_hotkey, sizeof(prev_hotkey), self->env_cfg.language_switch_hotkey);
 
-        ibus_vielotus_load_user_config(self, true);
+        if (cfg_changed) {
+            ibus_vielotus_load_user_config(self, true);
+        }
+        ibus_vielotus_refresh_per_app_override(self);
+        ibus_vielotus_apply_config_to_session(self);
         ibus_vielotus_build_prop_list(self);
         if (self->engine_enabled &&
             (strcmp(prev_lang, self->env_cfg.ui_language) != 0 ||
              prev_typing != self->core.typing_lang ||
              strcmp(prev_enabled, self->env_cfg.enabled_languages) != 0 ||
+             strcmp(prev_hotkey, self->env_cfg.language_switch_hotkey) != 0 ||
              prev_latin_aa != self->env_cfg.latin_auto_accent ||
              prev_is_vni != self->core.is_vni ||
              prev_smart_bilingual != self->env_cfg.smart_bilingual ||
@@ -485,14 +687,22 @@ static gboolean ibus_vielotus_reload_config_if_changed(IBusVieLotusEngine *self)
              prev_quick_telex != self->env_cfg.quick_telex ||
              prev_ext_w != self->env_cfg.extended_telex_w ||
              prev_relaxed_coda != self->env_cfg.relaxed_coda ||
-             prev_dev_mode != self->env_cfg.developer_mode)) {
+             prev_dev_mode != self->env_cfg.developer_mode ||
+             prev_per_app != self->env_cfg.per_app_language_memory)) {
             ibus_engine_register_properties((IBusEngine *)self, self->prop_list);
         }
         /* Propagate backend & settings updates to sibling IBus engine instances */
         for (IBusVieLotusEngine *other = g_engine_list; other != NULL; other = other->next_instance) {
             if (other != self && other->core.session &&
-                !vl_file_stamp_equals(&other->config_stamp, &self->config_stamp)) {
-                ibus_vielotus_load_user_config(other, true);
+                (app_map_changed || !vl_file_stamp_equals(&other->config_stamp, &self->config_stamp))) {
+                if (cfg_changed) {
+                    ibus_vielotus_load_user_config(other, true);
+                }
+                if (other->app_langs_path) {
+                    vl_app_lang_map_reload_if_changed(&other->app_lang_map, other->app_langs_path);
+                }
+                ibus_vielotus_refresh_per_app_override(other);
+                ibus_vielotus_apply_config_to_session(other);
                 ibus_vielotus_build_prop_list(other);
                 if (other->engine_enabled) {
                     ibus_engine_register_properties((IBusEngine *)other, other->prop_list);
@@ -503,6 +713,64 @@ static gboolean ibus_vielotus_reload_config_if_changed(IBusVieLotusEngine *self)
         return TRUE;
     }
     return FALSE;
+}
+
+static void ibus_vielotus_commit_language_selection(
+    IBusVieLotusEngine *self,
+    IBusEngine *engine,
+    int new_lid,
+    bool show_osd
+) {
+    int safe_lid = (new_lid >= 0 && new_lid < 8) ? new_lid : 0;
+    uint32_t enabled_mask = vl_parse_enabled_languages_mask(self->env_cfg.enabled_languages) |
+                            (1u << (uint32_t)safe_lid);
+    vl_format_enabled_languages_csv(
+        enabled_mask,
+        self->env_cfg.enabled_languages,
+        sizeof(self->env_cfg.enabled_languages)
+    );
+
+    if (self->env_cfg.per_app_language_memory && self->current_app_key[0] != '\0') {
+        ibus_vielotus_ensure_paths(self);
+        self->has_per_app_lang_override = true;
+        self->per_app_lang_id = safe_lid;
+        vl_app_lang_map_set(&self->app_lang_map, self->current_app_key, safe_lid);
+        if (self->app_langs_path) {
+            (void)vl_app_lang_map_save(&self->app_lang_map, self->app_langs_path);
+        }
+        ibus_vielotus_apply_config_to_session(self);
+    } else {
+        self->has_per_app_lang_override = false;
+        vl_safe_strcpy(self->env_cfg.typing_language, sizeof(self->env_cfg.typing_language),
+                       vl_typing_lang_code(safe_lid));
+        ibus_vielotus_apply_config_to_session(self);
+        ibus_vielotus_save_user_config(self);
+    }
+
+    ibus_vielotus_build_prop_list(self);
+    ibus_engine_register_properties(engine, self->prop_list);
+    for (IBusVieLotusEngine *other = g_engine_list; other != NULL; other = other->next_instance) {
+        if (other != self && other->core.session) {
+            if (self->env_cfg.per_app_language_memory && self->current_app_key[0] != '\0') {
+                if (other->app_langs_path) {
+                    vl_app_lang_map_reload_if_changed(&other->app_lang_map, other->app_langs_path);
+                }
+                ibus_vielotus_refresh_per_app_override(other);
+                ibus_vielotus_apply_config_to_session(other);
+            } else {
+                ibus_vielotus_load_user_config(other, true);
+                ibus_vielotus_refresh_per_app_override(other);
+                ibus_vielotus_apply_config_to_session(other);
+            }
+            ibus_vielotus_build_prop_list(other);
+            if (other->engine_enabled) {
+                ibus_engine_register_properties((IBusEngine *)other, other->prop_list);
+            }
+        }
+    }
+    if (show_osd) {
+        ibus_vielotus_show_lang_osd(self, safe_lid);
+    }
 }
 
 static bool ibus_vielotus_purpose_is_sensitive(guint purpose, guint hints) {
@@ -1028,9 +1296,14 @@ static gboolean ibus_vielotus_engine_process_key_event(
     uint32_t uni_cp = (uint32_t)ibus_keyval_to_unicode(keyval);
     uint16_t evdev_code = (keycode >= 1u && keycode <= 127u) ? (uint16_t)keycode : 0u;
 
-    /* Quick language cycle hotkey (active only when >= 2 languages enabled) */
+    /* Quick language cycle hotkey (active only when >= 2 languages enabled).
+     * Check fresh config BEFORE matching so hotkey/enabled-language changes made in
+     * vielotus-settings apply immediately on the very first keypress in the same window. */
     if (!self->core.is_sensitive_field &&
-        self->core.active_presentation_mode != VL_PRESENTATION_PASSTHROUGH) {
+        self->core.active_presentation_mode != VL_PRESENTATION_PASSTHROUGH &&
+        (ctrl_mod || alt_mod) &&
+        !vl_is_modifier_or_lock_keysym((uint32_t)keyval)) {
+        ibus_vielotus_reload_config_if_changed(self);
         uint32_t enabled_mask = vl_parse_enabled_languages_mask(self->env_cfg.enabled_languages) |
                                 (1u << (uint32_t)self->core.typing_lang);
         if (vl_enabled_languages_has_multiple(enabled_mask) &&
@@ -1048,26 +1321,7 @@ static gboolean ibus_vielotus_engine_process_key_event(
                 vl_key_queue_clear(&self->queue);
                 vl_direct_core_reset(&self->core);
                 int next_lid = vl_cycle_next_enabled_language(self->core.typing_lang, enabled_mask);
-                vl_safe_strcpy(self->env_cfg.typing_language, sizeof(self->env_cfg.typing_language),
-                               vl_typing_lang_code(next_lid));
-                vl_format_enabled_languages_csv(
-                    enabled_mask | (1u << (uint32_t)next_lid),
-                    self->env_cfg.enabled_languages,
-                    sizeof(self->env_cfg.enabled_languages)
-                );
-                ibus_vielotus_apply_config_to_session(self);
-                ibus_vielotus_save_user_config(self);
-                ibus_vielotus_build_prop_list(self);
-                ibus_engine_register_properties(engine, self->prop_list);
-                for (IBusVieLotusEngine *other = g_engine_list; other != NULL; other = other->next_instance) {
-                    if (other != self && other->core.session) {
-                        ibus_vielotus_load_user_config(other, true);
-                        ibus_vielotus_build_prop_list(other);
-                        if (other->engine_enabled) {
-                            ibus_engine_register_properties((IBusEngine *)other, other->prop_list);
-                        }
-                    }
-                }
+                ibus_vielotus_commit_language_selection(self, engine, next_lid, true);
             }
             return TRUE;
         }
@@ -1244,14 +1498,26 @@ static void ibus_vielotus_handle_focus_in_common(IBusEngine *engine, const gchar
     self->core.is_sensitive_field = ibus_vielotus_purpose_is_sensitive(purpose, hints);
 
     self->last_cfg_poll_us = vl_monotonic_us();
+    const char *app_candidate = (client_id && client_id[0] != '\0') ? client_id : getenv("VIELOTUS_APP_ID");
+    if (!vl_normalize_app_lang_key(app_candidate, self->current_app_key, sizeof(self->current_app_key))) {
+        self->current_app_key[0] = '\0';
+    }
     if (!self->engine_enabled) {
         self->engine_enabled = true;
         ibus_vielotus_load_user_config(self, true);
         ibus_vielotus_reload_auxiliary_data(self);
+        ibus_vielotus_refresh_per_app_override(self);
+        ibus_vielotus_apply_config_to_session(self);
         ibus_vielotus_build_prop_list(self);
     } else {
+        int prev_tid = self->core.typing_lang;
         ibus_vielotus_reload_config_if_changed(self);
         ibus_vielotus_reload_auxiliary_data(self);
+        ibus_vielotus_refresh_per_app_override(self);
+        ibus_vielotus_apply_config_to_session(self);
+        if (self->core.typing_lang != prev_tid) {
+            ibus_vielotus_build_prop_list(self);
+        }
     }
     self->core.active_presentation_mode = ibus_vielotus_resolve_client_mode(self, client_id);
 
@@ -1421,6 +1687,8 @@ static void ibus_vielotus_engine_enable(IBusEngine *engine) {
     self->engine_enabled = true;
     ibus_vielotus_load_user_config(self, true);
     ibus_vielotus_reload_auxiliary_data(self);
+    ibus_vielotus_refresh_per_app_override(self);
+    ibus_vielotus_apply_config_to_session(self);
     ibus_vielotus_build_prop_list(self);
     ibus_engine_register_properties(engine, self->prop_list);
 
@@ -1520,17 +1788,34 @@ static void ibus_vielotus_engine_property_activate(
     bool checked = (prop_state == PROP_STATE_CHECKED);
     bool updated = false;
 
+    if (g_strcmp0(prop_name, "InputMode") == 0) {
+        uint32_t enabled_mask = vl_parse_enabled_languages_mask(self->env_cfg.enabled_languages) |
+                                (1u << (uint32_t)self->core.typing_lang);
+        if (vl_enabled_languages_has_multiple(enabled_mask)) {
+            flush_pending_now(self, true);
+            vl_key_queue_clear(&self->queue);
+            vl_direct_core_reset(&self->core);
+            int next_lid = vl_cycle_next_enabled_language(self->core.typing_lang, enabled_mask);
+            ibus_vielotus_commit_language_selection(self, engine, next_lid, false);
+        }
+        return;
+    }
+
     if (strncmp(prop_name, "lang-", 5) == 0 && prop_state == PROP_STATE_CHECKED) {
         int new_lid = vl_typing_lang_to_id(prop_name + 5);
-        vl_safe_strcpy(self->env_cfg.typing_language, sizeof(self->env_cfg.typing_language),
-                       vl_typing_lang_code(new_lid));
-        uint32_t mask = vl_parse_enabled_languages_mask(self->env_cfg.enabled_languages) |
-                        (1u << (uint32_t)new_lid);
-        vl_format_enabled_languages_csv(mask, self->env_cfg.enabled_languages,
-                                        sizeof(self->env_cfg.enabled_languages));
         flush_pending_now(self, true);
         vl_key_queue_clear(&self->queue);
         vl_direct_core_reset(&self->core);
+        ibus_vielotus_commit_language_selection(self, engine, new_lid, false);
+        return;
+    } else if (g_strcmp0(prop_name, "per-app-language") == 0) {
+        self->env_cfg.per_app_language_memory = checked;
+        if (!checked) {
+            self->has_per_app_lang_override = false;
+        } else {
+            ibus_vielotus_reload_auxiliary_data(self);
+            ibus_vielotus_refresh_per_app_override(self);
+        }
         updated = true;
     } else if (g_strcmp0(prop_name, "latin-auto-accent") == 0) {
         self->env_cfg.latin_auto_accent = checked;
@@ -1602,6 +1887,10 @@ static void ibus_vielotus_engine_init(IBusVieLotusEngine *self) {
     self->config_path = NULL;
     self->macros_path = NULL;
     self->rules_path = NULL;
+    self->app_langs_path = NULL;
+    self->current_app_key[0] = '\0';
+    self->has_per_app_lang_override = false;
+    self->per_app_lang_id = 0;
     self->prop_list = NULL;
     self->pending_commit = NULL;
     self->pending_timer_id = 0;
@@ -1616,6 +1905,7 @@ static void ibus_vielotus_engine_init(IBusVieLotusEngine *self) {
     self->last_commit_text_us = 0;
     self->synthetic_bs_guard_until_us = 0;
     vl_presentation_rules_init(&self->presentation_rules);
+    vl_app_lang_map_init(&self->app_lang_map);
     vl_env_config_init_defaults(&self->env_cfg);
     vl_direct_core_init(&self->core, vielotus_create_session());
     self->next_instance = g_engine_list;
@@ -1645,6 +1935,8 @@ static void ibus_vielotus_engine_finalize(GObject *object) {
     self->macros_path = NULL;
     g_free(self->rules_path);
     self->rules_path = NULL;
+    g_free(self->app_langs_path);
+    self->app_langs_path = NULL;
     if (self->prop_list) {
         g_object_unref(self->prop_list);
         self->prop_list = NULL;
@@ -1917,6 +2209,7 @@ static int run_self_test(void) {
             return 1;
         }
         loaded.smart_bilingual = false;
+        loaded.per_app_language_memory = true;
         vl_safe_strcpy(loaded.language_switch_hotkey, sizeof(loaded.language_switch_hotkey), "alt_shift_space");
         if (!vl_env_config_save_merged(cfg_path, &loaded, NULL)) {
             fprintf(stderr, "[FAIL] config.env third save_merged failed\n");
@@ -1926,13 +2219,42 @@ static int run_self_test(void) {
         g_file_get_contents(cfg_path, &saved_txt, NULL, NULL);
         vl_env_config_t roundtrip;
         vl_env_config_init_defaults(&roundtrip);
+        bool default_enabled_ok = (strcmp(roundtrip.enabled_languages, "vi,en") == 0 &&
+                                   roundtrip.per_app_language_memory == false);
         vl_env_config_load(cfg_path, &roundtrip, NULL);
-        bool cfg_ok = saved_txt &&
+
+        gchar *app_map_path = g_build_filename(tmp_dir, "app-languages.conf", NULL);
+        vl_app_lang_map_t amap;
+        vl_app_lang_map_init(&amap);
+        char norm_key1[VL_MAX_APP_KEY_LEN];
+        char norm_key2[VL_MAX_APP_KEY_LEN];
+        char norm_bad[VL_MAX_APP_KEY_LEN];
+        bool key_ok = vl_normalize_app_lang_key("gtk3-im:Firefox", norm_key1, sizeof(norm_key1)) &&
+                      strcmp(norm_key1, "firefox") == 0 &&
+                      vl_normalize_app_lang_key("/usr/bin/Code", norm_key2, sizeof(norm_key2)) &&
+                      strcmp(norm_key2, "code") == 0 &&
+                      !vl_normalize_app_lang_key(":1.95", norm_bad, sizeof(norm_bad)) &&
+                      !vl_normalize_app_lang_key("fake", norm_bad, sizeof(norm_bad));
+        vl_app_lang_map_set(&amap, norm_key1, VIELOTUS_LANG_VIETNAMESE);
+        vl_app_lang_map_set(&amap, norm_key2, VIELOTUS_LANG_ENGLISH);
+        bool amap_saved = vl_app_lang_map_save(&amap, app_map_path);
+        vl_app_lang_map_t amap_reloaded;
+        vl_app_lang_map_init(&amap_reloaded);
+        bool amap_loaded = vl_app_lang_map_reload_if_changed(&amap_reloaded, app_map_path);
+        int lid1 = -1, lid2 = -1;
+        bool amap_ok = key_ok && amap_saved && amap_loaded &&
+                       vl_app_lang_map_lookup(&amap_reloaded, "firefox", &lid1) && lid1 == VIELOTUS_LANG_VIETNAMESE &&
+                       vl_app_lang_map_lookup(&amap_reloaded, "code", &lid2) && lid2 == VIELOTUS_LANG_ENGLISH;
+        unlink(app_map_path);
+        g_free(app_map_path);
+
+        bool cfg_ok = default_enabled_ok && amap_ok && saved_txt &&
                       strstr(saved_txt, "CUSTOM_USER_KEY=keep_value") != NULL &&
                       roundtrip.is_vni == true &&
                       roundtrip.macro_enabled == true &&
                       roundtrip.smart_bilingual == false &&
                       roundtrip.extended_telex_w == true &&
+                      roundtrip.per_app_language_memory == true &&
                       strcmp(roundtrip.ui_language, "en") == 0 &&
                       strcmp(roundtrip.language_switch_hotkey, "alt_shift_space") == 0 &&
                       roundtrip.direct_bs_backend == VL_BS_UINPUT &&

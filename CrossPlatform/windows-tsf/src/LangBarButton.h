@@ -17,7 +17,8 @@ public:
         bool initialVni,
         bool initialSmartBilingual,
         bool initialLatinAutoAccent,
-        bool initialBypassed
+        bool initialBypassed,
+        uint32_t initialToggleHotkeyMode = 0u
     );
     virtual ~CLangBarItemButton();
 
@@ -51,6 +52,7 @@ public:
         bool smartBilingual,
         bool latinAutoAccent,
         bool isBypassed,
+        uint32_t toggleHotkeyMode = 0u,
         bool forceNotify = false,
         bool notifySink = true
     );
@@ -64,6 +66,7 @@ private:
     DWORD m_status{0};
     uint32_t m_typingLanguage{0};
     uint32_t m_enabledLanguagesMask{0x03u};
+    uint32_t m_toggleHotkeyMode{0};
     bool m_isVietnamese{true};
     bool m_isVni{false};
     bool m_smartBilingual{false};

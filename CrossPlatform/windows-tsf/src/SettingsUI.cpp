@@ -4759,6 +4759,17 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
                         opt.label
                     );
                 }
+                AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
+                AppendMenuW(
+                    hMenu,
+                    MF_STRING | MF_GRAYED | MF_DISABLED,
+                    0,
+                    win_l10n::TrKey(
+                        uiLang,
+                        L"Win+Space: \u0111\u1ED5i b\u00E0n ph\u00EDm Windows \u2022 IDE d\u00F9ng Ctrl+Shift+L",
+                        L"Win+Space: Windows keyboard \u2022 Use Ctrl+Shift+L in IDEs"
+                    )
+                );
                 POINT ptScreen{ static_cast<LONG>(358.0f * st->dpiScale), static_cast<LONG>(392.0f * st->dpiScale) };
                 ClientToScreen(hwnd, &ptScreen);
                 const UINT rtlMenuFlag = win_l10n::IsRtlUiLanguage(uiLang) ? TPM_LAYOUTRTL : 0u;

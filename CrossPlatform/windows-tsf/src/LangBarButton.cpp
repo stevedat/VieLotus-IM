@@ -184,11 +184,13 @@ CLangBarItemButton::CLangBarItemButton(
     bool initialVni,
     bool initialSmartBilingual,
     bool initialLatinAutoAccent,
-    bool initialBypassed
+    bool initialBypassed,
+    uint32_t initialToggleHotkeyMode
 )
     : m_pOwner(pOwner),
       m_typingLanguage(NormalizeTypingLanguage(initialTypingLanguage)),
       m_enabledLanguagesMask(NormalizeEnabledLanguagesMask(initialEnabledMask)),
+      m_toggleHotkeyMode(NormalizeToggleHotkeyMode(initialToggleHotkeyMode)),
       m_isVietnamese(NormalizeTypingLanguage(initialTypingLanguage) == 0u && !initialBypassed),
       m_isVni(initialVni),
       m_smartBilingual(initialSmartBilingual),
@@ -289,11 +291,24 @@ STDMETHODIMP CLangBarItemButton::GetTooltipString(BSTR *pbstrToolTip) {
         tip += L" (Auto-Accent)";
     }
     tip += L"\n";
-    tip += win_l10n::TrKey(
-        uiLang,
-        L"B\u1EA5m tr\u00E1i: \u0111\u1ED5i ng\u00F4n ng\u1EEF \u2022 B\u1EA5m ph\u1EA3i: Menu & C\u00E0i \u0111\u1EB7t",
-        L"Left-click: switch language \u2022 Right-click: Menu & Settings"
-    );
+    const uint32_t normMask = NormalizeEnabledLanguagesMask(m_enabledLanguagesMask) | (1u << NormalizeTypingLanguage(m_typingLanguage));
+    const uint32_t hkMode = m_pOwner ? m_pOwner->GetToggleHotkeyMode() : m_toggleHotkeyMode;
+    if (vielotus_tsf_guard::HasMultipleEnabledLanguages(normMask) && hkMode != 1u) {
+        const wchar_t *hkName = win_l10n::StrToggleHotkeyPill(uiLang, hkMode);
+        tip += win_l10n::TrKey(uiLang, L"B\u1EA5m tr\u00E1i / ", L"Left-click / ");
+        tip += hkName;
+        tip += win_l10n::TrKey(
+            uiLang,
+            L": \u0111\u1ED5i ng\u00F4n ng\u1EEF \u2022 B\u1EA5m ph\u1EA3i: Menu & C\u00E0i \u0111\u1EB7t",
+            L": switch language \u2022 Right-click: Menu & Settings"
+        );
+    } else {
+        tip += win_l10n::TrKey(
+            uiLang,
+            L"B\u1EA5m tr\u00E1i: \u0111\u1ED5i ng\u00F4n ng\u1EEF \u2022 B\u1EA5m ph\u1EA3i: Menu & C\u00E0i \u0111\u1EB7t",
+            L"Left-click: switch language \u2022 Right-click: Menu & Settings"
+        );
+    }
     *pbstrToolTip = SysAllocString(tip.c_str());
     return (*pbstrToolTip != nullptr) ? S_OK : E_OUTOFMEMORY;
     } catch (...) {
@@ -308,6 +323,7 @@ static void PopulateLangMenuEntries(
     bool isVni,
     bool smartBilingual,
     bool latinAutoAccent,
+    uint32_t toggleHotkeyMode,
     win_l10n::UiLang uiLang,
     AddItemFn &&addItem,
     AddSepFn &&addSep
@@ -316,6 +332,20 @@ static void PopulateLangMenuEntries(
     for (uint32_t i = 0u; i < 8u; ++i) {
         if ((mask & (1u << i)) == 0u) continue;
         addItem(vielotus_tsf_guard::kLangBarCmdLangBase + i, i == activeLang, true, win_l10n::TypingLanguageNativeName(i));
+    }
+    if (vielotus_tsf_guard::HasMultipleEnabledLanguages(mask)) {
+        std::wstring nextLabel = win_l10n::TrKey(
+            uiLang,
+            L"\u0110\u1ED5i ng\u00F4n ng\u1EEF ti\u1EBFp theo",
+            L"Next Language"
+        );
+        const uint32_t normHk = NormalizeToggleHotkeyMode(toggleHotkeyMode);
+        if (normHk != 1u) {
+            nextLabel += L" (";
+            nextLabel += win_l10n::StrToggleHotkeyPill(uiLang, normHk);
+            nextLabel += L")";
+        }
+        addItem(vielotus_tsf_guard::kLangBarCmdNextLanguage, false, false, nextLabel.c_str());
     }
     addSep();
     if (activeLang == 0u) {
@@ -371,6 +401,7 @@ STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click, POINT pt, const RECT 
             m_pOwner->IsVniMode(),
             m_pOwner->IsSmartBilingual(),
             m_pOwner->IsLatinAutoAccent(),
+            m_pOwner->GetToggleHotkeyMode(),
             uiLang,
             [hMenu](UINT cmdId, bool checked, bool /*isRadio*/, const wchar_t *label) {
                 AppendMenuW(hMenu, MF_STRING | (checked ? MF_CHECKED : MF_UNCHECKED), cmdId, label);
@@ -420,6 +451,7 @@ STDMETHODIMP CLangBarItemButton::InitMenu(ITfMenu *pMenu) {
     const bool isVni = m_pOwner ? m_pOwner->IsVniMode() : m_isVni;
     const bool smartBilingual = m_pOwner ? m_pOwner->IsSmartBilingual() : m_smartBilingual;
     const bool latinAutoAccent = m_pOwner ? m_pOwner->IsLatinAutoAccent() : m_latinAutoAccent;
+    const uint32_t toggleHotkeyMode = m_pOwner ? m_pOwner->GetToggleHotkeyMode() : m_toggleHotkeyMode;
 
     PopulateLangMenuEntries(
         activeLang,
@@ -427,6 +459,7 @@ STDMETHODIMP CLangBarItemButton::InitMenu(ITfMenu *pMenu) {
         isVni,
         smartBilingual,
         latinAutoAccent,
+        toggleHotkeyMode,
         uiLang,
         [pMenu](UINT cmdId, bool checked, bool isRadio, const wchar_t *label) {
             const DWORD checkFlag = checked ? (isRadio ? TF_LBMENUF_RADIOCHECKED : TF_LBMENUF_CHECKED) : 0u;
@@ -521,15 +554,18 @@ void CLangBarItemButton::UpdateState(
     bool smartBilingual,
     bool latinAutoAccent,
     bool isBypassed,
+    uint32_t toggleHotkeyMode,
     bool forceNotify,
     bool notifySink
 ) {
     const uint32_t normLang = NormalizeTypingLanguage(typingLanguage);
     const uint32_t normMask = NormalizeEnabledLanguagesMask(enabledMask) | (1u << normLang);
+    const uint32_t normHk = NormalizeToggleHotkeyMode(toggleHotkeyMode);
     const bool normVn = (normLang == 0u && !isBypassed);
     const bool changed = forceNotify ||
                          (m_typingLanguage != normLang) ||
                          (m_enabledLanguagesMask != normMask) ||
+                         (m_toggleHotkeyMode != normHk) ||
                          (m_isVni != isVni) ||
                          (m_smartBilingual != smartBilingual) ||
                          (m_latinAutoAccent != latinAutoAccent) ||
@@ -537,6 +573,7 @@ void CLangBarItemButton::UpdateState(
                          (m_isVietnamese != normVn);
     m_typingLanguage = normLang;
     m_enabledLanguagesMask = normMask;
+    m_toggleHotkeyMode = normHk;
     m_isVietnamese = normVn;
     m_isVni = isVni;
     m_smartBilingual = smartBilingual;

@@ -424,6 +424,7 @@ typedef struct {
     char enabled_languages[48];
     bool latin_auto_accent;
     char language_switch_hotkey[24];
+    bool per_app_language_memory;
     vl_bs_backend_t direct_bs_backend;
     uint32_t direct_bs_delay_us;
 } vl_env_config_t;
@@ -699,6 +700,19 @@ static inline VL_COMMON_UNUSED void vl_format_enabled_languages_csv(uint32_t mas
     }
 }
 
+static inline VL_COMMON_UNUSED const char *vl_typing_lang_upper_code(int id) {
+    switch (id) {
+        case 1: return "EN";
+        case 2: return "ES";
+        case 3: return "PT";
+        case 4: return "FR";
+        case 5: return "DE";
+        case 6: return "ID";
+        case 7: return "IT";
+        default: return "VI";
+    }
+}
+
 static inline VL_COMMON_UNUSED bool vl_enabled_languages_has_multiple(uint32_t mask) {
     uint32_t safe_mask = mask & 0xFFu;
     return (safe_mask != 0u) && ((safe_mask & (safe_mask - 1u)) != 0u);
@@ -852,9 +866,10 @@ static inline VL_COMMON_UNUSED void vl_env_config_init_defaults(vl_env_config_t 
     cfg->preedit_underline = false;
     strcpy(cfg->ui_language, "auto");
     strcpy(cfg->typing_language, "vi");
-    strcpy(cfg->enabled_languages, "vi");
+    strcpy(cfg->enabled_languages, "vi,en");
     cfg->latin_auto_accent = true;
     strcpy(cfg->language_switch_hotkey, "ctrl_shift_l");
+    cfg->per_app_language_memory = false;
     cfg->direct_bs_backend = VL_BS_FORWARD;
     cfg->direct_bs_delay_us = VL_DEFAULT_BS_DELAY_US;
 }
@@ -1045,6 +1060,8 @@ static inline VL_COMMON_UNUSED bool vl_env_config_load(
             cfg->latin_auto_accent = vl_parse_bool_str(val, true);
         } else if (strcmp(key, "LANGUAGE_SWITCH_HOTKEY") == 0) {
             vl_normalize_lang_switch_hotkey(val, cfg->language_switch_hotkey, sizeof(cfg->language_switch_hotkey));
+        } else if (strcmp(key, "PER_APP_LANGUAGE_MEMORY") == 0) {
+            cfg->per_app_language_memory = vl_parse_bool_str(val, false);
         } else if (strcmp(key, "DIRECT_BS_BACKEND") == 0) {
             cfg->direct_bs_backend = vl_parse_bs_backend_str(val);
             has_direct_bs_backend = true;
@@ -1062,7 +1079,7 @@ static inline VL_COMMON_UNUSED bool vl_env_config_load(
         strcpy(cfg->typing_language, "vi");
     }
     if (cfg->enabled_languages[0] == '\0') {
-        strcpy(cfg->enabled_languages, "vi");
+        strcpy(cfg->enabled_languages, "vi,en");
     }
     if (cfg->language_switch_hotkey[0] == '\0') {
         strcpy(cfg->language_switch_hotkey, "ctrl_shift_l");
@@ -1070,7 +1087,7 @@ static inline VL_COMMON_UNUSED bool vl_env_config_load(
     return true;
 }
 
-/* Non-destructive merge-writer: updates the 17 known keys in place, preserves all
+/* Non-destructive merge-writer: updates the 18 known keys in place, preserves all
  * comments, blank lines, and unknown/custom user keys, and writes atomically. */
 static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
     const char *path,
@@ -1104,7 +1121,8 @@ static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
     char delay_buf[24];
     snprintf(delay_buf, sizeof(delay_buf), "%u", (unsigned int)clamped_delay);
 
-    static const char *const kKnownKeys[17] = {
+    enum { kNumKnownKeys = 18 };
+    static const char *const kKnownKeys[kNumKnownKeys] = {
         "INPUT_METHOD",
         "GRAMMAR_PROFILE",
         "SMART_BILINGUAL",
@@ -1120,10 +1138,11 @@ static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
         "ENABLED_LANGUAGES",
         "LATIN_AUTO_ACCENT",
         "LANGUAGE_SWITCH_HOTKEY",
+        "PER_APP_LANGUAGE_MEMORY",
         "DIRECT_BS_BACKEND",
         "DIRECT_BS_DELAY_US"
     };
-    const char *knownVals[17] = {
+    const char *knownVals[kNumKnownKeys] = {
         cfg->is_vni ? "vni" : "telex",
         cfg->sen_flex ? "sen_flex" : "classic",
         cfg->smart_bilingual ? "true" : "false",
@@ -1139,10 +1158,11 @@ static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
         norm_enabled,
         cfg->latin_auto_accent ? "true" : "false",
         norm_hotkey,
+        cfg->per_app_language_memory ? "true" : "false",
         vl_bs_backend_name(cfg->direct_bs_backend),
         delay_buf
     };
-    bool seen[17] = { false };
+    bool seen[kNumKnownKeys] = { false };
 
     char tmp_path[1100];
     int tn = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp.XXXXXX", path);
@@ -1167,7 +1187,7 @@ static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
             vl_trim_key_value(line, key, sizeof(key), val, sizeof(val));
             int matched_idx = -1;
             if (key[0] != '\0') {
-                for (int i = 0; i < 17; i++) {
+                for (int i = 0; i < kNumKnownKeys; i++) {
                     if (strcmp(key, kKnownKeys[i]) == 0) {
                         matched_idx = i;
                         break;
@@ -1191,7 +1211,7 @@ static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
         fclose(in_fp);
     }
 
-    for (int i = 0; i < 17; i++) {
+    for (int i = 0; i < kNumKnownKeys; i++) {
         if (!seen[i]) {
             fprintf(out_fp, "%s=\"%s\"\n", kKnownKeys[i], knownVals[i]);
         }
@@ -1746,6 +1766,236 @@ static inline VL_COMMON_UNUSED void vl_dev_code_on_newline(vl_dev_code_state_t *
 static inline VL_COMMON_UNUSED bool vl_dev_code_is_bypassing(const vl_dev_code_state_t *st) {
     if (!st) return false;
     return st->in_inline_code || st->in_fenced_code;
+}
+
+/* ==========================================================================
+ * 6. Bounded Per-App Language Memory Store (~/.config/vielotus/app-languages.conf)
+ * ========================================================================== */
+
+#define VL_MAX_APP_LANG_ENTRIES 128
+#define VL_MAX_APP_KEY_LEN 96
+
+typedef struct {
+    char app_key[VL_MAX_APP_KEY_LEN];
+    int lang_id;
+} vl_app_lang_entry_t;
+
+typedef struct {
+    vl_app_lang_entry_t entries[VL_MAX_APP_LANG_ENTRIES];
+    size_t count;
+    vl_file_stamp_t stamp;
+} vl_app_lang_map_t;
+
+static inline VL_COMMON_UNUSED bool vl_normalize_app_lang_key(
+    const char *raw_id,
+    char *out,
+    size_t cap
+) {
+    if (!out || cap < 8) return false;
+    out[0] = '\0';
+    if (!raw_id || raw_id[0] == '\0') return false;
+
+    const char *p = raw_id;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == '\0' || *p == ':') return false; /* reject ephemeral D-Bus unique names like ":1.42" */
+
+    /* Strip IBus toolkit prefixes such as "gtk3-im:firefox" or "qt-im:kate" */
+    const char *colon = strchr(p, ':');
+    if (colon && colon > p && (size_t)(colon - p) <= 20) {
+        char prefix[24];
+        size_t plen = (size_t)(colon - p);
+        for (size_t i = 0; i < plen; i++) prefix[i] = vl_ascii_tolower(p[i]);
+        prefix[plen] = '\0';
+        if (strstr(prefix, "im") != NULL ||
+            strcmp(prefix, "wayland") == 0 ||
+            strcmp(prefix, "x11") == 0 ||
+            strcmp(prefix, "electron") == 0) {
+            p = colon + 1;
+        }
+    }
+
+    /* Strip filesystem directory prefix when full executable path is given */
+    const char *slash = strrchr(p, '/');
+    if (slash && slash[1] != '\0') {
+        p = slash + 1;
+    }
+
+    char norm[VL_MAX_APP_KEY_LEN];
+    size_t len = 0;
+    for (; *p != '\0' && len + 1 < sizeof(norm) && len + 1 < cap; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '=') {
+            break;
+        }
+        char lc = vl_ascii_tolower((char)c);
+        if ((lc >= 'a' && lc <= 'z') || (lc >= '0' && lc <= '9') ||
+            lc == '.' || lc == '_' || lc == '-' || lc == '+') {
+            norm[len++] = lc;
+        }
+    }
+    norm[len] = '\0';
+
+    /* Reject generic or non-app IBus/toolkit tokens */
+    if (len < 2 ||
+        strcmp(norm, "fake") == 0 ||
+        strcmp(norm, "dummy") == 0 ||
+        strcmp(norm, "xim") == 0 ||
+        strcmp(norm, "gtk") == 0 ||
+        strcmp(norm, "gtk-im") == 0 ||
+        strcmp(norm, "gtk2-im") == 0 ||
+        strcmp(norm, "gtk3-im") == 0 ||
+        strcmp(norm, "gtk4-im") == 0 ||
+        strcmp(norm, "qt") == 0 ||
+        strcmp(norm, "qt-im") == 0 ||
+        strcmp(norm, "qt5-im") == 0 ||
+        strcmp(norm, "qt6-im") == 0 ||
+        strcmp(norm, "wayland") == 0 ||
+        strcmp(norm, "x11") == 0 ||
+        strcmp(norm, "ibus") == 0 ||
+        strcmp(norm, "fcitx") == 0 ||
+        strcmp(norm, "unknown") == 0 ||
+        strcmp(norm, "default") == 0) {
+        return false;
+    }
+
+    /* Reject purely numeric PIDs or IDs */
+    bool has_alpha = false;
+    for (size_t i = 0; i < len; i++) {
+        if (norm[i] >= 'a' && norm[i] <= 'z') {
+            has_alpha = true;
+            break;
+        }
+    }
+    if (!has_alpha) return false;
+
+    memcpy(out, norm, len + 1);
+    return true;
+}
+
+static inline VL_COMMON_UNUSED void vl_app_lang_map_init(vl_app_lang_map_t *map) {
+    if (!map) return;
+    memset(map, 0, sizeof(*map));
+}
+
+static inline VL_COMMON_UNUSED bool vl_app_lang_map_lookup(
+    const vl_app_lang_map_t *map,
+    const char *app_key,
+    int *out_lang_id
+) {
+    if (!map || !app_key || app_key[0] == '\0') return false;
+    for (size_t i = 0; i < map->count; i++) {
+        if (strcmp(map->entries[i].app_key, app_key) == 0) {
+            if (out_lang_id) *out_lang_id = map->entries[i].lang_id;
+            return true;
+        }
+    }
+    return false;
+}
+
+static inline VL_COMMON_UNUSED void vl_app_lang_map_set(
+    vl_app_lang_map_t *map,
+    const char *app_key,
+    int lang_id
+) {
+    if (!map || !app_key || app_key[0] == '\0') return;
+    int safe_lang = (lang_id >= 0 && lang_id < 8) ? lang_id : 0;
+    for (size_t i = 0; i < map->count; i++) {
+        if (strcmp(map->entries[i].app_key, app_key) == 0) {
+            map->entries[i].lang_id = safe_lang;
+            return;
+        }
+    }
+    if (map->count >= VL_MAX_APP_LANG_ENTRIES) {
+        memmove(&map->entries[0], &map->entries[1],
+                (VL_MAX_APP_LANG_ENTRIES - 1) * sizeof(map->entries[0]));
+        map->count = VL_MAX_APP_LANG_ENTRIES - 1;
+    }
+    snprintf(map->entries[map->count].app_key, sizeof(map->entries[map->count].app_key), "%s", app_key);
+    map->entries[map->count].lang_id = safe_lang;
+    map->count++;
+}
+
+static inline VL_COMMON_UNUSED bool vl_app_lang_map_reload_if_changed(
+    vl_app_lang_map_t *map,
+    const char *path
+) {
+    if (!map || !path || path[0] == '\0') return false;
+    vl_file_stamp_t cur;
+    if (!vl_file_stamp_read(path, &cur)) {
+        if (map->stamp.valid || map->count > 0) {
+            vl_app_lang_map_init(map);
+            return true;
+        }
+        return false;
+    }
+    if (vl_file_stamp_equals(&cur, &map->stamp)) {
+        return false;
+    }
+
+    vl_app_lang_map_init(map);
+    FILE *fp = fopen(path, "r");
+    if (!fp) return false;
+    char line[256];
+    char key[128];
+    char val[64];
+    while (fgets(line, sizeof(line), fp)) {
+        vl_trim_key_value(line, key, sizeof(key), val, sizeof(val));
+        if (key[0] == '\0' || val[0] == '\0') continue;
+        char norm_key[VL_MAX_APP_KEY_LEN];
+        if (!vl_normalize_app_lang_key(key, norm_key, sizeof(norm_key))) continue;
+        vl_app_lang_map_set(map, norm_key, vl_typing_lang_to_id(val));
+    }
+    fclose(fp);
+    map->stamp = cur;
+    return true;
+}
+
+static inline VL_COMMON_UNUSED bool vl_app_lang_map_save(
+    vl_app_lang_map_t *map,
+    const char *path
+) {
+    if (!map || !path || path[0] == '\0') return false;
+    const char *slash = strrchr(path, '/');
+    if (slash && slash > path) {
+        size_t dlen = (size_t)(slash - path);
+        if (dlen < 1024) {
+            char parent_dir[1024];
+            memcpy(parent_dir, path, dlen);
+            parent_dir[dlen] = '\0';
+            vl_mkdir_p(parent_dir);
+        }
+    }
+
+    char tmp_path[1100];
+    int tn = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp.XXXXXX", path);
+    if (tn <= 0 || (size_t)tn >= sizeof(tmp_path)) return false;
+
+    int out_fd = mkstemp(tmp_path);
+    if (out_fd < 0) return false;
+    (void)fchmod(out_fd, 0600);
+    FILE *out_fp = fdopen(out_fd, "w");
+    if (!out_fp) {
+        close(out_fd);
+        (void)remove(tmp_path);
+        return false;
+    }
+
+    for (size_t i = 0; i < map->count; i++) {
+        fprintf(out_fp, "%s=%s\n", map->entries[i].app_key, vl_typing_lang_code(map->entries[i].lang_id));
+    }
+    if (fflush(out_fp) != 0) {
+        fclose(out_fp);
+        (void)remove(tmp_path);
+        return false;
+    }
+    fclose(out_fp);
+
+    if (rename(tmp_path, path) != 0) {
+        (void)remove(tmp_path);
+        return false;
+    }
+    (void)vl_file_stamp_read(path, &map->stamp);
+    return true;
 }
 
 #ifdef __cplusplus

@@ -78,6 +78,9 @@ FCITX_CONFIGURATION(
     Option<bool> developerMode{
         this, "DeveloperMode",
         _("Chế độ lập trình viên: bỏ qua trong `code`"), false};
+    Option<bool> perAppLanguageMemory{
+        this, "PerAppLanguageMemory",
+        _("Nhớ ngôn ngữ gõ theo từng ứng dụng"), false};
     OptionWithAnnotation<VieLotusBsBackend, VieLotusBsBackendI18NAnnotation>
         directBsBackend{this, "DirectBsBackend",
                         _("Phương thức xóa lùi Direct-Commit"),
@@ -214,6 +217,7 @@ public:
     std::string subModeIconImpl(const InputMethodEntry &entry, InputContext &ic) override;
 
     vl_presentation_mode_t resolveClientMode(const std::string &program) const;
+    int resolveTypingLanguageForIc(InputContext *ic) const;
     void ensureUinputReadyIfConfigured();
     void cycleTypingLanguage(InputContext *ic);
 
@@ -226,7 +230,7 @@ private:
     void loadAllConfigs(bool preferEnvFileIfNewer);
     void syncFcitxConfigFromEnv();
     void syncEnvFromFcitxConfig();
-    void applyGlobalSettingsToSession(vielotus_session_t session, bool isVni) const;
+    void applyGlobalSettingsToSession(vielotus_session_t session, bool isVni, int typingLangOverride = -1) const;
     static time_t fileMtimeOrZero(const char *path);
 
     Instance *instance_;
@@ -235,11 +239,13 @@ private:
     vl_uinput_t uinput_{};
     vl_env_config_t envCfg_{};
     vl_presentation_rules_t presentationRules_{};
+    vl_app_lang_map_t appLangMap_{};
 
     std::string envConfigPath_;
     std::string fcitxConfPath_;
     std::string macrosPath_;
     std::string rulesPath_;
+    std::string appLangsPath_;
 
     time_t envConfigMtime_ = 0;
     time_t fcitxConfMtime_ = 0;
@@ -252,6 +258,7 @@ private:
     std::unique_ptr<SimpleAction> settingsAction_;
     std::unique_ptr<SimpleAction> switchLangAction_;
     std::unique_ptr<SimpleAction> smartBilingualAction_;
+    std::unique_ptr<SimpleAction> perAppLangAction_;
     std::unique_ptr<SimpleAction> clipNfdAction_;
     std::unique_ptr<SimpleAction> clipTcvn3Action_;
     std::unique_ptr<SimpleAction> clipVniAction_;

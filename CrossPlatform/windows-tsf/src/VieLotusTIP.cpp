@@ -332,6 +332,7 @@ CVieLotusTIP::CVieLotusTIP() {
 }
 
 CVieLotusTIP::~CVieLotusTIP() {
+    m_langHud.Destroy();
     UninitLanguageBar();
     CleanSession();
     DllRelease();
@@ -1399,7 +1400,8 @@ void CVieLotusTIP::InitLanguageBar() {
         m_isVniMode,
         m_smartBilingual,
         m_latinAutoAccent,
-        m_isBypassed
+        m_isBypassed,
+        m_toggleHotkeyMode
     );
     if (pButton) {
         if (SUCCEEDED(pLangBarMgr->AddItem(static_cast<ITfLangBarItem *>(pButton)))) {
@@ -1438,6 +1440,7 @@ void CVieLotusTIP::UpdateLanguageBar(bool forceNotify, bool notifySink) {
             m_smartBilingual,
             m_latinAutoAccent,
             m_isBypassed,
+            m_toggleHotkeyMode,
             forceNotify,
             notifySink
         );
@@ -1542,9 +1545,20 @@ void CVieLotusTIP::SetTypingLanguageFromUi(uint32_t typingLanguage, ITfContext *
     }
 }
 
-void CVieLotusTIP::CycleNextLanguageFromUi(ITfContext *pic) {
+void CVieLotusTIP::CycleNextLanguageFromUi(ITfContext *pic, bool showHud) {
     const uint32_t nextLang = CycleNextEnabledLanguage(m_typingLanguage, m_enabledLanguagesMask);
     SetTypingLanguageFromUi(nextLang, pic);
+    if (showHud && !m_isBypassed) {
+        m_langHud.Show(
+            GetFocusedContextWindow(),
+            m_typingLanguage,
+            m_isVniMode,
+            m_smartBilingual,
+            m_latinAutoAccent,
+            m_toggleHotkeyMode,
+            LoadUiLanguagePref()
+        );
+    }
 }
 
 void CVieLotusTIP::SetSmartBilingualFromUi(bool enabled) {
@@ -1720,6 +1734,9 @@ void CVieLotusTIP::HandleLangBarMenuSelect(UINT wID) {
     case LangBarMenuAction::SetTypingLanguage:
         SetTypingLanguageFromUi(static_cast<uint32_t>(wID) - vielotus_tsf_guard::kLangBarCmdLangBase, nullptr);
         break;
+    case LangBarMenuAction::CycleNextLanguage:
+        CycleNextLanguageFromUi(nullptr, false);
+        break;
     case LangBarMenuAction::ToggleSmartBilingual:
         SetSmartBilingualFromUi(!m_smartBilingual);
         break;
@@ -1854,6 +1871,7 @@ STDMETHODIMP CVieLotusTIP::Deactivate() {
         }
         m_advisedFunctionProvider = false;
     }
+    m_langHud.Destroy();
     UninitLanguageBar();
 
     // 1. Unadvise KeyEventSink
@@ -2152,12 +2170,12 @@ STDMETHODIMP CVieLotusTIP::OnKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lPar
         m_enabledLanguagesMask
     );
 
-    // Hotkey toggle: strict Ctrl+Space when enabled and not bypassed; eat repeats without re-toggling
+    // Hotkey toggle: active language switch hotkey when enabled and not bypassed; eat repeats without re-toggling
     if (hotkey == vielotus_tsf_guard::HotkeyKind::ToggleVietnamese) {
         const bool isKeyRepeat = vielotus_tsf_guard::IsKeyRepeatLParam(static_cast<uint64_t>(lParam));
         if (vielotus_tsf_guard::ShouldExecuteHotkeyOnKeyDown(hotkey, isKeyRepeat)) {
             SyncPreferencesIfStale(true, true);
-            CycleNextLanguageFromUi(pic);
+            CycleNextLanguageFromUi(pic, true);
         }
         *pfEaten = TRUE;
         return S_OK;

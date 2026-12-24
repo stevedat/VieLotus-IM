@@ -28,7 +28,7 @@ struct VieLotusWindowsPrefs {
     uint32_t enabledLanguagesMask{0x03u}; // Bitmask 0..7 (default VI+EN)
     bool latinAutoAccent{true};
     bool hideUnderline{true};
-    uint32_t toggleHotkeyMode{0};     // 0=Ctrl+Space, 1=Disabled
+    uint32_t toggleHotkeyMode{0};     // 0=Ctrl+Space, 1=Disabled, 2=Ctrl+Shift+L, 3=Alt+Shift+Space, 4=Ctrl+Shift+Space
     bool perAppLanguageMemory{false}; // Remember typing language per host .exe
 };
 

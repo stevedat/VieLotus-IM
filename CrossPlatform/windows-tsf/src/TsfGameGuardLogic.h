@@ -366,6 +366,7 @@ inline constexpr uint32_t kLangBarCmdVni                     = 4104u;
 inline constexpr uint32_t kLangBarCmdOpenSettings            = 4105u;
 inline constexpr uint32_t kLangBarCmdLangBase                = 4110u; // 4110..4117: VI, EN, ES, PT, FR, DE, ID, IT
 inline constexpr uint32_t kLangBarCmdLangMax                 = 4117u;
+inline constexpr uint32_t kLangBarCmdNextLanguage            = 4118u;
 inline constexpr uint32_t kLangBarCmdSmartBilingual          = 4119u;
 inline constexpr uint32_t kLangBarCmdLatinAutoAccent         = 4120u;
 inline constexpr uint32_t kLangBarCmdClipboardNfd            = 4121u;
@@ -393,7 +394,8 @@ enum class LangBarMenuAction {
     ConvertClipboardTcvn3 = 9,
     ConvertClipboardVni = 10,
     ConvertClipboard = 11,
-    ToggleSmartBilingual = 12
+    ToggleSmartBilingual = 12,
+    CycleNextLanguage = 13
 };
 
 inline uint32_t ResolveLangBarClipboardCharsetMode(uint32_t cmdId) {
@@ -413,6 +415,7 @@ inline LangBarMenuAction ResolveLangBarMenuAction(uint32_t cmdId) {
     case kLangBarCmdTelex:           return LangBarMenuAction::SetTelex;
     case kLangBarCmdVni:             return LangBarMenuAction::SetVni;
     case kLangBarCmdOpenSettings:    return LangBarMenuAction::OpenSettings;
+    case kLangBarCmdNextLanguage:    return LangBarMenuAction::CycleNextLanguage;
     case kLangBarCmdSmartBilingual:  return LangBarMenuAction::ToggleSmartBilingual;
     case kLangBarCmdLatinAutoAccent: return LangBarMenuAction::ToggleLatinAutoAccent;
     case kLangBarCmdClipboardNfd:    return LangBarMenuAction::ConvertClipboardNfd;
