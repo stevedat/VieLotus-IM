@@ -6,7 +6,7 @@
 
 param (
     [string]$Configuration = "Release",
-    [string]$Version = "2.1.5",
+    [string]$Version = "2.1.6",
     [string]$MsixVersion = "",
     [ValidateSet("x64", "arm64", "all")]
     [string]$Arch = "all",

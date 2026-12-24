@@ -82,7 +82,7 @@ jobs:
         id: version
         run: |
           VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-          echo "version=${VERSION:-2.1.5}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION:-2.1.6}" >> "$GITHUB_OUTPUT"
 
       - name: Install build tools, Fcitx5, and IBus dev dependencies
         run: |
@@ -217,7 +217,11 @@ jobs:
           echo "DEB_FULL_VER=${CL_VER}" >> "$GITHUB_ENV"
           echo "DEB_UPSTREAM_VER=${DEB_UPSTREAM_VER}" >> "$GITHUB_ENV"
           echo "DEB_REV=${DEB_REV}" >> "$GITHUB_ENV"
-          USE_LOCAL_TAG_ARCHIVE=1 SKIP_GPG_SIGN=1 ./scripts/build_debian_source_pkg.sh "${DEB_UPSTREAM_VER}" "${DEB_REV}"
+          if git rev-parse -q --verify "refs/tags/v${DEB_UPSTREAM_VER%%+dfsg*}" >/dev/null 2>&1; then
+            USE_LOCAL_TAG_ARCHIVE=1 SKIP_GPG_SIGN=1 ./scripts/build_debian_source_pkg.sh "${DEB_UPSTREAM_VER}" "${DEB_REV}"
+          else
+            ALLOW_UNRELEASED_LOCAL_ARCHIVE=1 SKIP_GPG_SIGN=1 ./scripts/build_debian_source_pkg.sh "${DEB_UPSTREAM_VER}" "${DEB_REV}"
+          fi
           rm -rf /tmp/deb-src
           mkdir -p /tmp/deb-src
           cp -a dist/debian-src/* /tmp/deb-src/
@@ -226,11 +230,11 @@ jobs:
             echo "::error::Excluded global-latin file leaked into vielotus_${DEB_UPSTREAM_VER}.orig.tar.gz"
             exit 1
           fi
-          # Unpack directly from .dsc via dpkg-source -x so 3.0 (quilt) patch application is genuinely tested
+          # Unpack directly from .dsc via dpkg-source -x so 3.0 (quilt) source unpacking is genuinely tested
           dpkg-source -x "/tmp/deb-src/vielotus_${CL_VER}.dsc" "/tmp/deb-src/unpacked-${DEB_UPSTREAM_VER}"
-          # Confirm quilt patch actually took effect in the unpacked source tree
+          # Confirm scoped --activate guard is present in the unpacked source tree
           if ! grep -q '\[ "\${FORCE_IM_CFG}" = "1" \] || return 0' "/tmp/deb-src/unpacked-${DEB_UPSTREAM_VER}/CrossPlatform/packaging/linux/vielotus-settings"; then
-            echo "::error::Quilt patch 0001-settings-activate-no-global-side-effects.patch was not applied by dpkg-source -x"
+            echo "::error::Scoped --activate guard missing in unpacked CrossPlatform/packaging/linux/vielotus-settings"
             exit 1
           fi
           (cd "/tmp/deb-src/unpacked-${DEB_UPSTREAM_VER}" && dpkg-buildpackage -us -uc)
@@ -648,7 +652,7 @@ jobs:
           if ($plist -match '<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>') {
             $version = $Matches[1]
           } else {
-            $version = "2.1.5"
+            $version = "2.1.6"
           }
           ./scripts/build_windows.ps1 -Version $version -Arch all -SkipTests -FetchStoreStub
           $requiredArtifacts = @(

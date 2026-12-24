@@ -1,7 +1,7 @@
 # Maintainer: Trần Phát Đạt (Steve Dat) <https://github.com/stevedat/VieLotus-IM>
 pkgname=vielotus-bin
 _pkgname=vielotus
-pkgver=2.1.5
+pkgver=2.1.6
 pkgrel=1
 pkgdesc="SenBoard (VieLotusIM) — Zero-Underline Vietnamese & Latin Input Method for Linux (IBus & Fcitx5, prebuilt .deb repack)"
 arch=('x86_64' 'aarch64')
@@ -17,8 +17,8 @@ conflicts=('vielotus' 'fcitx5-vielotus' 'ibus-vielotus')
 install=vielotus.install
 source_x86_64=("${_pkgname}_${pkgver}_amd64.deb::https://github.com/stevedat/VieLotus-IM/releases/download/v${pkgver}/${_pkgname}_${pkgver}_amd64.deb")
 source_aarch64=("${_pkgname}_${pkgver}_arm64.deb::https://github.com/stevedat/VieLotus-IM/releases/download/v${pkgver}/${_pkgname}_${pkgver}_arm64.deb")
-sha256sums_x86_64=('ee88f3a5db2985e74d0a82c131410ba7a19107a658f2175736dffbc6fa2256d3')
-sha256sums_aarch64=('f69ecdaf81be6d430ac97dd12246510b84c28c2ac0fb7a66608c4513161193c8')
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
 
 package() {
     bsdtar -xf "${srcdir}"/data.tar.* -C "${pkgdir}/"

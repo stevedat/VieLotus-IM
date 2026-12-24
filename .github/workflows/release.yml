@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 2.1.5)'
+        description: 'Release version (e.g. 2.1.6)'
         required: false
         default: ''
 
@@ -34,7 +34,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.5}"
+            VERSION="${VERSION:-2.1.6}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -88,7 +88,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.5}"
+            VERSION="${VERSION:-2.1.6}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -171,7 +171,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Sources/VieLotusIM/Info.plist)"
-            VERSION="${VERSION:-2.1.5}"
+            VERSION="${VERSION:-2.1.6}"
             TAG="v${VERSION}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -339,14 +339,16 @@ jobs:
 
           ## What's New in {os.environ["TAG"]}
 
-          - **Modular Linux/Debian Packaging (`vielotus-settings`):**
-            - Split architecture-independent `vielotus-settings` (`Multi-Arch: foreign`) out of `ibus-vielotus` with `Breaks`/`Replaces` upgrade guards so KDE/Fcitx5 desktops install the Settings GUI and CLI helper without pulling in IBus, while both `ibus-vielotus` and `fcitx5-vielotus` remain lean native plugins with zero direct Python/GTK dependencies and `-arch`/`-indep` Debian buildd separation.
-          - **Canonical Linux App-ID Normalizer & Closed-Loop Delivery Verifier:**
-            - Added `vl_normalize_linux_app_id()` for toolkit-prefixed (`gtk4-im:`, `qt6-im:`), `.desktop`, Flatpak, and Snap client IDs with single-pass first-match-wins resolution in `typing-modes.yml`.
-            - Upgraded closed-loop Tier-1 partial-delete detection and added a Tier-2 adaptive post-BS delay verifier while preserving zero `preedit`/`InputPanel` ELF symbols, plus consistent `/usr/bin/python3` (`VL_PYTHON`), distro-package channel awareness, and `ibus-vielotus` system registry cache refresh hooks.
-          - **macOS Pure-TIS Registration Cleanup:**
-            - Folded pure-TIS `--register-source` directly into `VieLotusIM.app` and removed the standalone registration helper binary from `VieLotusIM.pkg`.
-          - **Carries Forward Full v2.1.4 Parity:** Unified Grouped Native Inspector Settings UI across macOS/Windows/Linux, open-syllable deferred `d → đ` (`d...d`) parity across Swift & C++20, long-uptime sleep/wake endurance hardening (`docs/QA_ENDURANCE_REPORT.md`), 8 offline typing languages (`VI / EN / ES / PT / FR / DE / ID / IT`), 15 UI languages, and UniKey/EVKey `.txt` macro sync.
+          - **Smart Bilingual Default-Off on Fresh Desktop Profiles & 1-Click Tray Toggles:**
+            - Fresh installs across macOS, Windows, and Linux now start in Pure Vietnamese mode (`Smart Bilingual: Off`) so deferred Vietnamese sequences like `dud → đu`, `dod → đo`, `did → đi`, `ded → đe` work cleanly out of the box while preserving existing users' saved settings.
+            - Added 1-click Smart Bilingual toggles directly in the macOS Menu Bar, Windows Taskbar LangBar, and Linux IBus/Fcitx5 tray menus with nanosecond file-stamp (`vl_file_stamp_t`) and live Settings UI sync.
+          - **Unified Language-Switch Hotkeys, Conflict Checks & Floating Feedback (macOS, Windows, Linux):**
+            - Expanded safe language-switch hotkey presets (`⌥⇧Space`, `⌃⇧Space`, `⌃⇧L`, `Ctrl+Space`, `Disabled`) with key-repeat protection and single-language passthrough across all 3 desktop OSes.
+            - **macOS:** Live `com.apple.symbolichotkeys` conflict detection with 1-click switch to `⌥⇧Space`, layout-aware `⌃⇧L`, and optional Settings menu shortcut (disabled by default to avoid hijacking `⌘,`).
+            - **Windows TSF:** Pure-Win32 non-activating floating `LanguageSwitchHud` on hotkey switch, active hotkey & `Next Language` item in Taskbar LangBar tooltip/menu, and `Win+Space` / IDE hint.
+            - **Linux (Ubuntu GNOME / IBus & KDE / Fcitx5):** Aligned fresh default `ENABLED_LANGUAGES="vi,en"`, fixed instant config hot-reload before hotkey matching, added dynamic GNOME IBus `InputMode` top-bar symbol (`VI`/`VNI`/`EN`/…) + transient D-Bus OSD feedback, cleaned up non-Vietnamese IBus menu items, added read-only GNOME XKB/WM & Fcitx5 `TriggerKeys` conflict warnings in `vielotus-settings`, and added bounded per-app language memory (`app-languages.conf`).
+          - **Linux Packaging & Memory-Safety Hardening:**
+            - Scoped `vielotus-settings --activate` (zero `im-config`, `environment.d`, or `kwinrc` mutations without `--set-default`), preserved explicit `VirtualKeyboardEnabled=false`, added `im-config` 1.x (`-w`) & 0.x (`-n`) support, cross-cursor Tier-1 adoption, Flatpak reverse-DNS leaf rules, and CI ASan/UBSan/LSan + 52K deterministic fuzzing for the C++20/C11 engine.
           - Homebrew Tap (macOS): `brew install --cask stevedat/tap/vielotusim` (or `brew upgrade --cask vielotusim`).
 
           ## Swift CLI regression benchmark

@@ -1,8 +1,8 @@
 %global __provides_exclude_from ^%{_libdir}/fcitx5/.*\.so$
 
 Name:           vielotus
-Version:        2.1.5
-Release:        2%{?dist}
+Version:        2.1.6
+Release:        1%{?dist}
 Summary:        Zero-underline Vietnamese input method for IBus and Fcitx5
 
 # Upstream is dual-licensed (GPL-3.0-only OR LicenseRef-VieLotus-Commercial);
@@ -272,6 +272,13 @@ HOME="$(mktemp -d)" \
 %{_datadir}/icons/hicolor/*/apps/fcitx-vielotus.png
 
 %changelog
+* Thu Dec 24 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.6-1
+- Update to upstream 2.1.6: Smart Bilingual default-off on fresh profiles with
+  1-click IBus/Fcitx5 toggles, configurable language-switch hotkeys with
+  immediate hot-reload, GNOME IBus dynamic InputMode symbol & transient D-Bus
+  OSD, read-only GNOME/Fcitx5 hotkey conflict checks, bounded per-app language
+  memory, scoped --activate, and im-config 1.x (-w) / 0.x (-n) compatibility
+
 * Tue Dec 15 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.5-2
 - Add Requires: fcitx5-data on fcitx5-vielotus for /usr/share/fcitx5 directory ownership
 - Exclude private Fcitx5 plugin module from RPM Provides (__provides_exclude_from)

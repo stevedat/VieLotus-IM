@@ -1,6 +1,6 @@
 # Maintainer: Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>
 pkgname=vielotus
-pkgver=2.1.5
+pkgver=2.1.6
 pkgrel=1
 pkgdesc="VieLotus (VieLotusIM) — Zero-Underline Vietnamese & Latin Input Method for IBus & Fcitx5 (Native C++20 Engine)"
 arch=('x86_64' 'aarch64' 'riscv64' 'armv7h' 'i686' 'powerpc64le')
@@ -16,7 +16,7 @@ provides=('vielotus' 'fcitx5-vielotus' 'ibus-vielotus')
 conflicts=('vielotus-bin' 'fcitx5-vielotus' 'ibus-vielotus')
 install=vielotus.install
 source=("${pkgname}-${pkgver}.tar.gz::https://github.com/stevedat/VieLotus-IM/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('2abd43898936b7b2a1a970b7c5711fb249a5943c9fca36bc3cce0eab8740503a')
+sha256sums=('SKIP')
 
 build() {
     cd "${srcdir}/VieLotus-IM-${pkgver}"

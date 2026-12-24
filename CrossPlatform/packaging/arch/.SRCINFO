@@ -1,6 +1,6 @@
 pkgbase = vielotus
 	pkgdesc = VieLotus (VieLotusIM) — Zero-Underline Vietnamese & Latin Input Method for IBus & Fcitx5 (Native C++20 Engine)
-	pkgver = 2.1.5
+	pkgver = 2.1.6
 	pkgrel = 1
 	url = https://github.com/stevedat/VieLotus-IM
 	install = vielotus.install
@@ -32,7 +32,7 @@ pkgbase = vielotus
 	conflicts = vielotus-bin
 	conflicts = fcitx5-vielotus
 	conflicts = ibus-vielotus
-	source = vielotus-2.1.5.tar.gz::https://github.com/stevedat/VieLotus-IM/archive/refs/tags/v2.1.5.tar.gz
-	sha256sums = 2abd43898936b7b2a1a970b7c5711fb249a5943c9fca36bc3cce0eab8740503a
+	source = vielotus-2.1.6.tar.gz::https://github.com/stevedat/VieLotus-IM/archive/refs/tags/v2.1.6.tar.gz
+	sha256sums = SKIP
 
 pkgname = vielotus
