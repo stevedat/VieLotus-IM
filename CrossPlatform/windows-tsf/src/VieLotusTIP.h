@@ -72,6 +72,7 @@ public:
     // Language Bar (GUID_LBI_INPUTMODE) UI callbacks
     bool IsVietnameseMode() const { return m_isVietnameseMode; }
     bool IsVniMode() const { return m_isVniMode; }
+    bool IsSmartBilingual() const { return m_smartBilingual; }
     uint32_t GetTypingLanguage() const { return m_typingLanguage; }
     uint32_t GetEnabledLanguagesMask() const { return m_enabledLanguagesMask; }
     bool IsLatinAutoAccent() const { return m_latinAutoAccent; }
@@ -82,6 +83,7 @@ public:
     void SetVietnameseModeFromUi(bool enable, ITfContext *pic = nullptr);
     void SetTypingLanguageFromUi(uint32_t typingLanguage, ITfContext *pic = nullptr);
     void CycleNextLanguageFromUi(ITfContext *pic = nullptr);
+    void SetSmartBilingualFromUi(bool enabled);
     void SetLatinAutoAccentFromUi(bool enabled);
     void ConvertClipboardFromUi(uint32_t charsetMode);
     void OpenSettingsWindowFromTip();
@@ -106,6 +108,7 @@ private:
 
     bool m_isVietnameseMode{true};
     bool m_isVniMode{false};
+    bool m_smartBilingual{false};
     uint32_t m_typingLanguage{0};
     uint32_t m_enabledLanguagesMask{0x03u};
     bool m_latinAutoAccent{true};

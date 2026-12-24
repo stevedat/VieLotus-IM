@@ -717,12 +717,70 @@ static inline VL_COMMON_UNUSED uint32_t vl_supported_clipboard_modes(int lang_id
     }
 }
 
+typedef struct {
+    time_t mtime_sec;
+    long mtime_nsec;
+    uint64_t ino;
+    int64_t size;
+    bool valid;
+} vl_file_stamp_t;
+
+static inline VL_COMMON_UNUSED bool vl_file_stamp_read(const char *path, vl_file_stamp_t *out) {
+    if (out) {
+        memset(out, 0, sizeof(*out));
+    }
+    if (!path || path[0] == '\0' || !out) return false;
+    struct stat st;
+    if (stat(path, &st) != 0) return false;
+    out->mtime_sec = st.st_mtime;
+#if defined(__APPLE__)
+#  if !defined(_POSIX_C_SOURCE) || defined(_DARWIN_C_SOURCE)
+    out->mtime_nsec = st.st_mtimespec.tv_nsec;
+#  else
+    out->mtime_nsec = st.st_mtimensec;
+#  endif
+#elif defined(_GNU_SOURCE) || defined(_DEFAULT_SOURCE) || \
+      (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 200809L) || \
+      (defined(_XOPEN_SOURCE) && _XOPEN_SOURCE >= 700)
+    out->mtime_nsec = st.st_mtim.tv_nsec;
+#else
+    out->mtime_nsec = 0;
+#endif
+    out->ino = (uint64_t)st.st_ino;
+    out->size = (int64_t)st.st_size;
+    out->valid = true;
+    return true;
+}
+
+static inline VL_COMMON_UNUSED bool vl_file_stamp_equals(
+    const vl_file_stamp_t *a,
+    const vl_file_stamp_t *b
+) {
+    if (!a || !b) return false;
+    if (a->valid != b->valid) return false;
+    if (!a->valid) return true;
+    return a->mtime_sec == b->mtime_sec &&
+           a->mtime_nsec == b->mtime_nsec &&
+           a->ino == b->ino &&
+           a->size == b->size;
+}
+
+static inline VL_COMMON_UNUSED bool vl_file_stamp_is_newer_or_equal(
+    const vl_file_stamp_t *a,
+    const vl_file_stamp_t *b
+) {
+    if (!a || !a->valid) return false;
+    if (!b || !b->valid) return true;
+    if (a->mtime_sec != b->mtime_sec) return a->mtime_sec > b->mtime_sec;
+    return a->mtime_nsec >= b->mtime_nsec;
+}
+
 static inline VL_COMMON_UNUSED void vl_env_config_init_defaults(vl_env_config_t *cfg) {
     if (!cfg) return;
     cfg->has_input_method = false;
     cfg->is_vni = false;
     cfg->sen_flex = false;
-    cfg->smart_bilingual = true;
+    cfg->smart_bilingual = false;
     cfg->modern_orthography = true;
     cfg->quick_telex = false;
     cfg->extended_telex_w = false;
@@ -897,7 +955,7 @@ static inline VL_COMMON_UNUSED bool vl_env_config_load(
             lv[j] = '\0';
             cfg->sen_flex = (strstr(lv, "sen_flex") != NULL || strstr(lv, "senflex") != NULL);
         } else if (strcmp(key, "SMART_BILINGUAL") == 0) {
-            cfg->smart_bilingual = vl_parse_bool_str(val, true);
+            cfg->smart_bilingual = vl_parse_bool_str(val, false);
         } else if (strcmp(key, "MODERN_ORTHOGRAPHY") == 0) {
             cfg->modern_orthography = vl_parse_bool_str(val, true);
         } else if (strcmp(key, "QUICK_TELEX") == 0) {

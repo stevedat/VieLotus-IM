@@ -59,7 +59,7 @@ FCITX_CONFIGURATION(
                        VieLotusGrammarMode::SenFlex};
     Option<bool> smartBilingual{
         this, "SmartBilingual",
-        _("Song ngữ thông minh Anh-Việt (Smart Bilingual)"), true};
+        _("Song ngữ thông minh Anh-Việt (Smart Bilingual)"), false};
     Option<bool> modernOrthography{
         this, "ModernOrthography",
         _("Chính tả hiện đại: oà, uý (thay vì òa, úy)"), true};
@@ -177,6 +177,7 @@ private:
     int64_t lastCommitTextUs_ = 0;
     int64_t lastCfgPollUs_ = 0;
     bool initialized_ = false;
+    bool lastAppliedSmartBilingual_ = false;
     vl_bs_backend_t lastAppliedBackend_ = VL_BS_FORWARD;
     uint64_t appliedConfigGen_ = 0;
     uint64_t appliedStatusGen_ = 0;
@@ -240,12 +241,15 @@ private:
 
     time_t envConfigMtime_ = 0;
     time_t fcitxConfMtime_ = 0;
+    vl_file_stamp_t envConfigStamp_{};
+    vl_file_stamp_t fcitxConfStamp_{};
     time_t macrosMtime_ = 0;
     bool macrosHadFile_ = false;
     uint64_t configGeneration_ = 0;
 
     std::unique_ptr<SimpleAction> settingsAction_;
     std::unique_ptr<SimpleAction> switchLangAction_;
+    std::unique_ptr<SimpleAction> smartBilingualAction_;
     std::unique_ptr<SimpleAction> clipNfdAction_;
     std::unique_ptr<SimpleAction> clipTcvn3Action_;
     std::unique_ptr<SimpleAction> clipVniAction_;

@@ -750,15 +750,27 @@ static void UpdateTestEditCueBanner(BentoSettingsState *st) {
     std::wstring cue;
     switch (activeLang) {
     case 0u:
-        cue = st->prefs.isVni
-            ? win_l10n::TrKey(
-                uiLang,
-                L"G\u00F5 th\u1EED (VNI): tru7o7ng3 \u2192 tr\u01B0\u1EDFng \u2022 12ha2 \u2192 12h\u00E0 \u2022 window user...",
-                L"Test typing (VI \u2022 VNI): tru7o7ng3 \u2192 tr\u01B0\u1EDFng \u2022 12ha2 \u2192 12h\u00E0...")
-            : win_l10n::TrKey(
-                uiLang,
-                L"G\u00F5 th\u1EED (Telex): truowngr \u2192 tr\u01B0\u1EDFng \u2022 12haf \u2192 12h\u00E0 \u2022 window user...",
-                L"Test typing (VI \u2022 Telex): truowngr \u2192 tr\u01B0\u1EDFng \u2022 12haf \u2192 12h\u00E0...");
+        if (st->prefs.smartBilingual) {
+            cue = st->prefs.isVni
+                ? win_l10n::TrKey(
+                    uiLang,
+                    L"G\u00F5 th\u1EED (VNI): tru7o7ng3 \u2192 tr\u01B0\u1EDFng \u2022 12ha2 \u2192 12h\u00E0 \u2022 window user...",
+                    L"Test typing (VI \u2022 VNI): tru7o7ng3 \u2192 tr\u01B0\u1EDFng \u2022 window user...")
+                : win_l10n::TrKey(
+                    uiLang,
+                    L"G\u00F5 th\u1EED (Telex): truowngr \u2192 tr\u01B0\u1EDFng \u2022 12haf \u2192 12h\u00E0 \u2022 window user...",
+                    L"Test typing (VI \u2022 Telex): truowngr \u2192 tr\u01B0\u1EDFng \u2022 window user...");
+        } else {
+            cue = st->prefs.isVni
+                ? win_l10n::TrKey(
+                    uiLang,
+                    L"G\u00F5 th\u1EED (VNI): tru7o7ng3 \u2192 tr\u01B0\u1EDFng \u2022 du9 \u2192 \u0111u...",
+                    L"Test typing (VI \u2022 VNI): tru7o7ng3 \u2192 tr\u01B0\u1EDFng \u2022 du9 \u2192 \u0111u...")
+                : win_l10n::TrKey(
+                    uiLang,
+                    L"G\u00F5 th\u1EED (Telex): truowngr \u2192 tr\u01B0\u1EDFng \u2022 dud \u2192 \u0111u...",
+                    L"Test typing (VI \u2022 Telex): truowngr \u2192 tr\u01B0\u1EDFng \u2022 dud \u2192 \u0111u...");
+        }
         break;
     case 1u: cue = L"Test (EN \u2022 Auto-Fix): dont \u2192 don't \u2022 becuase \u2192 because..."; break;
     case 2u: cue = L"Prueba (ES \u2022 Auto-Accent): espanol \u2192 espa\u00F1ol \u2022 nino \u2192 ni\u00F1o..."; break;
@@ -831,10 +843,11 @@ static vielotus_tsf_guard::SettingsImSyncResult SyncSettingsWithSystemInputMetho
         const win_l10n::UiLang oldLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
         const win_l10n::UiLang newLang = win_l10n::ResolveUiLanguage(regPrefs.uiLanguage);
         const uint32_t oldTyping = st->prefs.typingLanguage;
+        const bool oldBilingual = st->prefs.smartBilingual;
         const bool keepUiVni = st->prefs.isVni;
         st->prefs = regPrefs;
         st->prefs.isVni = keepUiVni;
-        if (oldLang != newLang || oldTyping != st->prefs.typingLanguage) {
+        if (oldLang != newLang || oldTyping != st->prefs.typingLanguage || oldBilingual != st->prefs.smartBilingual) {
             UpdateTestEditCueBanner(st);
         }
         if (oldLang != newLang && hwnd && IsWindow(hwnd)) {
@@ -1651,11 +1664,15 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
                 RectF recPill = M(264.0f * s, 190.0f * s, 96.0f * s, 18.0f * s);
                 FillRoundRect(
                     g, recPill, 9.0f * s,
-                    Color(isDark ? 55 : 28, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
+                    biOn
+                        ? Color(isDark ? 55 : 28, blueCol.GetR(), blueCol.GetG(), blueCol.GetB())
+                        : (isDark ? Color(255, 42, 50, 47) : Color(255, 236, 240, 239))
                 );
                 g.DrawString(
-                    win_l10n::TrKey(uiLang, L"Khuy\u00EAn d\u00F9ng", L"Recommended"),
-                    -1, &fVersion, recPill, &sfCenter, &blueBrush
+                    biOn
+                        ? win_l10n::TrKey(uiLang, L"\u0110ang b\u1EADt", L"On")
+                        : win_l10n::TrKey(uiLang, L"Anh\u2013Vi\u1EC7t", L"EN\u2013VI"),
+                    -1, &fVersion, recPill, &sfCenter, biOn ? &blueBrush : &secondaryBrush
                 );
                 g.DrawString(
                     biOn ? win_l10n::StrSmartBilingualOnSub(uiLang) : win_l10n::StrSmartBilingualOffSub(uiLang),
@@ -4699,6 +4716,7 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
             st->prefs.smartBilingual = !st->prefs.smartBilingual;
             SaveVieLotusPrefs(st->prefs, true);
             st->lastImRevision = LoadInputMethodRevision();
+            UpdateTestEditCueBanner(st);
             InvalidateRect(hwnd, nullptr, FALSE);
             if (st->hTestEdit) {
                 if (GetFocus() == st->hTestEdit) SetFocus(hwnd);

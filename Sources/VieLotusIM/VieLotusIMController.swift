@@ -3897,6 +3897,15 @@ final class VieLotusIMController: IMKInputController {
             vniItem.target = self
             vniItem.state = currentMethod == .vni ? .on : .off
             menu.addItem(vniItem)
+
+            let bilingualItem = NSMenuItem(
+                title: L10n.tr("Song ngữ thông minh", "Smart Bilingual"),
+                action: #selector(toggleSmartBilingual(_:)),
+                keyEquivalent: ""
+            )
+            bilingualItem.target = self
+            bilingualItem.state = Preferences.shared.smartBilingual ? .on : .off
+            menu.addItem(bilingualItem)
         } else {
             let autoAccentTitle = (currentLang == .english || currentLang == .indonesian)
                 ? L10n.tr("Tự sửa chính tả (Auto-Fix)", "Auto-Fix Spelling")
@@ -4087,6 +4096,14 @@ final class VieLotusIMController: IMKInputController {
 
     @objc private func toggleRememberLanguagePerApp(_ sender: Any?) {
         Preferences.shared.rememberLanguagePerApp.toggle()
+    }
+
+    @objc private func toggleSmartBilingual(_ sender: Any?) {
+        if hasActiveMarkedText || engine.isComposing {
+            cancelComposition()
+        }
+        Preferences.shared.smartBilingual.toggle()
+        applyPreferences()
     }
 
     @objc private func toggleLatinAutoAccent(_ sender: Any?) {

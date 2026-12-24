@@ -15,6 +15,7 @@ public:
         uint32_t initialTypingLanguage,
         uint32_t initialEnabledMask,
         bool initialVni,
+        bool initialSmartBilingual,
         bool initialLatinAutoAccent,
         bool initialBypassed
     );
@@ -47,6 +48,7 @@ public:
         uint32_t typingLanguage,
         uint32_t enabledMask,
         bool isVni,
+        bool smartBilingual,
         bool latinAutoAccent,
         bool isBypassed,
         bool forceNotify = false,
@@ -64,6 +66,7 @@ private:
     uint32_t m_enabledLanguagesMask{0x03u};
     bool m_isVietnamese{true};
     bool m_isVni{false};
+    bool m_smartBilingual{false};
     bool m_latinAutoAccent{true};
     bool m_isBypassed{false};
 };

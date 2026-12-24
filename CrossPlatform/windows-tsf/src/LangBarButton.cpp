@@ -182,6 +182,7 @@ CLangBarItemButton::CLangBarItemButton(
     uint32_t initialTypingLanguage,
     uint32_t initialEnabledMask,
     bool initialVni,
+    bool initialSmartBilingual,
     bool initialLatinAutoAccent,
     bool initialBypassed
 )
@@ -190,6 +191,7 @@ CLangBarItemButton::CLangBarItemButton(
       m_enabledLanguagesMask(NormalizeEnabledLanguagesMask(initialEnabledMask)),
       m_isVietnamese(NormalizeTypingLanguage(initialTypingLanguage) == 0u && !initialBypassed),
       m_isVni(initialVni),
+      m_smartBilingual(initialSmartBilingual),
       m_latinAutoAccent(initialLatinAutoAccent),
       m_isBypassed(initialBypassed) {
     m_enabledLanguagesMask |= (1u << m_typingLanguage);
@@ -304,6 +306,7 @@ static void PopulateLangMenuEntries(
     uint32_t activeLang,
     uint32_t enabledMask,
     bool isVni,
+    bool smartBilingual,
     bool latinAutoAccent,
     win_l10n::UiLang uiLang,
     AddItemFn &&addItem,
@@ -312,21 +315,22 @@ static void PopulateLangMenuEntries(
     const uint32_t mask = NormalizeEnabledLanguagesMask(enabledMask) | (1u << NormalizeTypingLanguage(activeLang));
     for (uint32_t i = 0u; i < 8u; ++i) {
         if ((mask & (1u << i)) == 0u) continue;
-        addItem(vielotus_tsf_guard::kLangBarCmdLangBase + i, i == activeLang, win_l10n::TypingLanguageNativeName(i));
+        addItem(vielotus_tsf_guard::kLangBarCmdLangBase + i, i == activeLang, true, win_l10n::TypingLanguageNativeName(i));
     }
     addSep();
     if (activeLang == 0u) {
-        addItem(vielotus_tsf_guard::kLangBarCmdTelex, !isVni, L"Telex");
-        addItem(vielotus_tsf_guard::kLangBarCmdVni, isVni, L"VNI");
+        addItem(vielotus_tsf_guard::kLangBarCmdTelex, !isVni, true, L"Telex");
+        addItem(vielotus_tsf_guard::kLangBarCmdVni, isVni, true, L"VNI");
+        addItem(vielotus_tsf_guard::kLangBarCmdSmartBilingual, smartBilingual, false, win_l10n::StrSmartBilingualTitle(uiLang));
         addSep();
     } else if (activeLang != 6u) {
         const wchar_t *toggleLabel = (activeLang == 1u)
             ? win_l10n::StrAutoFixLabel(uiLang)
             : win_l10n::StrAutoAccentLabel(uiLang);
-        addItem(vielotus_tsf_guard::kLangBarCmdLatinAutoAccent, latinAutoAccent, toggleLabel);
+        addItem(vielotus_tsf_guard::kLangBarCmdLatinAutoAccent, latinAutoAccent, false, toggleLabel);
         addSep();
     }
-    addItem(vielotus_tsf_guard::kLangBarCmdOpenSettings, false, win_l10n::StrOpenSettingsMenu(uiLang));
+    addItem(vielotus_tsf_guard::kLangBarCmdOpenSettings, false, false, win_l10n::StrOpenSettingsMenu(uiLang));
 }
 
 STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click, POINT pt, const RECT *prcArea) {
@@ -365,9 +369,10 @@ STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click, POINT pt, const RECT 
             activeLang,
             m_pOwner->GetEnabledLanguagesMask(),
             m_pOwner->IsVniMode(),
+            m_pOwner->IsSmartBilingual(),
             m_pOwner->IsLatinAutoAccent(),
             uiLang,
-            [hMenu](UINT cmdId, bool checked, const wchar_t *label) {
+            [hMenu](UINT cmdId, bool checked, bool /*isRadio*/, const wchar_t *label) {
                 AppendMenuW(hMenu, MF_STRING | (checked ? MF_CHECKED : MF_UNCHECKED), cmdId, label);
             },
             [hMenu]() {
@@ -413,16 +418,19 @@ STDMETHODIMP CLangBarItemButton::InitMenu(ITfMenu *pMenu) {
     const uint32_t activeLang = m_pOwner ? m_pOwner->GetTypingLanguage() : m_typingLanguage;
     const uint32_t enabledMask = m_pOwner ? m_pOwner->GetEnabledLanguagesMask() : m_enabledLanguagesMask;
     const bool isVni = m_pOwner ? m_pOwner->IsVniMode() : m_isVni;
+    const bool smartBilingual = m_pOwner ? m_pOwner->IsSmartBilingual() : m_smartBilingual;
     const bool latinAutoAccent = m_pOwner ? m_pOwner->IsLatinAutoAccent() : m_latinAutoAccent;
 
     PopulateLangMenuEntries(
         activeLang,
         enabledMask,
         isVni,
+        smartBilingual,
         latinAutoAccent,
         uiLang,
-        [pMenu](UINT cmdId, bool checked, const wchar_t *label) {
-            AddTfMenuEntry(pMenu, cmdId, checked ? TF_LBMENUF_RADIOCHECKED : 0u, label);
+        [pMenu](UINT cmdId, bool checked, bool isRadio, const wchar_t *label) {
+            const DWORD checkFlag = checked ? (isRadio ? TF_LBMENUF_RADIOCHECKED : TF_LBMENUF_CHECKED) : 0u;
+            AddTfMenuEntry(pMenu, cmdId, checkFlag, label);
         },
         [pMenu]() {
             AddTfMenuEntry(pMenu, 0, TF_LBMENUF_SEPARATOR, nullptr);
@@ -510,6 +518,7 @@ void CLangBarItemButton::UpdateState(
     uint32_t typingLanguage,
     uint32_t enabledMask,
     bool isVni,
+    bool smartBilingual,
     bool latinAutoAccent,
     bool isBypassed,
     bool forceNotify,
@@ -522,6 +531,7 @@ void CLangBarItemButton::UpdateState(
                          (m_typingLanguage != normLang) ||
                          (m_enabledLanguagesMask != normMask) ||
                          (m_isVni != isVni) ||
+                         (m_smartBilingual != smartBilingual) ||
                          (m_latinAutoAccent != latinAutoAccent) ||
                          (m_isBypassed != isBypassed) ||
                          (m_isVietnamese != normVn);
@@ -529,6 +539,7 @@ void CLangBarItemButton::UpdateState(
     m_enabledLanguagesMask = normMask;
     m_isVietnamese = normVn;
     m_isVni = isVni;
+    m_smartBilingual = smartBilingual;
     m_latinAutoAccent = latinAutoAccent;
     m_isBypassed = isBypassed;
     if (notifySink && changed && m_pSink) {

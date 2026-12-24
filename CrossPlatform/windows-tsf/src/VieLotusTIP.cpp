@@ -541,6 +541,7 @@ void CVieLotusTIP::ReloadUserPreferences(bool notifyLangBar) {
         m_enabledLanguagesMask
     );
     m_enabledLanguagesMask |= (1u << m_typingLanguage);
+    m_smartBilingual = prefs.smartBilingual;
     m_latinAutoAccent = prefs.latinAutoAccent;
     m_hideUnderline = prefs.hideUnderline;
 
@@ -1396,6 +1397,7 @@ void CVieLotusTIP::InitLanguageBar() {
         m_typingLanguage,
         m_enabledLanguagesMask,
         m_isVniMode,
+        m_smartBilingual,
         m_latinAutoAccent,
         m_isBypassed
     );
@@ -1433,6 +1435,7 @@ void CVieLotusTIP::UpdateLanguageBar(bool forceNotify, bool notifySink) {
             m_typingLanguage,
             m_enabledLanguagesMask,
             m_isVniMode,
+            m_smartBilingual,
             m_latinAutoAccent,
             m_isBypassed,
             forceNotify,
@@ -1544,12 +1547,38 @@ void CVieLotusTIP::CycleNextLanguageFromUi(ITfContext *pic) {
     SetTypingLanguageFromUi(nextLang, pic);
 }
 
+void CVieLotusTIP::SetSmartBilingualFromUi(bool enabled) {
+    ResetComposingSession();
+    m_smartBilingual = enabled;
+    VieLotusWindowsPrefs prefs{};
+    LoadVieLotusPrefs(prefs);
+    prefs.smartBilingual = enabled;
+    SaveVieLotusPrefs(prefs, true);
+    m_lastSettingsRevision = LoadSettingsRevision();
+    m_hasInitializedSettingsRevision = true;
+    m_lastPrefsRevision = GetLocalPrefsRevision();
+#if defined(VIELOTUS_EMBEDDED_ENGINE)
+    m_nativeEngine.setSmartBilingual(enabled);
+#endif
+    const auto &api = GetCApi();
+    if (api.isValid && m_session) {
+        api.set_smart_bilingual(m_session, enabled);
+    }
+    UpdateLanguageBar(true);
+    m_lastPrefsPollTick = GetTickCount64();
+
+    HWND hSettings = FindWindowW(kSettingsWndClassName, nullptr);
+    if (hSettings && IsWindow(hSettings)) {
+        PostMessageW(hSettings, kWmVieLotusSyncPrefs, 0, 0);
+    }
+}
+
 void CVieLotusTIP::SetLatinAutoAccentFromUi(bool enabled) {
     m_latinAutoAccent = enabled;
     VieLotusWindowsPrefs prefs{};
     LoadVieLotusPrefs(prefs);
     prefs.latinAutoAccent = enabled;
-    SaveVieLotusPrefs(prefs);
+    SaveVieLotusPrefs(prefs, true);
     m_lastSettingsRevision = LoadSettingsRevision();
     m_hasInitializedSettingsRevision = true;
     m_lastPrefsRevision = GetLocalPrefsRevision();
@@ -1690,6 +1719,9 @@ void CVieLotusTIP::HandleLangBarMenuSelect(UINT wID) {
         break;
     case LangBarMenuAction::SetTypingLanguage:
         SetTypingLanguageFromUi(static_cast<uint32_t>(wID) - vielotus_tsf_guard::kLangBarCmdLangBase, nullptr);
+        break;
+    case LangBarMenuAction::ToggleSmartBilingual:
+        SetSmartBilingualFromUi(!m_smartBilingual);
         break;
     case LangBarMenuAction::ToggleLatinAutoAccent:
         SetLatinAutoAccentFromUi(!m_latinAutoAccent);

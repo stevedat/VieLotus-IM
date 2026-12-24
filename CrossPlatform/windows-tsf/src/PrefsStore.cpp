@@ -164,7 +164,7 @@ void EnsureDefaultPrefsInitializedOnce() {
             WriteRegDword(hKey, c_szPrefsVnEnabledVal, 1u);
         }
         if (!ReadRegDword(hKey, c_szPrefsSmartBilingualVal, dummy)) {
-            WriteRegDword(hKey, c_szPrefsSmartBilingualVal, 1u);
+            WriteRegDword(hKey, c_szPrefsSmartBilingualVal, 0u);
         }
         if (!ReadRegDword(hKey, c_szPrefsModernOrthoVal, dummy)) {
             WriteRegDword(hKey, c_szPrefsModernOrthoVal, 1u);

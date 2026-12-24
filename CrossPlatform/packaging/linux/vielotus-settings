@@ -79,7 +79,7 @@ vl_package_channel() {
 
 INPUT_METHOD="telex"
 GRAMMAR_PROFILE="classic"
-SMART_BILINGUAL="true"
+SMART_BILINGUAL="false"
 MODERN_ORTHOGRAPHY="true"
 QUICK_TELEX="false"
 EXTENDED_TELEX_W="false"
@@ -133,8 +133,8 @@ load_config() {
                 ;;
             SMART_BILINGUAL)
                 case "${val}" in
-                    false|False|FALSE|0) SMART_BILINGUAL="false" ;;
-                    *) SMART_BILINGUAL="true" ;;
+                    true|True|TRUE|1) SMART_BILINGUAL="true" ;;
+                    *) SMART_BILINGUAL="false" ;;
                 esac
                 ;;
             MODERN_ORTHOGRAPHY)
@@ -2686,7 +2686,7 @@ def reload_cfg_from_disk():
     defaults = {
         "INPUT_METHOD": "telex",
         "GRAMMAR_PROFILE": "classic",
-        "SMART_BILINGUAL": "true",
+        "SMART_BILINGUAL": "false",
         "MODERN_ORTHOGRAPHY": "true",
         "QUICK_TELEX": "false",
         "EXTENDED_TELEX_W": "false",
@@ -2717,7 +2717,7 @@ def reload_cfg_from_disk():
     cfg["TYPING_LANGUAGE"] = normalize_typing_language(cfg.get("TYPING_LANGUAGE", "vi"))
     cfg["ENABLED_LANGUAGES"] = normalize_enabled_languages(cfg.get("ENABLED_LANGUAGES", "vi"), cfg["TYPING_LANGUAGE"])
     for bool_key, default_val in (
-        ("SMART_BILINGUAL", "true"),
+        ("SMART_BILINGUAL", "false"),
         ("MODERN_ORTHOGRAPHY", "true"),
         ("QUICK_TELEX", "false"),
         ("EXTENDED_TELEX_W", "false"),
@@ -6574,8 +6574,19 @@ def select_main_tab(tab_name):
 btn_seg_settings.connect("clicked", lambda *_: select_main_tab("settings"))
 btn_seg_about.connect("clicked", lambda *_: select_main_tab("about"))
 
+def _read_cfg_sig(path):
+    try:
+        st = os.stat(path)
+        return (st.st_mtime_ns, st.st_ino, st.st_size)
+    except OSError:
+        return None
+
+_last_cfg_sig = _read_cfg_sig(config_path)
+
 def save_current_config(*_):
+    global _last_cfg_sig
     atomic_merge_config_env(config_path, cfg)
+    _last_cfg_sig = _read_cfg_sig(config_path)
     settings_bin = resolve_settings_bin()
     im_flag = "--vni" if cfg["INPUT_METHOD"] == "vni" else "--telex"
     if smoke_mode:
@@ -6830,9 +6841,9 @@ def refresh_footer_status():
     code_s, native_s, _desc = LANG_META.get(tlang, ("VI", "Tiếng Việt", ""))
     parts = [f"{native_s} ({code_s})", tr("{n} ngôn ngữ", "{n} languages").format(n=len(en_list))]
     if tlang == "vi":
-        sb_on = cfg["SMART_BILINGUAL"] == "true"
-        parts.append(tr("Song ngữ Anh–Việt" if sb_on else "Song ngữ: Tắt", "Smart Bilingual EN–VI" if sb_on else "Smart Bilingual: Off"))
-        dot_col = P["green"] if sb_on else P["orange"]
+        sb_on = cfg.get("SMART_BILINGUAL", "false") == "true"
+        parts.append(tr("Song ngữ Anh–Việt" if sb_on else "Thuần Việt", "Smart Bilingual EN–VI" if sb_on else "Pure Vietnamese"))
+        dot_col = P["green"]
     elif tlang == "id":
         parts.append(tr("Chế độ Gõ Sạch", "Clean Mode"))
         dot_col = P["green"]
@@ -7024,7 +7035,7 @@ def build_flex_row_box(active):
     return row
 
 def refresh_bilingual_card():
-    on = cfg.get("SMART_BILINGUAL", "true") != "false"
+    on = cfg.get("SMART_BILINGUAL", "false") == "true"
     ctx = btn_bilingual.get_style_context()
     ctx.remove_class("grp-bilingual-on")
     ctx.remove_class("grp-bilingual-off")
@@ -7050,14 +7061,17 @@ def refresh_bilingual_card():
     rec_box.get_style_context().add_class("bento-ver-pill")
     rec_box.set_valign(Gtk.Align.CENTER)
     rec_lbl = Gtk.Label()
-    rec_lbl.set_markup(f"<span size='7400' weight='bold' foreground='{P['accent']}'>{tr('Khuyên dùng', 'Recommended')}</span>")
+    rec_lbl.set_markup(
+        f"<span size='7400' weight='bold' foreground='{P['accent'] if on else P['fg_secondary']}'>"
+        f"{tr('Đang bật' if on else 'Gợi ý Anh–Việt', 'On' if on else 'EN–VI Option')}</span>"
+    )
     rec_box.pack_start(rec_lbl, False, False, 0)
     top_l.pack_start(tl, False, False, 0)
     top_l.pack_start(rec_box, False, False, 0)
     sl = Gtk.Label()
     sl.set_markup(
         f"<span size='8100' foreground='{P['fg_secondary']}'>"
-        f"{tr('Tự giữ nguyên từ tiếng Anh &amp; code khi đang gõ Telex/VNI' if on else 'Đang tắt • Gõ Telex/VNI thuần truyền thống', 'Auto-preserve English words &amp; code while typing Telex/VNI' if on else 'Off • Pure traditional Telex/VNI')}</span>"
+        f"{tr('Tự giữ nguyên từ tiếng Anh &amp; code khi đang gõ Telex/VNI' if on else 'Đang tắt (thuần Việt: dud → đu). Bật để tự giữ từ tiếng Anh', 'Auto-preserve English words &amp; code while typing Telex/VNI' if on else 'Off (pure VI: dud → đu). Turn on to keep English words')}</span>"
     )
     sl.set_xalign(0)
     sl.set_ellipsize(Pango.EllipsizeMode.END)
@@ -7160,8 +7174,9 @@ def on_toggle_flex(*_):
     save_current_config()
 
 def on_toggle_bilingual(*_):
-    cfg["SMART_BILINGUAL"] = "false" if cfg.get("SMART_BILINGUAL", "true") != "false" else "true"
+    cfg["SMART_BILINGUAL"] = "false" if cfg.get("SMART_BILINGUAL", "false") == "true" else "true"
     refresh_bilingual_card()
+    refresh_test_entry_placeholder()
     refresh_footer_status()
     save_current_config()
 
@@ -7684,15 +7699,27 @@ def refresh_test_entry_placeholder():
     if tlang in cues:
         test_entry.set_placeholder_text(cues[tlang])
     elif cfg["INPUT_METHOD"] == "vni":
-        test_entry.set_placeholder_text(tr(
-            "Gõ thử: tru7o7ng3 → trưởng • 12ha2 → 12hà • window user...",
-            "Test (VNI): tru7o7ng3 → trưởng • 12ha2 → 12hà • window user..."
-        ))
+        if cfg.get("SMART_BILINGUAL", "false") == "true":
+            test_entry.set_placeholder_text(tr(
+                "Gõ thử: tru7o7ng3 → trưởng • 12ha2 → 12hà • window user...",
+                "Test (VNI): tru7o7ng3 → trưởng • 12ha2 → 12hà • window user..."
+            ))
+        else:
+            test_entry.set_placeholder_text(tr(
+                "Gõ thử: tru7o7ng3 → trưởng • du9 → đu...",
+                "Test (VNI): tru7o7ng3 → trưởng • du9 → đu..."
+            ))
     else:
-        test_entry.set_placeholder_text(tr(
-            "Gõ thử: truowngr → trưởng • 12haf → 12hà • window user...",
-            "Test (Telex): truowngr → trưởng • 12haf → 12hà • window user..."
-        ))
+        if cfg.get("SMART_BILINGUAL", "false") == "true":
+            test_entry.set_placeholder_text(tr(
+                "Gõ thử: truowngr → trưởng • 12haf → 12hà • window user...",
+                "Test (Telex): truowngr → trưởng • 12haf → 12hà • window user..."
+            ))
+        else:
+            test_entry.set_placeholder_text(tr(
+                "Gõ thử: truowngr → trưởng • dud → đu...",
+                "Test (Telex): truowngr → trưởng • dud → đu..."
+            ))
 
 btn_clear_test = Gtk.Button(label=tr("Xoá thử", "Clear"))
 refresh_test_entry_placeholder()
@@ -8013,7 +8040,7 @@ def open_macro_sheet(*_, auto_close=False):
                     "inputMethod": "vni" if cfg.get("INPUT_METHOD") == "vni" else "telex",
                     "showNumberRow": False,
                     "showCommaKey": False,
-                    "smartBilingual": cfg.get("SMART_BILINGUAL", "true") == "true",
+                    "smartBilingual": cfg.get("SMART_BILINGUAL", "false") == "true",
                     "extendedTelexW": cfg.get("EXTENDED_TELEX_W", "false") == "true",
                     "modernOrthography": cfg.get("MODERN_ORTHOGRAPHY", "true") != "false",
                     "wordSuggestions": True,
@@ -8991,7 +9018,7 @@ def open_feedback_sheet(*_, auto_close=False):
             "v": "2.1.5",
             "os": detect_os_pretty_name(),
             "im": "vni" if cfg.get("INPUT_METHOD", "telex") == "vni" else "telex",
-            "bilingual": "1" if cfg.get("SMART_BILINGUAL", "true") == "true" else "0",
+            "bilingual": "1" if cfg.get("SMART_BILINGUAL", "false") == "true" else "0",
             "kind": fb_state["kind"],
         }
         t_keys = e_typed.get_text().strip()
@@ -9374,6 +9401,22 @@ if smoke_mode:
             _state["step"] = st + 1
             return True
         GLib.timeout_add(120, _shot_tick)
+
+if not smoke_mode and not shot_dir:
+    def _poll_external_config_change():
+        global _last_cfg_sig
+        if not win.get_visible():
+            return True
+        cur_sig = _read_cfg_sig(config_path)
+        if cur_sig != _last_cfg_sig:
+            _last_cfg_sig = cur_sig
+            prev = dict(cfg)
+            reload_cfg_from_disk()
+            if cfg != prev:
+                refresh_all_ui_strings()
+                refresh_bilingual_card()
+        return True
+    GLib.timeout_add(700, _poll_external_config_change)
 
 Gtk.main()
 GTK_PYEOF
@@ -10129,7 +10172,7 @@ CANONICAL_KEYS = (
 cfg = {
     "INPUT_METHOD": "telex",
     "GRAMMAR_PROFILE": "classic",
-    "SMART_BILINGUAL": "true",
+    "SMART_BILINGUAL": "false",
     "MODERN_ORTHOGRAPHY": "true",
     "QUICK_TELEX": "false",
     "EXTENDED_TELEX_W": "false",
@@ -10186,7 +10229,7 @@ root.resizable(False, False)
 
 im_var = tk.StringVar(value="vni" if cfg.get("INPUT_METHOD", "").lower() == "vni" else "telex")
 mo_var = tk.StringVar(value="trad" if cfg.get("MODERN_ORTHOGRAPHY", "true").lower() == "false" else "modern")
-sb_var = tk.BooleanVar(value=cfg.get("SMART_BILINGUAL", "true").lower() != "false")
+sb_var = tk.BooleanVar(value=cfg.get("SMART_BILINGUAL", "false").lower() == "true")
 qt_var = tk.BooleanVar(value=cfg.get("QUICK_TELEX", "false").lower() == "true")
 etw_var = tk.BooleanVar(value=cfg.get("EXTENDED_TELEX_W", "false").lower() == "true")
 rc_var = tk.BooleanVar(value=cfg.get("RELAXED_CODA", "false").lower() == "true")

@@ -386,7 +386,11 @@ inline const wchar_t *StrSmartBilingualOnSub(UiLang l) {
 }
 
 inline const wchar_t *StrSmartBilingualOffSub(UiLang l) {
-    return TrKey(l, L"\u0110ang t\u1EAFt \u2022 Telex/VNI thu\u1EA7n truy\u1EC1n th\u1ED1ng", L"Off \u2022 Pure traditional Telex/VNI");
+    return TrKey(
+        l,
+        L"\u0110ang t\u1EAFt (thu\u1EA7n Vi\u1EC7t: dud \u2192 \u0111u) \u2022 B\u1EADt \u0111\u1EC3 gi\u1EEF t\u1EEB ti\u1EBFng Anh",
+        L"Off (pure VI: dud \u2192 \u0111u) \u2022 Turn on to keep English"
+    );
 }
 
 inline const wchar_t *StrAutoFixLabel(UiLang l) {

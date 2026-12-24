@@ -341,6 +341,8 @@ bool VieLotusState::handleTimerFired(EventSourceTime *src) {
 
 void VieLotusState::applyConfig(bool isVni, bool forceResetIfModeChanged) {
     const bool wasVni = core_.is_vni;
+    const int wasTypingLang = core_.typing_lang;
+    const bool wasSmartBilingual = lastAppliedSmartBilingual_;
     core_.is_vni = isVni;
     engine_->applyGlobalSettingsToSession(core_.session, isVni);
     const vl_env_config_t &cfg = engine_->envConfig();
@@ -354,9 +356,12 @@ void VieLotusState::applyConfig(bool isVni, bool forceResetIfModeChanged) {
         vl_tier2_verifier_clear(&tier2Verifier_);
         lastAppliedBackend_ = cfg.direct_bs_backend;
     }
-    if (forceResetIfModeChanged && initialized_ && wasVni != isVni) {
+    if (forceResetIfModeChanged && initialized_ &&
+        (wasVni != isVni || wasTypingLang != core_.typing_lang ||
+         wasSmartBilingual != cfg.smart_bilingual)) {
         clearTransientState(true);
     }
+    lastAppliedSmartBilingual_ = cfg.smart_bilingual;
     initialized_ = true;
     appliedConfigGen_ = engine_->configGeneration();
 }
@@ -1240,6 +1245,24 @@ VieLotusEngine::~VieLotusEngine() {
     vl_uinput_close(&uinput_);
 }
 
+namespace {
+
+class SmartBilingualAction final : public SimpleAction {
+public:
+    explicit SmartBilingualAction(const bool *checkedRef) : checkedRef_(checkedRef) {
+        setCheckable(true);
+    }
+
+    bool isChecked(InputContext *) const override {
+        return checkedRef_ && *checkedRef_;
+    }
+
+private:
+    const bool *checkedRef_;
+};
+
+} // namespace
+
 void VieLotusEngine::initStatusActions() {
     auto &uiManager = instance_->userInterfaceManager();
 
@@ -1272,6 +1295,7 @@ void VieLotusEngine::initStatusActions() {
                 sizeof(envCfg_.enabled_languages));
             if (!envConfigPath_.empty()) {
                 vl_env_config_save_merged(envConfigPath_.c_str(), &envCfg_, &envConfigMtime_);
+                (void)vl_file_stamp_read(envConfigPath_.c_str(), &envConfigStamp_);
             }
             updateStatusActionLabels(ic);
             ++configGeneration_;
@@ -1285,6 +1309,32 @@ void VieLotusEngine::initStatusActions() {
             }
         }));
     uiManager.registerAction("vielotus-switch-lang", switchLangAction_.get());
+
+    smartBilingualAction_ = std::make_unique<SmartBilingualAction>(&envCfg_.smart_bilingual);
+    smartBilingualAction_->setIcon("accessories-dictionary");
+    actionConnections_.emplace_back(smartBilingualAction_->connect<SimpleAction::Activated>(
+        [this](InputContext *ic) {
+            envCfg_.smart_bilingual = !envCfg_.smart_bilingual;
+            syncFcitxConfigFromEnv();
+            safeSaveAsIni(config_, "conf/vielotus.conf");
+            fcitxConfMtime_ = fileMtimeOrZero(fcitxConfPath_.c_str());
+            (void)vl_file_stamp_read(fcitxConfPath_.c_str(), &fcitxConfStamp_);
+            if (!envConfigPath_.empty()) {
+                vl_env_config_save_merged(envConfigPath_.c_str(), &envCfg_, &envConfigMtime_);
+                (void)vl_file_stamp_read(envConfigPath_.c_str(), &envConfigStamp_);
+            }
+            updateStatusActionLabels(ic);
+            ++configGeneration_;
+            broadcastConfigToInputContexts(true);
+            if (ic) {
+                auto *state = ic->propertyFor(&factory_);
+                if (!state || state->appliedStatusGen() != configGeneration_) {
+                    attachStatusActions(ic);
+                    ic->updateUserInterface(UserInterfaceComponent::StatusArea);
+                }
+            }
+        }));
+    uiManager.registerAction("vielotus-smart-bilingual", smartBilingualAction_.get());
 
     auto makeClipAction = [this, &uiManager](const char *name, const char *mode) {
         auto act = std::make_unique<SimpleAction>();
@@ -1332,6 +1382,21 @@ void VieLotusEngine::updateStatusActionLabels(InputContext *ic) {
             _(vl_ui_tr(uiLang, "Chuyển nhanh ngôn ngữ gõ VieLotus", "Switch active VieLotus typing language")));
         if (ic) switchLangAction_->update(ic);
     }
+    if (smartBilingualAction_) {
+        smartBilingualAction_->setShortText(
+            _(vl_ui_tr(uiLang, "Song ngữ thông minh", "Smart Bilingual")));
+        smartBilingualAction_->setLongText(
+            _(vl_ui_tr(
+                uiLang,
+                envCfg_.smart_bilingual
+                    ? "Song ngữ thông minh: Đang bật (tự giữ từ tiếng Anh)"
+                    : "Song ngữ thông minh: Đang tắt (gõ thuần Việt)",
+                envCfg_.smart_bilingual
+                    ? "Smart Bilingual: On (auto-keep English words)"
+                    : "Smart Bilingual: Off (pure Vietnamese)"
+            )));
+        if (ic) smartBilingualAction_->update(ic);
+    }
     if (clipNfdAction_) {
         clipNfdAction_->setShortText(
             _(vl_ui_tr(uiLang, "Chuẩn hóa Clipboard (NFD -> NFC)", "Normalize Clipboard (NFD -> NFC)")));
@@ -1359,6 +1424,9 @@ void VieLotusEngine::attachStatusActions(InputContext *ic) {
                                  (1u << static_cast<uint32_t>(tid));
     if (switchLangAction_ && (enabledMask & (enabledMask - 1u)) != 0u) {
         statusArea.addAction(StatusGroup::InputMethod, switchLangAction_.get());
+    }
+    if (smartBilingualAction_ && tid == 0) {
+        statusArea.addAction(StatusGroup::InputMethod, smartBilingualAction_.get());
     }
     const bool hasSettingsBin = !resolveSettingsBinaryPath().empty();
     if (settingsAction_ && (hasSettingsBin || hasFcitx5ConfigTool())) {
@@ -1422,18 +1490,23 @@ void VieLotusEngine::syncEnvFromFcitxConfig() {
 void VieLotusEngine::loadAllConfigs(bool preferEnvFileIfNewer) {
     readAsIni(config_, "conf/vielotus.conf");
     fcitxConfMtime_ = fileMtimeOrZero(fcitxConfPath_.c_str());
+    (void)vl_file_stamp_read(fcitxConfPath_.c_str(), &fcitxConfStamp_);
 
     vl_env_config_t loadedEnv = envCfg_;
     const bool hasEnv = !envConfigPath_.empty() &&
                         vl_env_config_load(envConfigPath_.c_str(), &loadedEnv, &envConfigMtime_);
     if (hasEnv) {
+        (void)vl_file_stamp_read(envConfigPath_.c_str(), &envConfigStamp_);
         loadedEnv.preedit_underline = false;
         envCfg_ = loadedEnv;
+    } else {
+        std::memset(&envConfigStamp_, 0, sizeof(envConfigStamp_));
     }
 
-    if (hasEnv && (fcitxConfMtime_ == 0 || (preferEnvFileIfNewer && envConfigMtime_ > fcitxConfMtime_))) {
+    if (hasEnv && (!fcitxConfStamp_.valid ||
+                   (preferEnvFileIfNewer && vl_file_stamp_is_newer_or_equal(&envConfigStamp_, &fcitxConfStamp_)))) {
         syncFcitxConfigFromEnv();
-    } else if (fcitxConfMtime_ != 0) {
+    } else if (fcitxConfStamp_.valid) {
         syncEnvFromFcitxConfig();
     } else {
         syncFcitxConfigFromEnv();
@@ -1472,11 +1545,14 @@ void VieLotusEngine::reloadConfig() {
 
 bool VieLotusEngine::reloadIfChanged() {
     bool changed = false;
-    const time_t newEnvMtime = fileMtimeOrZero(envConfigPath_.c_str());
-    const time_t newFcitxMtime = fileMtimeOrZero(fcitxConfPath_.c_str());
-    if ((newEnvMtime != 0 && newEnvMtime != envConfigMtime_) ||
-        (newFcitxMtime != 0 && newFcitxMtime != fcitxConfMtime_)) {
-        loadAllConfigs(newEnvMtime > envConfigMtime_);
+    vl_file_stamp_t newEnvStamp{};
+    vl_file_stamp_t newFcitxStamp{};
+    const bool envExists = vl_file_stamp_read(envConfigPath_.c_str(), &newEnvStamp);
+    const bool fcitxExists = vl_file_stamp_read(fcitxConfPath_.c_str(), &newFcitxStamp);
+    const bool envChanged = envExists && !vl_file_stamp_equals(&newEnvStamp, &envConfigStamp_);
+    const bool fcitxChanged = fcitxExists && !vl_file_stamp_equals(&newFcitxStamp, &fcitxConfStamp_);
+    if (envChanged || fcitxChanged) {
+        loadAllConfigs(envChanged);
         ensureUinputReadyIfConfigured();
         broadcastConfigToInputContexts(false);
         changed = true;
@@ -1496,10 +1572,13 @@ void VieLotusEngine::setConfig(const RawConfig &config) {
     config_.load(config, true);
     safeSaveAsIni(config_, "conf/vielotus.conf");
     fcitxConfMtime_ = fileMtimeOrZero(fcitxConfPath_.c_str());
+    (void)vl_file_stamp_read(fcitxConfPath_.c_str(), &fcitxConfStamp_);
     syncEnvFromFcitxConfig();
     if (!envConfigPath_.empty()) {
         vl_env_config_save_merged(envConfigPath_.c_str(), &envCfg_, &envConfigMtime_);
+        (void)vl_file_stamp_read(envConfigPath_.c_str(), &envConfigStamp_);
     }
+    updateStatusActionLabels();
     ++configGeneration_;
     ensureUinputReadyIfConfigured();
     broadcastConfigToInputContexts(false);

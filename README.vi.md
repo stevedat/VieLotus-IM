@@ -29,7 +29,7 @@
 
 ## Vì sao chọn SenBoard?
 
-- **Gõ song ngữ Anh–Việt thông minh (không phải chuyển bộ gõ liên tục):** Gõ liền mạch tiếng Việt xen kẽ tiếng Anh, tên biến code và lệnh terminal (`same as` vs `chi á`, `git commit -m "fix: không nuốt chữ"`, `download` vs `đồng`), đã kiểm chứng trên bộ 9.091 ca hồi quy mở kèm vế va chạm không ngữ cảnh.
+- **Thuần Việt mặc định + Song ngữ thông minh bật 1 chạm:** Khởi đầu ở chế độ Telex/VNI thuần Việt ổn định; bật **Song ngữ thông minh** bất cứ lúc nào ngay từ thanh Menu / khay hệ thống hoặc Cài đặt để gõ liền mạch tiếng Việt xen kẽ tiếng Anh, tên biến code và lệnh terminal (`same as` vs `chi á`, `git commit -m "fix: không nuốt chữ"`, `download` vs `đồng`), đã kiểm chứng trên bộ 9.091 ca hồi quy mở kèm vế va chạm không ngữ cảnh.
 - **Thuần giao thức bản địa — 0 cần quyền Accessibility / không keylogger:** Dùng `InputMethodKit` chính thống trên macOS (không `CGEventTap`, không xin quyền Trợ năng — an toàn tuyệt đối trên máy công ty/MDM), Windows `TSF` chính chủ (x64 & ARM64X, chữ ký Microsoft Store) và `IBus` / `Fcitx5` thuần trên Linux (Wayland & X11).
 - **Ổn định trên Terminal, IDE và trình duyệt:** Cơ chế Direct Replacement chuẩn UTF-16 trên macOS và xác minh gửi phím khép kín trên Linux giúp Ghostty, Kitty, Alacritty, VS Code, Cursor, Chrome và Spotlight không bị nuốt chữ hay nhảy con trỏ.
 - **100% ngoại tuyến & minh bạch:** Không thu thập phím bấm, giấy phép kép (`GPL-3.0-only` hoặc Thương mại), bộ cài có mã kiểm SHA-256 và trang [gõ thử WebAssembly (`/try/`)](https://stevedat.github.io/VieLotus-IM/try/) chạy ngay trên trình duyệt.

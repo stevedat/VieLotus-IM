@@ -46,6 +46,7 @@ struct _IBusVieLotusEngine {
 
     bool engine_enabled;
     time_t config_mtime;
+    vl_file_stamp_t config_stamp;
     time_t macros_mtime;
     bool macros_had_file;
     int64_t last_cfg_poll_us;
@@ -258,6 +259,7 @@ static void ibus_vielotus_load_user_config(IBusVieLotusEngine *self, bool apply_
     bool loaded = false;
     if (path) {
         loaded = vl_env_config_load(path, &env, &self->config_mtime);
+        (void)vl_file_stamp_read(path, &self->config_stamp);
     }
     if (loaded) {
         env.preedit_underline = false;
@@ -290,6 +292,7 @@ static void ibus_vielotus_save_user_config(IBusVieLotusEngine *self) {
     self->env_cfg.is_vni = self->core.is_vni;
     self->env_cfg.preedit_underline = false;
     (void)vl_env_config_save_merged(path, &self->env_cfg, &self->config_mtime);
+    (void)vl_file_stamp_read(path, &self->config_stamp);
 }
 
 static void ibus_vielotus_build_prop_list(IBusVieLotusEngine *self) {
@@ -447,8 +450,9 @@ static gboolean ibus_vielotus_reload_config_if_changed(IBusVieLotusEngine *self)
     if (!path) {
         return FALSE;
     }
-    struct stat st;
-    if (stat(path, &st) == 0 && st.st_mtime != self->config_mtime) {
+    vl_file_stamp_t cur_stamp;
+    if (vl_file_stamp_read(path, &cur_stamp) &&
+        !vl_file_stamp_equals(&cur_stamp, &self->config_stamp)) {
         char prev_lang[16];
         int prev_typing = self->core.typing_lang;
         char prev_enabled[48];
@@ -485,7 +489,8 @@ static gboolean ibus_vielotus_reload_config_if_changed(IBusVieLotusEngine *self)
         }
         /* Propagate backend & settings updates to sibling IBus engine instances */
         for (IBusVieLotusEngine *other = g_engine_list; other != NULL; other = other->next_instance) {
-            if (other != self && other->core.session && other->config_mtime != self->config_mtime) {
+            if (other != self && other->core.session &&
+                !vl_file_stamp_equals(&other->config_stamp, &self->config_stamp)) {
                 ibus_vielotus_load_user_config(other, true);
                 ibus_vielotus_build_prop_list(other);
                 if (other->engine_enabled) {
@@ -1484,6 +1489,9 @@ static void ibus_vielotus_engine_property_activate(
         updated = true;
     } else if (g_strcmp0(prop_name, "smart-bilingual") == 0) {
         self->env_cfg.smart_bilingual = checked;
+        flush_pending_now(self, true);
+        vl_key_queue_clear(&self->queue);
+        vl_direct_core_reset(&self->core);
         updated = true;
     } else if (g_strcmp0(prop_name, "sen-flex") == 0) {
         self->env_cfg.sen_flex = checked;
@@ -1513,6 +1521,15 @@ static void ibus_vielotus_engine_property_activate(
         ibus_vielotus_save_user_config(self);
         ibus_vielotus_build_prop_list(self);
         ibus_engine_register_properties(engine, self->prop_list);
+        for (IBusVieLotusEngine *other = g_engine_list; other != NULL; other = other->next_instance) {
+            if (other != self && other->core.session) {
+                ibus_vielotus_load_user_config(other, true);
+                ibus_vielotus_build_prop_list(other);
+                if (other->engine_enabled) {
+                    ibus_engine_register_properties((IBusEngine *)other, other->prop_list);
+                }
+            }
+        }
     }
 }
 
@@ -1524,6 +1541,7 @@ static void ibus_vielotus_engine_init(IBusVieLotusEngine *self) {
     self->purpose = IBUS_INPUT_PURPOSE_FREE_FORM;
     self->engine_enabled = false;
     self->config_mtime = 0;
+    memset(&self->config_stamp, 0, sizeof(self->config_stamp));
     self->macros_mtime = 0;
     self->macros_had_file = false;
     self->last_cfg_poll_us = 0;
@@ -1800,11 +1818,20 @@ static int run_self_test(void) {
 
         vl_env_config_t loaded;
         vl_env_config_init_defaults(&loaded);
+        if (loaded.smart_bilingual != false) {
+            fprintf(stderr, "[FAIL] vl_env_config_init_defaults expected smart_bilingual=false\n");
+            return 1;
+        }
         if (!vl_env_config_load(cfg_path, &loaded, NULL) ||
             loaded.direct_bs_backend != VL_BS_FORWARD ||
             loaded.direct_bs_delay_us != 6000u ||
             loaded.extended_telex_w != false) {
             fprintf(stderr, "[FAIL] config.env NIDO_BS_* alias load failed\n");
+            return 1;
+        }
+        vl_file_stamp_t stamp0;
+        if (!vl_file_stamp_read(cfg_path, &stamp0)) {
+            fprintf(stderr, "[FAIL] vl_file_stamp_read initial failed\n");
             return 1;
         }
         loaded.has_input_method = true;
@@ -1816,6 +1843,27 @@ static int run_self_test(void) {
         loaded.direct_bs_delay_us = 18000u;
         if (!vl_env_config_save_merged(cfg_path, &loaded, NULL)) {
             fprintf(stderr, "[FAIL] config.env save_merged failed\n");
+            return 1;
+        }
+        vl_file_stamp_t stamp1;
+        if (!vl_file_stamp_read(cfg_path, &stamp1) || vl_file_stamp_equals(&stamp0, &stamp1)) {
+            fprintf(stderr, "[FAIL] vl_file_stamp did not change after first atomic save\n");
+            return 1;
+        }
+        /* Immediate second toggle within the same second must still change file stamp */
+        loaded.smart_bilingual = true;
+        if (!vl_env_config_save_merged(cfg_path, &loaded, NULL)) {
+            fprintf(stderr, "[FAIL] config.env second save_merged failed\n");
+            return 1;
+        }
+        vl_file_stamp_t stamp2;
+        if (!vl_file_stamp_read(cfg_path, &stamp2) || vl_file_stamp_equals(&stamp1, &stamp2)) {
+            fprintf(stderr, "[FAIL] vl_file_stamp missed same-second toggle (1s mtime race)\n");
+            return 1;
+        }
+        loaded.smart_bilingual = false;
+        if (!vl_env_config_save_merged(cfg_path, &loaded, NULL)) {
+            fprintf(stderr, "[FAIL] config.env third save_merged failed\n");
             return 1;
         }
         gchar *saved_txt = NULL;
@@ -1850,8 +1898,14 @@ static int run_self_test(void) {
     apply_test_env_cfg(&st, &cfg);
 
     bool ok = true;
+    /* Default fresh profile has smart_bilingual = false (pure Vietnamese) */
+    ok &= test_type_sequence(&st, "dud dod did ded ", "đu đo đi đe ", "Default pure Vietnamese deferred stroke-d");
     ok &= test_type_sequence(&st, "Xin chaof Vieejt Nam ", "Xin chào Việt Nam ", "Telex basic");
     ok &= test_type_sequence(&st, "tieengs Vieejt nguwowif ddooij ", "tiếng Việt người đội ", "Telex complex");
+
+    /* Toggle Smart Bilingual ON -> English & code words preserved immediately */
+    cfg.smart_bilingual = true;
+    apply_test_env_cfg(&st, &cfg);
     ok &= test_type_sequence(&st, "world server windows test ", "world server windows test ", "Smart Bilingual");
     ok &= test_type_sequence(&st, "arm64 he has been ", "arm64 he has been ", "Smart Bilingual arm64/been");
     ok &= test_type_sequence(&st, "w ", "w ", "Default standalone w");

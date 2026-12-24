@@ -110,9 +110,14 @@ struct SettingsView: View {
     private var quickTestPlaceholderText: String {
         switch prefs.desktopTypingLanguage {
         case .vietnamese:
+            if prefs.smartBilingual {
+                return prefs.inputMethod == .vni
+                    ? "(VI • VNI) tru7o7ng3 → trưởng • window user"
+                    : "(VI • Telex) truowngr → trưởng • window user"
+            }
             return prefs.inputMethod == .vni
-                ? "(VI • VNI) tru7o7ng3 → trưởng • window user"
-                : "(VI • Telex) truowngr → trưởng • window user"
+                ? "(VI • VNI) tru7o7ng3 → trưởng • du9 → đu"
+                : "(VI • Telex) truowngr → trưởng • dud → đu"
         case .english:
             return "(EN) im → I'm • dont → don't • cant → can't"
         case .spanish:
@@ -1029,7 +1034,7 @@ struct SettingsView: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(.primary)
                         .lineLimit(1)
-                    Text(isOn ? prefs.tr("Khuyên dùng", "Recommended") : prefs.tr("Truyền thống", "Classic"))
+                    Text(isOn ? prefs.tr("Đang bật", "On") : prefs.tr("Gợi ý Anh–Việt", "EN–VI Option"))
                         .font(.system(size: 10, weight: .semibold))
                         .padding(.horizontal, 6.5)
                         .padding(.vertical, 1.5)
@@ -1044,8 +1049,8 @@ struct SettingsView: View {
                             "Auto-keep English words and code while typing Telex/VNI"
                         )
                         : prefs.tr(
-                            "Gõ Telex/VNI thuần truyền thống (không tự hồi từ tiếng Anh)",
-                            "Pure traditional Telex/VNI (no automatic English word restore)"
+                            "Đang tắt (thuần Việt: dud → đu). Bật để tự giữ từ tiếng Anh",
+                            "Off (pure Vietnamese: dud → đu). Turn on to keep English words"
                         )
                 )
                 .font(.system(size: 11))

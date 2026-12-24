@@ -29,7 +29,7 @@
 
 ## Why SenBoard?
 
-- **Smart Bilingual typing (no constant mode switching):** Type mixed Vietnamese, English, code identifiers, and CLI commands seamlessly (`same as` vs `chi á`, `git commit -m "fix: không nuốt chữ"`, `download` vs `đồng`), verified against an open 9,091-case regression suite with symmetric no-context collision checks.
+- **Pure Vietnamese by default + 1-click Smart Bilingual:** Starts in predictable pure Telex/VNI for traditional Vietnamese typing; enable **Smart Bilingual** anytime from the Menu Bar / System Tray or Settings to type mixed Vietnamese, English, code identifiers, and CLI commands seamlessly (`same as` vs `chi á`, `git commit -m "fix: không nuốt chữ"`, `download` vs `đồng`), verified against an open 9,091-case regression suite with symmetric no-context collision checks.
 - **Pure native OS protocols — zero Accessibility / keylogger permissions:** Uses official Apple `InputMethodKit` on macOS (zero `CGEventTap`, zero Accessibility prompts — safe on managed work laptops), official Windows `TSF` (x64 & ARM64X, Microsoft Store signed), and native Linux `IBus` & `Fcitx5` (Wayland & X11).
 - **Terminal, IDE & browser reliable:** Direct UTF-16 replacement on macOS and closed-loop delivery verification on Linux keep Ghostty, Kitty, Alacritty, VS Code, Cursor, Chrome, and Spotlight free from dropped keys or cursor jumps.
 - **100% offline & verifiable:** Zero keystroke telemetry, dual-licensed (`GPL-3.0-only` or Commercial), SHA-256 verified installers, and an instant in-browser [WebAssembly playground (`/try/`)](https://stevedat.github.io/VieLotus-IM/try/).

@@ -787,7 +787,29 @@ final class Preferences: ObservableObject {
         self.quickTelex = defaults.bool(forKey: Key.quickTelex)
         self.extendedTelexW = Self.readAppPreference(Key.extendedTelexW, as: Bool.self, defaults: storageDefaults, usesStandardDefaults: usesStandardDefaults) ?? false
         self.vietnameseEnabled = defaults.object(forKey: Key.vietnameseEnabled) as? Bool ?? true
-        self.smartBilingual = Self.readAppPreference(Key.smartBilingual, as: Bool.self, defaults: storageDefaults, usesStandardDefaults: usesStandardDefaults) ?? true
+        let storedSmartBilingual = Self.readAppPreference(
+            Key.smartBilingual,
+            as: Bool.self,
+            defaults: storageDefaults,
+            usesStandardDefaults: usesStandardDefaults
+        )
+        if let storedSmartBilingual {
+            self.smartBilingual = storedSmartBilingual
+        } else {
+            let hasPriorInstallPrefs =
+                Self.readAppPreference(Key.grammarProfile, as: String.self, defaults: storageDefaults, usesStandardDefaults: usesStandardDefaults) != nil ||
+                Self.readAppPreference(Key.inputMethod, as: Int.self, defaults: storageDefaults, usesStandardDefaults: usesStandardDefaults) != nil ||
+                storageDefaults.object(forKey: Key.vietnameseEnabled) != nil
+            self.smartBilingual = hasPriorInstallPrefs
+            storageDefaults.set(hasPriorInstallPrefs, forKey: Key.smartBilingual)
+            if usesStandardDefaults {
+                CFPreferencesSetAppValue(
+                    Key.smartBilingual as CFString,
+                    (hasPriorInstallPrefs as CFBoolean),
+                    kCFPreferencesCurrentApplication
+                )
+            }
+        }
         self.terminalDirectMode = defaults.object(forKey: Key.terminalDirectMode) as? Bool ?? true
         self.passthroughRemoteApps = defaults.object(forKey: Key.passthroughRemoteApps) as? Bool ?? true
         self.enforceABCBaseLayout = defaults.object(forKey: Key.enforceABCBaseLayout) as? Bool ?? false
@@ -918,7 +940,7 @@ final class Preferences: ObservableObject {
             self.extendedTelexW = resolvedExtendedTelexW
         }
         self.vietnameseEnabled = defaults.object(forKey: Key.vietnameseEnabled) as? Bool ?? true
-        let resolvedSmartBilingual = readAppPreference(Key.smartBilingual, as: Bool.self) ?? true
+        let resolvedSmartBilingual = readAppPreference(Key.smartBilingual, as: Bool.self) ?? false
         if self.smartBilingual != resolvedSmartBilingual {
             self.smartBilingual = resolvedSmartBilingual
         }

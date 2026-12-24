@@ -1807,6 +1807,8 @@ int main(int argc, char **argv) {
         ok = ok && (ResolveLangBarMenuAction(kLangBarCmdEnglish) == LangBarMenuAction::SetEnglish);
         ok = ok && (ResolveLangBarMenuAction(kLangBarCmdTelex) == LangBarMenuAction::SetTelex);
         ok = ok && (ResolveLangBarMenuAction(kLangBarCmdVni) == LangBarMenuAction::SetVni);
+        ok = ok && (ResolveLangBarMenuAction(kLangBarCmdSmartBilingual) == LangBarMenuAction::ToggleSmartBilingual);
+        ok = ok && (ResolveLangBarMenuAction(kLangBarCmdLatinAutoAccent) == LangBarMenuAction::ToggleLatinAutoAccent);
         ok = ok && (ResolveLangBarMenuAction(kLangBarCmdOpenSettings) == LangBarMenuAction::OpenSettings);
         ok = ok && (ResolveLangBarMenuAction(0u) == LangBarMenuAction::None);
         ok = ok && (ResolveLangBarMenuAction(9999u) == LangBarMenuAction::None);
