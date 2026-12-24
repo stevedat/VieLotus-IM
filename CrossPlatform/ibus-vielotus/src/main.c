@@ -66,6 +66,7 @@ struct _IBusVieLotusEngine {
     int pending_uinput_total_bs;
     guint expected_uinput_fwd_keyval;
     int64_t expected_uinput_fwd_until_us;
+    guint lang_hotkey_held_keyval;
     int64_t last_commit_text_us;
     int64_t synthetic_bs_guard_until_us;
     vl_key_queue_t queue;
@@ -1010,16 +1011,67 @@ static gboolean ibus_vielotus_engine_process_key_event(
     }
 
     if (state & IBUS_RELEASE_MASK) {
+        if (self->lang_hotkey_held_keyval != 0 &&
+            (keyval == self->lang_hotkey_held_keyval ||
+             keyval == (self->lang_hotkey_held_keyval ^ 0x20u) ||
+             vl_is_modifier_or_lock_keysym((uint32_t)keyval))) {
+            self->lang_hotkey_held_keyval = 0;
+        }
         return FALSE;
     }
 
-
-    const guint shortcut_mask = IBUS_CONTROL_MASK | IBUS_MOD1_MASK | IBUS_MOD4_MASK |
-                                IBUS_SUPER_MASK | IBUS_META_MASK | IBUS_HYPER_MASK;
-    bool has_shortcut = (state & shortcut_mask) != 0;
-    bool shift_mod = (state & IBUS_SHIFT_MASK) != 0;
+    const bool ctrl_mod = (state & IBUS_CONTROL_MASK) != 0;
+    const bool shift_mod = (state & IBUS_SHIFT_MASK) != 0;
+    const bool alt_mod = (state & IBUS_MOD1_MASK) != 0;
+    const bool super_meta_mod = (state & (IBUS_MOD4_MASK | IBUS_SUPER_MASK | IBUS_META_MASK | IBUS_HYPER_MASK)) != 0;
+    bool has_shortcut = ctrl_mod || alt_mod || super_meta_mod;
     uint32_t uni_cp = (uint32_t)ibus_keyval_to_unicode(keyval);
     uint16_t evdev_code = (keycode >= 1u && keycode <= 127u) ? (uint16_t)keycode : 0u;
+
+    /* Quick language cycle hotkey (active only when >= 2 languages enabled) */
+    if (!self->core.is_sensitive_field &&
+        self->core.active_presentation_mode != VL_PRESENTATION_PASSTHROUGH) {
+        uint32_t enabled_mask = vl_parse_enabled_languages_mask(self->env_cfg.enabled_languages) |
+                                (1u << (uint32_t)self->core.typing_lang);
+        if (vl_enabled_languages_has_multiple(enabled_mask) &&
+            vl_matches_lang_switch_hotkey(
+                self->env_cfg.language_switch_hotkey,
+                (uint32_t)keyval,
+                ctrl_mod,
+                shift_mod,
+                alt_mod,
+                super_meta_mod
+            )) {
+            if (self->lang_hotkey_held_keyval == 0) {
+                self->lang_hotkey_held_keyval = keyval;
+                flush_pending_now(self, true);
+                vl_key_queue_clear(&self->queue);
+                vl_direct_core_reset(&self->core);
+                int next_lid = vl_cycle_next_enabled_language(self->core.typing_lang, enabled_mask);
+                vl_safe_strcpy(self->env_cfg.typing_language, sizeof(self->env_cfg.typing_language),
+                               vl_typing_lang_code(next_lid));
+                vl_format_enabled_languages_csv(
+                    enabled_mask | (1u << (uint32_t)next_lid),
+                    self->env_cfg.enabled_languages,
+                    sizeof(self->env_cfg.enabled_languages)
+                );
+                ibus_vielotus_apply_config_to_session(self);
+                ibus_vielotus_save_user_config(self);
+                ibus_vielotus_build_prop_list(self);
+                ibus_engine_register_properties(engine, self->prop_list);
+                for (IBusVieLotusEngine *other = g_engine_list; other != NULL; other = other->next_instance) {
+                    if (other != self && other->core.session) {
+                        ibus_vielotus_load_user_config(other, true);
+                        ibus_vielotus_build_prop_list(other);
+                        if (other->engine_enabled) {
+                            ibus_engine_register_properties((IBusEngine *)other, other->prop_list);
+                        }
+                    }
+                }
+            }
+            return TRUE;
+        }
+    }
 
     /* 3. Strict FIFO queue while delayed BS->commit burst is in flight */
     if (self->pending_commit != NULL) {
@@ -1267,6 +1319,7 @@ static void ibus_vielotus_handle_focus_out_common(IBusEngine *engine) {
         return;
     }
     self->synthetic_bs_guard_until_us = 0;
+    self->lang_hotkey_held_keyval = 0;
     flush_pending_now(self, true);
     vl_key_queue_clear(&self->queue);
     self->core.is_sensitive_field = false;
@@ -1389,6 +1442,7 @@ static void ibus_vielotus_engine_disable(IBusEngine *engine) {
     IBusVieLotusEngine *self = (IBusVieLotusEngine *)engine;
     self->engine_enabled = false;
     self->synthetic_bs_guard_until_us = 0;
+    self->lang_hotkey_held_keyval = 0;
     flush_pending_now(self, true);
     vl_key_queue_clear(&self->queue);
     self->core.is_sensitive_field = false;
@@ -1558,6 +1612,7 @@ static void ibus_vielotus_engine_init(IBusVieLotusEngine *self) {
     self->pending_uinput_total_bs = 0;
     self->expected_uinput_fwd_keyval = 0;
     self->expected_uinput_fwd_until_us = 0;
+    self->lang_hotkey_held_keyval = 0;
     self->last_commit_text_us = 0;
     self->synthetic_bs_guard_until_us = 0;
     vl_presentation_rules_init(&self->presentation_rules);
@@ -1862,6 +1917,7 @@ static int run_self_test(void) {
             return 1;
         }
         loaded.smart_bilingual = false;
+        vl_safe_strcpy(loaded.language_switch_hotkey, sizeof(loaded.language_switch_hotkey), "alt_shift_space");
         if (!vl_env_config_save_merged(cfg_path, &loaded, NULL)) {
             fprintf(stderr, "[FAIL] config.env third save_merged failed\n");
             return 1;
@@ -1878,8 +1934,17 @@ static int run_self_test(void) {
                       roundtrip.smart_bilingual == false &&
                       roundtrip.extended_telex_w == true &&
                       strcmp(roundtrip.ui_language, "en") == 0 &&
+                      strcmp(roundtrip.language_switch_hotkey, "alt_shift_space") == 0 &&
                       roundtrip.direct_bs_backend == VL_BS_UINPUT &&
-                      roundtrip.direct_bs_delay_us == 18000u;
+                      roundtrip.direct_bs_delay_us == 18000u &&
+                      !vl_enabled_languages_has_multiple(0x01u) &&
+                      vl_enabled_languages_has_multiple(0x03u) &&
+                      vl_matches_lang_switch_hotkey("ctrl_shift_l", 'L', true, true, false, false) &&
+                      vl_matches_lang_switch_hotkey("ctrl_shift_l", 'l', true, true, false, false) &&
+                      !vl_matches_lang_switch_hotkey("ctrl_shift_l", 'l', true, false, false, false) &&
+                      vl_matches_lang_switch_hotkey("alt_shift_space", 0x20u, false, true, true, false) &&
+                      vl_matches_lang_switch_hotkey("ctrl_shift_space", 0x20u, true, true, false, false) &&
+                      !vl_matches_lang_switch_hotkey("disabled", 'L', true, true, false, false);
         g_free(saved_txt);
         unlink(cfg_path);
         g_free(cfg_path);

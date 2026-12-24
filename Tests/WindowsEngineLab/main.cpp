@@ -1536,7 +1536,17 @@ int main(int argc, char **argv) {
         ok = ok && (ClassifyHotkey(kVkKeyS, true, true, false, false, false, false) == HotkeyKind::None);
         ok = ok && (ClassifyHotkey(kVkKeyS, true, true, false, false, true, true) == HotkeyKind::None);
         ok = ok && (ClassifyHotkey(kVkKeyS, true, true, true, false, true, false) == HotkeyKind::None);
-        checkTsf(19, ok, "Hotkey v1 classification (strict Ctrl+Space; disabled & bypass respected)", ok ? "OK" : "MISMATCH");
+        // Single-language mask (only 1 language enabled) must NOT eat Ctrl+Space or any switch hotkey
+        ok = ok && !HasMultipleEnabledLanguages(0x01u);
+        ok = ok && HasMultipleEnabledLanguages(0x03u);
+        ok = ok && (ClassifyHotkey(kVkSpace, true, false, false, false, true, false, ToggleHotkeyMode::CtrlSpace, false, 0x01u) == HotkeyKind::None);
+        // Additional hotkey presets: Ctrl+Shift+L, Alt+Shift+Space, Ctrl+Shift+Space
+        ok = ok && (ClassifyHotkey(kVkKeyL, true, true, false, false, true, false, ToggleHotkeyMode::CtrlShiftL, false, 0x03u) == HotkeyKind::ToggleVietnamese);
+        ok = ok && (ClassifyHotkey(kVkSpace, true, false, false, false, true, false, ToggleHotkeyMode::CtrlShiftL, false, 0x03u) == HotkeyKind::None);
+        ok = ok && (ClassifyHotkey(kVkSpace, false, true, true, false, true, false, ToggleHotkeyMode::AltShiftSpace, false, 0x03u) == HotkeyKind::ToggleVietnamese);
+        ok = ok && (ClassifyHotkey(kVkSpace, true, true, false, false, true, false, ToggleHotkeyMode::CtrlShiftSpace, false, 0x03u) == HotkeyKind::ToggleVietnamese);
+        ok = ok && (ClassifyHotkey(kVkKeyL, true, true, false, false, true, false, ToggleHotkeyMode::CtrlShiftL, false, 0x01u) == HotkeyKind::None);
+        checkTsf(19, ok, "Hotkey classification (presets, single-lang passthrough, disabled & bypass)", ok ? "OK" : "MISMATCH");
     }
 
     // TSF 20: Read-only ITfContext guard (TF_SD_READONLY / null context)

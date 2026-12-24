@@ -1857,7 +1857,7 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
                 g.DrawLine(&hairlinePen, 346.0f * s, 332.0f * s, 660.0f * s, 332.0f * s);
 
                 // Row 2: Hotkey & Per-App Memory (2 inline multi-select Emerald pills)
-                const bool hotkeyEnabled = (st->prefs.toggleHotkeyMode == 0u);
+                const bool hotkeyEnabled = (st->prefs.toggleHotkeyMode != 1u) && (enabledCount > 1);
                 const bool anySysPillActive = hotkeyEnabled || st->prefs.perAppLanguageMemory;
                 RectF hkIcon = M(358.0f * s, 340.0f * s, 20.0f * s, 20.0f * s);
                 FillRoundRect(
@@ -1873,10 +1873,11 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
                     win_l10n::TrKey(uiLang, L"Ph\u00EDm t\u1EAFt & theo \u1EE9ng d\u1EE5ng", L"Shortcut & per-app"),
                     -1, &fTileTitle, M(384.0f * s, 340.0f * s, 262.0f * s, 20.0f * s), &sfLeft, &primaryBrush
                 );
+                std::wstring hotkeyPillText = std::wstring(win_l10n::StrToggleHotkeyPill(uiLang, st->prefs.toggleHotkeyMode)) + L" \u25BE";
                 DrawMultiSelectPill(
                     g, s, canvasW, isRtl, isDark,
                     358.0f, 367.0f, 140.0f, 23.0f,
-                    L"Ctrl+Space",
+                    hotkeyPillText.c_str(),
                     hotkeyEnabled,
                     st->hoveredRegion == HitRegion::TileToggleHotkey,
                     blueCol, fPill, sfCenter
@@ -2045,16 +2046,22 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
         SolidBrush greenDotBrush(Color(255, 34, 197, 94));
         g.FillEllipse(&greenDotBrush, M(20.0f * s, 545.0f * s, 6.5f * s, 6.5f * s));
         wchar_t footerSummary[128]{};
-        const wchar_t *hotkeyFooterLabel = (st->prefs.toggleHotkeyMode == 0u)
-            ? L"Ctrl+Space"
-            : win_l10n::StrToggleHotkeyOff(uiLang);
-        std::swprintf(
-            footerSummary, 128, L"%s \u2022 %d %s \u2022 %s",
-            win_l10n::TypingLanguageNativeName(activeLang),
-            enabledCount,
-            win_l10n::TrKey(uiLang, L"ng\u00F4n ng\u1EEF", L"languages"),
-            hotkeyFooterLabel
-        );
+        if (enabledCount <= 1) {
+            std::swprintf(
+                footerSummary, 128, L"%s \u2022 1 %s",
+                win_l10n::TypingLanguageNativeName(activeLang),
+                win_l10n::TrKey(uiLang, L"ng\u00F4n ng\u1EEF", L"language")
+            );
+        } else {
+            const wchar_t *hotkeyFooterLabel = win_l10n::StrToggleHotkeyPill(uiLang, st->prefs.toggleHotkeyMode);
+            std::swprintf(
+                footerSummary, 128, L"%s \u2022 %d %s \u2022 %s",
+                win_l10n::TypingLanguageNativeName(activeLang),
+                enabledCount,
+                win_l10n::TrKey(uiLang, L"ng\u00F4n ng\u1EEF", L"languages"),
+                hotkeyFooterLabel
+            );
+        }
         g.DrawString(
             footerSummary,
             -1, &fFooter, M(32.0f * s, 528.0f * s, 428.0f * s, 40.0f * s), &sfLeft, &secondaryBrush
@@ -4733,15 +4740,45 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
                 SetFocus(st->hTestEdit);
             }
             break;
-        case HitRegion::TileToggleHotkey:
-            st->prefs.toggleHotkeyMode = (st->prefs.toggleHotkeyMode == 0u) ? 1u : 0u;
-            SaveVieLotusPrefs(st->prefs, true);
-            InvalidateRect(hwnd, nullptr, FALSE);
+        case HitRegion::TileToggleHotkey: {
+            if (HMENU hMenu = CreatePopupMenu()) {
+                const auto uiLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
+                const uint32_t curMode = NormalizeToggleHotkeyMode(st->prefs.toggleHotkeyMode);
+                const struct { uint32_t mode; UINT cmdId; const wchar_t *label; } opts[] = {
+                    { 0u, 300u, L"Ctrl+Space" },
+                    { 2u, 302u, L"Ctrl+Shift+L" },
+                    { 3u, 303u, L"Alt+Shift+Space" },
+                    { 4u, 304u, L"Ctrl+Shift+Space" },
+                    { 1u, 301u, win_l10n::StrToggleHotkeyOff(uiLang) },
+                };
+                for (const auto &opt : opts) {
+                    AppendMenuW(
+                        hMenu,
+                        MF_STRING | (curMode == opt.mode ? (MF_CHECKED | MFT_RADIOCHECK) : MF_UNCHECKED),
+                        opt.cmdId,
+                        opt.label
+                    );
+                }
+                POINT ptScreen{ static_cast<LONG>(358.0f * st->dpiScale), static_cast<LONG>(392.0f * st->dpiScale) };
+                ClientToScreen(hwnd, &ptScreen);
+                const UINT rtlMenuFlag = win_l10n::IsRtlUiLanguage(uiLang) ? TPM_LAYOUTRTL : 0u;
+                UINT cmd = static_cast<UINT>(TrackPopupMenuEx(hMenu, TPM_NONOTIFY | TPM_RETURNCMD | rtlMenuFlag, ptScreen.x, ptScreen.y, hwnd, nullptr));
+                DestroyMenu(hMenu);
+                if (cmd >= 300u && cmd <= 304u) {
+                    const uint32_t nextMode = cmd - 300u;
+                    if (nextMode != st->prefs.toggleHotkeyMode) {
+                        st->prefs.toggleHotkeyMode = nextMode;
+                        SaveVieLotusPrefs(st->prefs, true);
+                        InvalidateRect(hwnd, nullptr, FALSE);
+                    }
+                }
+            }
             if (st->hTestEdit) {
                 if (GetFocus() == st->hTestEdit) SetFocus(hwnd);
                 SetFocus(st->hTestEdit);
             }
             break;
+        }
         case HitRegion::TilePerAppLanguage:
             st->prefs.perAppLanguageMemory = !st->prefs.perAppLanguageMemory;
             SaveVieLotusPrefs(st->prefs, true);

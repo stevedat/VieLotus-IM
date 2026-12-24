@@ -1937,7 +1937,8 @@ STDMETHODIMP CVieLotusTIP::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARAM 
         m_isVietnameseMode,
         contextReadOnly,
         static_cast<vielotus_tsf_guard::ToggleHotkeyMode>(m_toggleHotkeyMode),
-        m_isBypassed
+        m_isBypassed,
+        m_enabledLanguagesMask
     );
     if (hotkey != vielotus_tsf_guard::HotkeyKind::None) {
         *pfEaten = TRUE;
@@ -2147,7 +2148,8 @@ STDMETHODIMP CVieLotusTIP::OnKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lPar
         m_isVietnameseMode,
         contextReadOnly,
         static_cast<vielotus_tsf_guard::ToggleHotkeyMode>(m_toggleHotkeyMode),
-        m_isBypassed
+        m_isBypassed,
+        m_enabledLanguagesMask
     );
 
     // Hotkey toggle: strict Ctrl+Space when enabled and not bypassed; eat repeats without re-toggling

@@ -172,6 +172,7 @@ private:
     int pendingUinputTotalBs_ = 0;
     uint32_t expectedUinputFwdKeyval_ = 0;
     int64_t expectedUinputFwdUntilUs_ = 0;
+    uint32_t langHotkeyHeldSym_ = 0;
 
     int64_t syntheticBsGuardUntilUs_ = 0;
     int64_t lastCommitTextUs_ = 0;
@@ -214,6 +215,7 @@ public:
 
     vl_presentation_mode_t resolveClientMode(const std::string &program) const;
     void ensureUinputReadyIfConfigured();
+    void cycleTypingLanguage(InputContext *ic);
 
 private:
     void initAuxiliaryPaths();

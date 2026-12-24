@@ -146,6 +146,8 @@ enum DesktopTypingLanguage: String, CaseIterable, Identifiable, Sendable {
 
 enum LanguageSwitchHotkey: String, CaseIterable, Identifiable, Sendable {
     case ctrlShiftL = "ctrl_shift_l"
+    case optionShiftSpace = "option_shift_space"
+    case ctrlShiftSpace = "ctrl_shift_space"
     case ctrlOptionSpace = "ctrl_option_space"
     case disabled = "disabled"
 
@@ -154,6 +156,8 @@ enum LanguageSwitchHotkey: String, CaseIterable, Identifiable, Sendable {
     var shortBadge: String {
         switch self {
         case .ctrlShiftL: return "⌃⇧L"
+        case .optionShiftSpace: return "⌥⇧Space"
+        case .ctrlShiftSpace: return "⌃⇧Space"
         case .ctrlOptionSpace: return "⌃⌥Space"
         case .disabled: return ""
         }
@@ -163,6 +167,10 @@ enum LanguageSwitchHotkey: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .ctrlShiftL:
             return "⌃⇧L (Control + Shift + L)"
+        case .optionShiftSpace:
+            return L10n.tr("⌥⇧Space (Option + Shift + Cách)", "⌥⇧Space (Option + Shift + Space)", language: uiLanguage)
+        case .ctrlShiftSpace:
+            return L10n.tr("⌃⇧Space (Control + Shift + Cách)", "⌃⇧Space (Control + Shift + Space)", language: uiLanguage)
         case .ctrlOptionSpace:
             return L10n.tr("⌃⌥Space (Control + Option + Cách)", "⌃⌥Space (Control + Option + Space)", language: uiLanguage)
         case .disabled:
@@ -176,15 +184,92 @@ enum LanguageSwitchHotkey: String, CaseIterable, Identifiable, Sendable {
 
     #if os(macOS)
     func matches(keyCode: UInt16, modifierFlags: NSEvent.ModifierFlags) -> Bool {
+        matches(keyCode: keyCode, charactersIgnoringModifiers: nil, modifierFlags: modifierFlags)
+    }
+
+    func matches(
+        keyCode: UInt16,
+        charactersIgnoringModifiers: String?,
+        modifierFlags: NSEvent.ModifierFlags
+    ) -> Bool {
         let relevant = modifierFlags.intersection([.command, .control, .option, .shift])
         switch self {
         case .ctrlShiftL:
-            return keyCode == 37 && relevant == [.control, .shift]
+            guard relevant == [.control, .shift] else { return false }
+            if let chars = charactersIgnoringModifiers, !chars.isEmpty,
+               chars.unicodeScalars.allSatisfy({ $0.isASCII && CharacterSet.letters.contains($0) }) {
+                return chars.lowercased() == "l"
+            }
+            return keyCode == 37
+        case .optionShiftSpace:
+            return keyCode == 49 && relevant == [.option, .shift]
+        case .ctrlShiftSpace:
+            return keyCode == 49 && relevant == [.control, .shift]
         case .ctrlOptionSpace:
             return keyCode == 49 && relevant == [.control, .option]
         case .disabled:
             return false
         }
+    }
+
+    /// Detects whether this hotkey is already captured by an enabled macOS Symbolic Hotkey
+    /// (for example Hotkey 61 = ⌃⌥Space "Select next source in Input menu"), which WindowServer
+    /// intercepts before InputMethodKit receives any keyDown event.
+    func systemSymbolicHotkeyConflict(
+        uiLanguage: ResolvedUILanguage,
+        symbolicHotKeys: [String: Any]? = nil
+    ) -> String? {
+        let targetKeyCode: Int
+        let targetMask: Int
+        switch self {
+        case .ctrlShiftL:
+            targetKeyCode = 37
+            targetMask = Int(NSEvent.ModifierFlags([.control, .shift]).rawValue)
+        case .optionShiftSpace:
+            targetKeyCode = 49
+            targetMask = Int(NSEvent.ModifierFlags([.option, .shift]).rawValue)
+        case .ctrlShiftSpace:
+            targetKeyCode = 49
+            targetMask = Int(NSEvent.ModifierFlags([.control, .shift]).rawValue)
+        case .ctrlOptionSpace:
+            targetKeyCode = 49
+            targetMask = Int(NSEvent.ModifierFlags([.control, .option]).rawValue)
+        case .disabled:
+            return nil
+        }
+
+        let table: [String: Any]? = symbolicHotKeys
+            ?? UserDefaults(suiteName: "com.apple.symbolichotkeys")?.dictionary(forKey: "AppleSymbolicHotKeys")
+        guard let table else { return nil }
+
+        let relevantBits = Int(NSEvent.ModifierFlags([.command, .control, .option, .shift]).rawValue)
+        for (hotkeyID, rawEntry) in table {
+            guard let entry = rawEntry as? [String: Any],
+                  (entry["enabled"] as? Bool) == true,
+                  let value = entry["value"] as? [String: Any],
+                  (value["type"] as? String) == "standard",
+                  let params = value["parameters"] as? [Any],
+                  params.count >= 3,
+                  let code = (params[1] as? NSNumber)?.intValue,
+                  let mods = (params[2] as? NSNumber)?.intValue else {
+                continue
+            }
+            if code == targetKeyCode && (mods & relevantBits) == targetMask {
+                switch hotkeyID {
+                case "60":
+                    return L10n.tr("Chọn nguồn nhập trước (macOS)", "Select previous input source (macOS)", language: uiLanguage)
+                case "61":
+                    return L10n.tr("Chọn nguồn nhập tiếp theo (macOS)", "Select next source in Input menu (macOS)", language: uiLanguage)
+                case "64":
+                    return "Spotlight (macOS)"
+                case "65":
+                    return L10n.tr("Cửa sổ tìm kiếm Finder (macOS)", "Finder search window (macOS)", language: uiLanguage)
+                default:
+                    return L10n.fmt("Phím tắt hệ thống macOS (#%@)", "macOS System Shortcut (#%@)", hotkeyID, language: uiLanguage)
+                }
+            }
+        }
+        return nil
     }
     #endif
 }
@@ -212,6 +297,20 @@ enum SettingsMenuShortcut: String, CaseIterable, Identifiable, Sendable {
         case .optionCommandComma: return [.option, .command]
         case .shiftCommandComma: return [.shift, .command]
         }
+    }
+
+    func matches(
+        keyCode: UInt16,
+        charactersIgnoringModifiers: String?,
+        modifierFlags: NSEvent.ModifierFlags
+    ) -> Bool {
+        guard self != .disabled else { return false }
+        let relevant = modifierFlags.intersection([.command, .control, .option, .shift])
+        guard relevant == modifierMask else { return false }
+        if let chars = charactersIgnoringModifiers, !chars.isEmpty {
+            return chars == "," || keyCode == 43
+        }
+        return keyCode == 43
     }
     #endif
 
@@ -609,9 +708,9 @@ final class Preferences: ObservableObject {
     }
 
     static func nextLanguage(after current: DesktopTypingLanguage, enabled: [DesktopTypingLanguage]) -> DesktopTypingLanguage {
-        var ring = normalizeEnabledLanguages(enabled)
-        if ring.count < 2, DesktopTypingLanguage.supportsLatinAutoAccent {
-            ring = [.vietnamese, .english]
+        let ring = normalizeEnabledLanguages(enabled)
+        guard ring.count >= 2 else {
+            return ring.first ?? current
         }
         guard let idx = ring.firstIndex(of: current) else {
             return ring.first ?? .vietnamese

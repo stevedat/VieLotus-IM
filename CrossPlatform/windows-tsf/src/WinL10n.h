@@ -341,6 +341,17 @@ inline const wchar_t *StrToggleHotkeyOff(UiLang l) {
     return TrKey(l, L"T\u1EAFt ph\u00EDm t\u1EAFt", L"Hotkey Off");
 }
 
+inline const wchar_t *StrToggleHotkeyPill(UiLang l, uint32_t mode) {
+    switch (mode) {
+    case 0u: return L"Ctrl+Space";
+    case 2u: return L"Ctrl+Shift+L";
+    case 3u: return L"Alt+Shift+Space";
+    case 4u: return L"Ctrl+Shift+Space";
+    case 1u:
+    default: return StrToggleHotkeyOff(l);
+    }
+}
+
 inline const wchar_t *StrToggleHotkeyOnSub(UiLang l) {
     return TrKey(
         l,

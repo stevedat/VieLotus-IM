@@ -533,7 +533,25 @@ final class VieLotusIMController: IMKInputController {
             }
             return false
         }
-        if Preferences.shared.languageSwitchHotkey.matches(keyCode: event.keyCode, modifierFlags: event.modifierFlags) {
+        if Preferences.shared.settingsMenuShortcut.matches(
+            keyCode: event.keyCode,
+            charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+            modifierFlags: event.modifierFlags
+        ) {
+            if !event.isARepeat {
+                openSettings(nil)
+            }
+            return true
+        }
+        if Preferences.shared.activeMenuLanguages.count > 1 &&
+            Preferences.shared.languageSwitchHotkey.matches(
+                keyCode: event.keyCode,
+                charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+                modifierFlags: event.modifierFlags
+            ) {
+            if event.isARepeat {
+                return true
+            }
             if hasActiveMarkedText {
                 let pending = composingWord.isEmpty ? session.currentOutput() : composingWord
                 if !pending.isEmpty {

@@ -423,6 +423,7 @@ typedef struct {
     char typing_language[8];
     char enabled_languages[48];
     bool latin_auto_accent;
+    char language_switch_hotkey[24];
     vl_bs_backend_t direct_bs_backend;
     uint32_t direct_bs_delay_us;
 } vl_env_config_t;
@@ -698,6 +699,67 @@ static inline VL_COMMON_UNUSED void vl_format_enabled_languages_csv(uint32_t mas
     }
 }
 
+static inline VL_COMMON_UNUSED bool vl_enabled_languages_has_multiple(uint32_t mask) {
+    uint32_t safe_mask = mask & 0xFFu;
+    return (safe_mask != 0u) && ((safe_mask & (safe_mask - 1u)) != 0u);
+}
+
+static inline VL_COMMON_UNUSED void vl_normalize_lang_switch_hotkey(
+    const char *raw,
+    char *out,
+    size_t cap
+) {
+    if (!out || cap < 16) return;
+    if (!raw || raw[0] == '\0') {
+        snprintf(out, cap, "%s", "ctrl_shift_l");
+        return;
+    }
+    char lo[32];
+    size_t j = 0;
+    for (; raw[j] != '\0' && j + 1 < sizeof(lo); j++) {
+        lo[j] = vl_ascii_tolower(raw[j]);
+    }
+    lo[j] = '\0';
+    if (strcmp(lo, "disabled") == 0 || strcmp(lo, "off") == 0 || strcmp(lo, "none") == 0) {
+        snprintf(out, cap, "%s", "disabled");
+    } else if (strcmp(lo, "alt_shift_space") == 0) {
+        snprintf(out, cap, "%s", "alt_shift_space");
+    } else if (strcmp(lo, "ctrl_shift_space") == 0) {
+        snprintf(out, cap, "%s", "ctrl_shift_space");
+    } else {
+        snprintf(out, cap, "%s", "ctrl_shift_l");
+    }
+}
+
+static inline VL_COMMON_UNUSED const char *vl_lang_switch_hotkey_badge(const char *mode) {
+    if (!mode || mode[0] == '\0') return "Ctrl+Shift+L";
+    if (strcmp(mode, "disabled") == 0) return "";
+    if (strcmp(mode, "alt_shift_space") == 0) return "Alt+Shift+Space";
+    if (strcmp(mode, "ctrl_shift_space") == 0) return "Ctrl+Shift+Space";
+    return "Ctrl+Shift+L";
+}
+
+static inline VL_COMMON_UNUSED bool vl_matches_lang_switch_hotkey(
+    const char *mode,
+    uint32_t keysym,
+    bool has_ctrl,
+    bool has_shift,
+    bool has_alt,
+    bool has_super_or_meta
+) {
+    if (!mode || strcmp(mode, "disabled") == 0 || has_super_or_meta) {
+        return false;
+    }
+    if (strcmp(mode, "alt_shift_space") == 0) {
+        return keysym == 0x20u && !has_ctrl && has_shift && has_alt;
+    }
+    if (strcmp(mode, "ctrl_shift_space") == 0) {
+        return keysym == 0x20u && has_ctrl && has_shift && !has_alt;
+    }
+    /* Default: ctrl_shift_l */
+    return (keysym == 'l' || keysym == 'L') && has_ctrl && has_shift && !has_alt;
+}
+
 static inline VL_COMMON_UNUSED int vl_cycle_next_enabled_language(int cur_id, uint32_t mask) {
     uint32_t safe_mask = mask & 0xFFu;
     if (safe_mask == 0u) safe_mask = 0x01u;
@@ -792,6 +854,7 @@ static inline VL_COMMON_UNUSED void vl_env_config_init_defaults(vl_env_config_t 
     strcpy(cfg->typing_language, "vi");
     strcpy(cfg->enabled_languages, "vi");
     cfg->latin_auto_accent = true;
+    strcpy(cfg->language_switch_hotkey, "ctrl_shift_l");
     cfg->direct_bs_backend = VL_BS_FORWARD;
     cfg->direct_bs_delay_us = VL_DEFAULT_BS_DELAY_US;
 }
@@ -980,6 +1043,8 @@ static inline VL_COMMON_UNUSED bool vl_env_config_load(
             vl_format_enabled_languages_csv(m, cfg->enabled_languages, sizeof(cfg->enabled_languages));
         } else if (strcmp(key, "LATIN_AUTO_ACCENT") == 0) {
             cfg->latin_auto_accent = vl_parse_bool_str(val, true);
+        } else if (strcmp(key, "LANGUAGE_SWITCH_HOTKEY") == 0) {
+            vl_normalize_lang_switch_hotkey(val, cfg->language_switch_hotkey, sizeof(cfg->language_switch_hotkey));
         } else if (strcmp(key, "DIRECT_BS_BACKEND") == 0) {
             cfg->direct_bs_backend = vl_parse_bs_backend_str(val);
             has_direct_bs_backend = true;
@@ -999,10 +1064,13 @@ static inline VL_COMMON_UNUSED bool vl_env_config_load(
     if (cfg->enabled_languages[0] == '\0') {
         strcpy(cfg->enabled_languages, "vi");
     }
+    if (cfg->language_switch_hotkey[0] == '\0') {
+        strcpy(cfg->language_switch_hotkey, "ctrl_shift_l");
+    }
     return true;
 }
 
-/* Non-destructive merge-writer: updates the 15 known keys in place, preserves all
+/* Non-destructive merge-writer: updates the 17 known keys in place, preserves all
  * comments, blank lines, and unknown/custom user keys, and writes atomically. */
 static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
     const char *path,
@@ -1029,12 +1097,14 @@ static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
     uint32_t emask = vl_parse_enabled_languages_mask(cfg->enabled_languages) | (1u << tid);
     char norm_enabled[48];
     vl_format_enabled_languages_csv(emask, norm_enabled, sizeof(norm_enabled));
+    char norm_hotkey[24];
+    vl_normalize_lang_switch_hotkey(cfg->language_switch_hotkey, norm_hotkey, sizeof(norm_hotkey));
     uint32_t clamped_delay = cfg->direct_bs_delay_us;
     if (clamped_delay > VL_MAX_BS_DELAY_US) clamped_delay = VL_MAX_BS_DELAY_US;
     char delay_buf[24];
     snprintf(delay_buf, sizeof(delay_buf), "%u", (unsigned int)clamped_delay);
 
-    static const char *const kKnownKeys[16] = {
+    static const char *const kKnownKeys[17] = {
         "INPUT_METHOD",
         "GRAMMAR_PROFILE",
         "SMART_BILINGUAL",
@@ -1049,10 +1119,11 @@ static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
         "TYPING_LANGUAGE",
         "ENABLED_LANGUAGES",
         "LATIN_AUTO_ACCENT",
+        "LANGUAGE_SWITCH_HOTKEY",
         "DIRECT_BS_BACKEND",
         "DIRECT_BS_DELAY_US"
     };
-    const char *knownVals[16] = {
+    const char *knownVals[17] = {
         cfg->is_vni ? "vni" : "telex",
         cfg->sen_flex ? "sen_flex" : "classic",
         cfg->smart_bilingual ? "true" : "false",
@@ -1067,10 +1138,11 @@ static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
         norm_typing,
         norm_enabled,
         cfg->latin_auto_accent ? "true" : "false",
+        norm_hotkey,
         vl_bs_backend_name(cfg->direct_bs_backend),
         delay_buf
     };
-    bool seen[16] = { false };
+    bool seen[17] = { false };
 
     char tmp_path[1100];
     int tn = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp.XXXXXX", path);
@@ -1095,7 +1167,7 @@ static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
             vl_trim_key_value(line, key, sizeof(key), val, sizeof(val));
             int matched_idx = -1;
             if (key[0] != '\0') {
-                for (int i = 0; i < 16; i++) {
+                for (int i = 0; i < 17; i++) {
                     if (strcmp(key, kKnownKeys[i]) == 0) {
                         matched_idx = i;
                         break;
@@ -1119,7 +1191,7 @@ static inline VL_COMMON_UNUSED bool vl_env_config_save_merged(
         fclose(in_fp);
     }
 
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < 17; i++) {
         if (!seen[i]) {
             fprintf(out_fp, "%s=\"%s\"\n", kKnownKeys[i], knownVals[i]);
         }

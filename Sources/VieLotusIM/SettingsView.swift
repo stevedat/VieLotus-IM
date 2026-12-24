@@ -87,14 +87,15 @@ struct SettingsView: View {
         let lang = prefs.desktopTypingLanguage
         let uiLang = prefs.resolvedUILanguage
         let count = prefs.activeMenuLanguages.count
-        let hotkeySuffix = prefs.languageSwitchHotkey.shortBadge.isEmpty ? "" : " • \(prefs.languageSwitchHotkey.shortBadge)"
+        let hotkeySuffix = (count > 1 && !prefs.languageSwitchHotkey.shortBadge.isEmpty)
+            ? " • \(prefs.languageSwitchHotkey.shortBadge)"
+            : ""
         if count == 1 {
             return prefs.fmt(
-                "%@ %@ • 1 ngôn ngữ%@",
-                "%@ %@ • 1 language%@",
+                "%@ %@ • 1 ngôn ngữ",
+                "%@ %@ • 1 language",
                 lang.flagEmoji,
-                lang.shortTitle(uiLanguage: uiLang),
-                hotkeySuffix
+                lang.shortTitle(uiLanguage: uiLang)
             )
         }
         return prefs.fmt(
@@ -542,7 +543,7 @@ struct SettingsView: View {
                                     .font(.system(size: 11, weight: .medium))
                                     .foregroundColor(.primary)
                                     .lineLimit(1)
-                                if !prefs.languageSwitchHotkey.shortBadge.isEmpty {
+                                if prefs.activeMenuLanguages.count > 1 && !prefs.languageSwitchHotkey.shortBadge.isEmpty {
                                     Text(prefs.languageSwitchHotkey.shortBadge)
                                         .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                                         .foregroundColor(brandAccent)
@@ -2139,6 +2140,13 @@ private struct MultilingualSettingsSheet: View {
                             .font(.system(size: 10, weight: .bold))
                             .foregroundColor(.secondary)
 
+                        Text(prefs.tr(
+                            "Xoay vòng ngôn ngữ bên trong SenBoard (khác với Fn / 🌐 hoặc ⌃Space để đổi giữa U.S. và SenBoard).",
+                            "Cycles languages inside SenBoard (separate from Fn / 🌐 or ⌃Space which switches macOS input sources)."
+                        ))
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+
                         Picker("", selection: $prefs.languageSwitchHotkey) {
                             ForEach(LanguageSwitchHotkey.allCases) { key in
                                 Text(key.displayTitle(uiLanguage: prefs.resolvedUILanguage)).tag(key)
@@ -2149,6 +2157,62 @@ private struct MultilingualSettingsSheet: View {
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+
+                        if prefs.activeMenuLanguages.count <= 1 && prefs.languageSwitchHotkey != .disabled {
+                            Text(prefs.tr(
+                                "Đang chọn 1 ngôn ngữ: phím tắt tạm nghỉ để không chặn phím của ứng dụng khác.",
+                                "Only 1 language is enabled: the switch hotkey stays inactive so app shortcuts are never blocked."
+                            ))
+                                .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+                        }
+
+                        if let conflictName = prefs.languageSwitchHotkey.systemSymbolicHotkeyConflict(
+                            uiLanguage: prefs.resolvedUILanguage
+                        ) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(alignment: .top, spacing: 6) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(.orange)
+                                    Text(prefs.fmt(
+                                        "Phím %@ đang bị macOS giữ cho \"%@\", nên bấm sẽ không tới SenBoard.",
+                                        "%@ is currently captured by macOS for \"%@\", so SenBoard will not receive it.",
+                                        prefs.languageSwitchHotkey.shortBadge,
+                                        conflictName
+                                    ))
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                }
+                                HStack(spacing: 8) {
+                                    Button(prefs.tr("Đổi sang ⌥⇧Space", "Use ⌥⇧Space")) {
+                                        prefs.languageSwitchHotkey = .optionShiftSpace
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(brandAccent)
+                                    .controlSize(.mini)
+
+                                    Button(prefs.tr("Phím tắt macOS ↗", "macOS Shortcuts ↗")) {
+                                        if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
+                                            NSWorkspace.shared.open(url)
+                                        }
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
+                                }
+                            }
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .fill(Color.orange.opacity(colorScheme == .dark ? 0.16 : 0.10))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .strokeBorder(Color.orange.opacity(0.35), lineWidth: 0.8)
+                            )
+                        }
                     }
 
                     VStack(alignment: .leading, spacing: 6) {

@@ -17,7 +17,8 @@ inline constexpr int32_t kTsESynchronous = static_cast<int32_t>(0x80040208u);
 inline constexpr int32_t kTfESynchronous = static_cast<int32_t>(0x80040508u);
 inline constexpr int32_t kTfELocked      = static_cast<int32_t>(0x80040500u);
 inline constexpr uint32_t kVkSpace = 0x20u;
-inline constexpr uint32_t kVkKeyS = 0x53u;
+inline constexpr uint32_t kVkKeyL  = 0x4Cu;
+inline constexpr uint32_t kVkKeyS  = 0x53u;
 
 enum class HotkeyKind {
     None = 0,
@@ -27,8 +28,16 @@ enum class HotkeyKind {
 
 enum class ToggleHotkeyMode : uint32_t {
     CtrlSpace = 0,
-    Disabled = 1
+    Disabled = 1,
+    CtrlShiftL = 2,
+    AltShiftSpace = 3,
+    CtrlShiftSpace = 4
 };
+
+inline bool HasMultipleEnabledLanguages(uint32_t enabledLanguagesMask) {
+    const uint32_t m = enabledLanguagesMask & 0xFFu;
+    return (m != 0u) && ((m & (m - 1u)) != 0u);
+}
 
 enum class ShiftEditPlan {
     ApplyFullRange = 0,
@@ -52,19 +61,42 @@ inline HotkeyKind ClassifyHotkey(
     bool isVietnameseMode,
     bool contextReadOnly,
     ToggleHotkeyMode hotkeyMode = ToggleHotkeyMode::CtrlSpace,
-    bool isBypassed = false
+    bool isBypassed = false,
+    uint32_t enabledLanguagesMask = 0x03u
 ) {
     (void)isVietnameseMode;
     (void)contextReadOnly;
 
-    if (isBypassed || hotkeyMode == ToggleHotkeyMode::Disabled) {
+    if (isBypassed ||
+        hotkeyMode == ToggleHotkeyMode::Disabled ||
+        !HasMultipleEnabledLanguages(enabledLanguagesMask)) {
         return HotkeyKind::None;
     }
 
-    // VI/EN toggle v1: strict Ctrl+Space ONLY (!hasShift so Ctrl+Shift+Space stays free for VS Code/IDEs).
-    // Bare Shift+Space is NEVER intercepted so sprint+jump in games and fast Shift+Space typing pass cleanly.
-    if (vk == kVkSpace && hasCtrl && !hasShift && !hasAlt && !hasWin) {
-        return HotkeyKind::ToggleVietnamese;
+    // Strict modifier matching: never intercept bare Shift+Space (games/fast typing) or Win-chorded combos.
+    switch (hotkeyMode) {
+    case ToggleHotkeyMode::CtrlSpace:
+        if (vk == kVkSpace && hasCtrl && !hasShift && !hasAlt && !hasWin) {
+            return HotkeyKind::ToggleVietnamese;
+        }
+        break;
+    case ToggleHotkeyMode::CtrlShiftL:
+        if (vk == kVkKeyL && hasCtrl && hasShift && !hasAlt && !hasWin) {
+            return HotkeyKind::ToggleVietnamese;
+        }
+        break;
+    case ToggleHotkeyMode::AltShiftSpace:
+        if (vk == kVkSpace && !hasCtrl && hasShift && hasAlt && !hasWin) {
+            return HotkeyKind::ToggleVietnamese;
+        }
+        break;
+    case ToggleHotkeyMode::CtrlShiftSpace:
+        if (vk == kVkSpace && hasCtrl && hasShift && !hasAlt && !hasWin) {
+            return HotkeyKind::ToggleVietnamese;
+        }
+        break;
+    case ToggleHotkeyMode::Disabled:
+        break;
     }
 
     // Ctrl+Shift+S is intentionally NEVER intercepted because it collides with global "Save As"

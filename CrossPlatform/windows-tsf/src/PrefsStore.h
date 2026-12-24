@@ -33,7 +33,7 @@ struct VieLotusWindowsPrefs {
 };
 
 inline uint32_t NormalizeToggleHotkeyMode(uint32_t mode) {
-    return (mode <= 1u) ? mode : 0u;
+    return (mode <= 4u) ? mode : 0u;
 }
 
 inline uint32_t NormalizeTypingLanguage(uint32_t langId) {
