@@ -490,6 +490,135 @@ inline const wchar_t *ResolveConflictingHookImeDisplayNameW(const wchar_t *exeNa
     return nullptr;
 }
 
+// Thin-TIP-DLL-safe competing-IME recognizer using pure Win32 window class & title
+// (avoids CreateToolhelp32Snapshot / OpenProcess inside in-process TSF COM DLLs).
+// Strictly excludes browser, shell, terminal, and SenBoard/VieLotus windows to avoid false positives.
+inline const wchar_t *ResolveConflictingHookImeFromWindowW(
+    const wchar_t *className,
+    const wchar_t *windowTitle
+) {
+    auto toLowerCopy = [](const wchar_t *src, wchar_t *dst, size_t cap) -> size_t {
+        if (!src || cap == 0) {
+            if (cap > 0) dst[0] = L'\0';
+            return 0;
+        }
+        size_t len = 0;
+        for (; src[len] != L'\0' && len + 1 < cap; ++len) {
+            wchar_t ch = src[len];
+            if (ch >= L'A' && ch <= L'Z') {
+                ch = static_cast<wchar_t>(ch + (L'a' - L'A'));
+            }
+            dst[len] = ch;
+        }
+        dst[len] = L'\0';
+        return len;
+    };
+    auto eqLower = [](const wchar_t *a, size_t aLen, const wchar_t *b, size_t bLen) -> bool {
+        if (aLen != bLen) return false;
+        for (size_t i = 0; i < aLen; ++i) {
+            if (a[i] != b[i]) return false;
+        }
+        return true;
+    };
+    auto startsLower = [](const wchar_t *s, size_t sLen, const wchar_t *p, size_t pLen) -> bool {
+        if (sLen < pLen) return false;
+        for (size_t i = 0; i < pLen; ++i) {
+            if (s[i] != p[i]) return false;
+        }
+        return true;
+    };
+    auto containsLower = [](const wchar_t *s, size_t sLen, const wchar_t *needle, size_t nLen) -> bool {
+        if (nLen == 0 || sLen < nLen) return false;
+        for (size_t i = 0; i + nLen <= sLen; ++i) {
+            bool match = true;
+            for (size_t j = 0; j < nLen; ++j) {
+                if (s[i + j] != needle[j]) { match = false; break; }
+            }
+            if (match) return true;
+        }
+        return false;
+    };
+
+    wchar_t cls[128]{};
+    wchar_t title[256]{};
+    const size_t clsLen = toLowerCopy(className, cls, 128);
+    const size_t titleLen = toLowerCopy(windowTitle, title, 256);
+    if (clsLen == 0 && titleLen == 0) {
+        return nullptr;
+    }
+
+    // Never match SenBoard/VieLotus or common browsers/editors/shell windows
+    if (containsLower(cls, clsLen, L"vielotus", 8) || containsLower(cls, clsLen, L"senboard", 8) ||
+        containsLower(title, titleLen, L"vielotus", 8) || containsLower(title, titleLen, L"senboard", 8)) {
+        return nullptr;
+    }
+    struct StrEntry { const wchar_t *s; size_t len; };
+    static constexpr StrEntry kExcludedClasses[] = {
+        { L"chrome_widgetwin_1", 18 },
+        { L"chrome_widgetwin_0", 18 },
+        { L"mozillawindowclass", 18 },
+        { L"cabinetwclass", 13 },
+        { L"explorewclass", 13 },
+        { L"notepad", 7 },
+        { L"consolewindowclass", 18 },
+        { L"cascadia_hosting_window_class", 29 },
+        { L"applicationframewindow", 22 },
+        { L"progman", 7 },
+        { L"workerw", 7 },
+        { L"shell_traywnd", 13 }
+    };
+    for (const auto &ex : kExcludedClasses) {
+        if (eqLower(cls, clsLen, ex.s, ex.len)) {
+            return nullptr;
+        }
+    }
+
+    struct PrefixEntry {
+        const wchar_t *prefix;
+        size_t len;
+        const wchar_t *label;
+    };
+    static constexpr PrefixEntry kPrefixes[] = {
+        { L"unikey",      6, L"UniKey" },
+        { L"evkey",       5, L"EVKey" },
+        { L"openkey",     7, L"OpenKey" },
+        { L"gotiengviet", 11, L"GoTiengViet" },
+        { L"vietkey",     7, L"VietKey" },
+        { L"vntyper",     7, L"VNTyper" },
+        { L"gonhanh",     7, L"GoNhanh" },
+        { L"viettelex",   9, L"VietTelex" },
+        { L"vikey",       5, L"Vikey" }
+    };
+
+    // 1. Dedicated IME window class match (e.g. UniKeyMainWnd, OpenKey, EVKey...)
+    for (const auto &entry : kPrefixes) {
+        if (startsLower(cls, clsLen, entry.prefix, entry.len)) {
+            return entry.label;
+        }
+    }
+
+    // 2. Strict window title prefix match on non-browser/non-shell windows
+    //    (e.g. #32770 "UniKey 4.6 RC2", "EVKey 5.0.1", "GoTiengViet 2.0").
+    //    Require clean token boundary after prefix and reject browser-like " - " suffixes on non-dialog classes.
+    const bool isDialogClass = eqLower(cls, clsLen, L"#32770", 6);
+    if (!isDialogClass && containsLower(title, titleLen, L" - ", 3)) {
+        return nullptr;
+    }
+    for (const auto &entry : kPrefixes) {
+        if (startsLower(title, titleLen, entry.prefix, entry.len)) {
+            const wchar_t next = (titleLen > entry.len) ? title[entry.len] : L'\0';
+            const bool cleanBoundary =
+                (next == L'\0' || next == L' ' || next == L'.' || next == L'-' ||
+                 next == L'_' || next == L'v' || (next >= L'0' && next <= L'9') ||
+                 (entry.len == 6 && next == L'n')); // UniKeyNT
+            if (cleanBoundary) {
+                return entry.label;
+            }
+        }
+    }
+    return nullptr;
+}
+
 inline uint32_t ResolveLangBarClipboardCharsetMode(uint32_t cmdId) {
     if (cmdId >= kLangBarCmdClipboardBase && cmdId <= kLangBarCmdClipboardMax) {
         return cmdId - kLangBarCmdClipboardBase;

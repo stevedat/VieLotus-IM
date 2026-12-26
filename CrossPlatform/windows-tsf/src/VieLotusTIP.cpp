@@ -5,7 +5,6 @@
 #include "EditSession.h"
 #include "LangBarButton.h"
 #include "Register.h"
-#include "vielotus_win_installer.h"
 #include <shellapi.h>
 #include <mutex>
 #include <vector>
@@ -330,7 +329,29 @@ CVieLotusTIP::CVieLotusTIP() {
         }
     }
     m_isSearchHostProcess = vielotus_tsf_guard::IsAsyncSearchHostExeLower(exeAsciiLower.c_str());
-    m_isMediumOrHigherIl = vielotus_win_installer::IsCurrentProcessMediumOrHigherIl();
+    {
+        bool medOrHigher = false;
+        HANDLE hTok = nullptr;
+        if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hTok) && hTok) {
+            DWORD needed = 0;
+            GetTokenInformation(hTok, TokenIntegrityLevel, nullptr, 0, &needed);
+            if (needed > 0) {
+                std::vector<BYTE> buf(needed);
+                if (GetTokenInformation(hTok, TokenIntegrityLevel, buf.data(), needed, &needed)) {
+                    const auto *til = reinterpret_cast<const TOKEN_MANDATORY_LABEL *>(buf.data());
+                    if (til && til->Label.Sid) {
+                        const UCHAR *cnt = GetSidSubAuthorityCount(til->Label.Sid);
+                        if (cnt && *cnt > 0) {
+                            const DWORD rid = *GetSidSubAuthority(til->Label.Sid, static_cast<DWORD>(*cnt - 1));
+                            medOrHigher = (rid >= 0x00002000u); // SECURITY_MANDATORY_MEDIUM_RID
+                        }
+                    }
+                }
+            }
+            CloseHandle(hTok);
+        }
+        m_isMediumOrHigherIl = medOrHigher;
+    }
 }
 
 CVieLotusTIP::~CVieLotusTIP() {
@@ -1521,9 +1542,37 @@ void CVieLotusTIP::RefreshCompetingImeStatus(bool forceCheck) {
     }
     m_lastConflictCheckTick = now;
 
-    auto conflicts = vielotus_win_installer::DetectConflictingHookImes();
-    const bool hasNow = !conflicts.empty();
-    const std::wstring namesNow = hasNow ? vielotus_win_installer::FormatConflictingImeNames(conflicts) : std::wstring{};
+    struct EnumImeCtx {
+        DWORD selfPid;
+        std::vector<std::wstring> names;
+        static BOOL CALLBACK Proc(HWND hwnd, LPARAM lp) {
+            auto *ctx = reinterpret_cast<EnumImeCtx *>(lp);
+            if (!ctx) return FALSE;
+            DWORD pid = 0;
+            GetWindowThreadProcessId(hwnd, &pid);
+            if (pid == 0 || pid == ctx->selfPid) return TRUE;
+            WCHAR cls[128] = {};
+            WCHAR title[256] = {};
+            GetClassNameW(hwnd, cls, 128);
+            GetWindowTextW(hwnd, title, 256);
+            const wchar_t *label = vielotus_tsf_guard::ResolveConflictingHookImeFromWindowW(cls, title);
+            if (label) {
+                for (const auto &u : ctx->names) {
+                    if (u == label) return TRUE;
+                }
+                ctx->names.emplace_back(label);
+            }
+            return TRUE;
+        }
+    };
+    EnumImeCtx enumCtx{ GetCurrentProcessId(), {} };
+    EnumWindows(&EnumImeCtx::Proc, reinterpret_cast<LPARAM>(&enumCtx));
+    const bool hasNow = !enumCtx.names.empty();
+    std::wstring namesNow;
+    for (size_t i = 0; i < enumCtx.names.size(); ++i) {
+        if (i > 0) namesNow += L", ";
+        namesNow += enumCtx.names[i];
+    }
     const bool prevHas = m_hasCompetingIme;
     const std::wstring prevNames = m_competingImeNames;
     const bool prevAutoYield = m_autoYieldedForConflict;

@@ -3577,6 +3577,22 @@ int main(int argc, char **argv) {
         ok = ok && (ResolveConflictingHookImeDisplayNameW(L"unikey.txt") == nullptr);
         ok = ok && (ResolveConflictingHookImeDisplayNameW(L"") == nullptr);
         ok = ok && (ResolveConflictingHookImeDisplayNameW(nullptr) == nullptr);
+        // Thin-TIP-DLL window class/title recognizer (zero CreateToolhelp32Snapshot / OpenProcess)
+        ok = ok && eqW(ResolveConflictingHookImeFromWindowW(L"UniKeyMainWnd", L""), L"UniKey");
+        ok = ok && eqW(ResolveConflictingHookImeFromWindowW(L"#32770", L"UniKey 4.6 RC2"), L"UniKey");
+        ok = ok && eqW(ResolveConflictingHookImeFromWindowW(L"#32770", L"EVKey 5.0.1"), L"EVKey");
+        ok = ok && eqW(ResolveConflictingHookImeFromWindowW(L"OpenKey", L"OpenKey 2.0.5"), L"OpenKey");
+        ok = ok && eqW(ResolveConflictingHookImeFromWindowW(L"#32770", L"GoTiengViet 2.0"), L"GoTiengViet");
+        ok = ok && eqW(ResolveConflictingHookImeFromWindowW(L"#32770", L"VietKey"), L"VietKey");
+        ok = ok && eqW(ResolveConflictingHookImeFromWindowW(L"WindowClass", L"GoNhanh"), L"GoNhanh");
+        ok = ok && (ResolveConflictingHookImeFromWindowW(L"Chrome_WidgetWin_1", L"UniKey 4.6 RC2 - Google Chrome") == nullptr);
+        ok = ok && (ResolveConflictingHookImeFromWindowW(L"MozillaWindowClass", L"EVKey - Mozilla Firefox") == nullptr);
+        ok = ok && (ResolveConflictingHookImeFromWindowW(L"CabinetWClass", L"UniKey") == nullptr);
+        ok = ok && (ResolveConflictingHookImeFromWindowW(L"Notepad", L"UniKey - Notepad") == nullptr);
+        ok = ok && (ResolveConflictingHookImeFromWindowW(L"#32770", L"SenBoard — Tránh xung đột UniKey") == nullptr);
+        ok = ok && (ResolveConflictingHookImeFromWindowW(L"#32770", L"Download UniKey") == nullptr);
+        ok = ok && (ResolveConflictingHookImeFromWindowW(L"VieLotusSettingsWndClass", L"UniKey") == nullptr);
+        ok = ok && (ResolveConflictingHookImeFromWindowW(nullptr, nullptr) == nullptr);
         checkTsf(60, ok, "Competing-IME conflict policy, prefix recognizer & LangBar routing", ok ? "OK" : "MISMATCH");
     }
 
