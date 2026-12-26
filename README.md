@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://stevedat.github.io/VieLotus-IM/try/"><strong>Try Online in 5s (WASM)</strong></a> ·
-  <a href="https://github.com/stevedat/VieLotus-IM/releases/latest"><strong>Download v2.1.6</strong></a> ·
+  <a href="https://github.com/stevedat/VieLotus-IM/releases/latest"><strong>Download v2.1.7</strong></a> ·
   <a href="https://github.com/stevedat/VieLotus-IM/issues/new?template=wrong_word.yml"><strong>Report a Wrong Word</strong></a> ·
   <a href="https://github.com/stevedat/VieLotus-IM/discussions"><strong>Discussions</strong></a> ·
   <a href="https://senboard.app"><strong>senboard.app</strong></a>
@@ -25,7 +25,7 @@
   <img src="docs/assets/showcase/mac-ghostty.png" alt="SenBoard typing mixed Vietnamese and English code in Ghostty terminal on macOS using Pure InputMethodKit" width="820" />
 </p>
 
-**SenBoard** (formerly Sen Việt, powered by the **VieLotus Engine**) is a native Vietnamese and multilingual input method (**v2.1.6**). This repository contains the Swift engine and macOS `InputMethodKit` app, plus the C++20 Windows and Linux engines, adapters, and freestanding `wasm32` SDK. iOS and Android apps are distributed separately; their application source is not in this repository.
+**SenBoard** (formerly Sen Việt, powered by the **VieLotus Engine**) is a native Vietnamese and multilingual input method (**v2.1.7**). This repository contains the Swift engine and macOS `InputMethodKit` app, plus the C++20 Windows and Linux engines, adapters, and freestanding `wasm32` SDK. iOS and Android apps are distributed separately; their application source is not in this repository.
 
 ## Why SenBoard?
 
@@ -55,7 +55,7 @@ Real-world typing reports directly improve the engine — confirmed edge cases a
 
 ## Benchmark snapshot
 
-Measured on 2026-12-24 from the `v2.1.6` source snapshot published with this README using `swift run VieLotusCLI --benchmark --json` (and the C++20 `VieLotusWinEngineLab` suite):
+Measured on 2026-12-26 from the `v2.1.7` source snapshot published with this README using `swift run VieLotusCLI --benchmark --json` (and the C++20 `VieLotusWinEngineLab` suite):
 
 | Metric | Swift CLI | C++20 Desktop Engine |
 | --- | ---: | ---: |
@@ -73,7 +73,7 @@ These are regression-suite results, not a claim of error-free typing in every ap
 | **Ubuntu** | In `tenacious` (26.10) archive (`2.0.13-1` Release) + LTS PPA | [Ubuntu Archive](https://launchpad.net/ubuntu/+source/vielotus) · [PPA](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus) · [`language-selector` LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) |
 | **Fedora** | Official package review submitted (`NEW`); Copr active (`F43–F45` & `Rawhide`, `x86_64`/`aarch64`) | [Bugzilla #2595314](https://bugzilla.redhat.com/show_bug.cgi?id=2595314) · [Copr `stevedat/vielotus`](https://copr.fedorainfracloud.org/coprs/stevedat/vielotus/) |
 | **Arch Linux** | Source `PKGBUILD` verified in CI (`makepkg` + KDE/GNOME Wayland checks) | [`CrossPlatform/packaging/arch`](CrossPlatform/packaging/arch/) |
-| **macOS (Homebrew)** | Notarized Developer ID cask (`v2.1.6`) | [`stevedat/homebrew-tap`](https://github.com/stevedat/homebrew-tap) (`brew install --cask stevedat/tap/vielotusim`) |
+| **macOS (Homebrew)** | Notarized Developer ID cask (`v2.1.7`) | [`stevedat/homebrew-tap`](https://github.com/stevedat/homebrew-tap) (`brew install --cask stevedat/tap/vielotusim`) |
 
 ## Upstream contributions
 
@@ -89,11 +89,11 @@ Patches, unit tests, and packaging contributions submitted to peer open-source p
 | **[Vikey](https://github.com/tonyminibot/Vikey)** · [@tonyminibot](https://github.com/tonyminibot) | [![#126](https://img.shields.io/github/pulls/detail/state/tonyminibot/Vikey/126?label=%23126)](https://github.com/tonyminibot/Vikey/pull/126) | Preserve completed horn/breve syllables on trailing `w` and retain both `w` keys on English restore (`awkward`). |
 | **OS packaging, reports & open spec** | [Ubuntu LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) · [`typing-modes.yml`](Resources/typing-modes.yml) | `.debdiff` registering `im:vi` in Ubuntu `language-selector`; macOS `Bundle ID` compatibility rules and technical reports ([`phuongtai/ViKey#1`](https://github.com/phuongtai/ViKey/issues/1), [`tr-nam/rustype#1`](https://github.com/tr-nam/rustype/issues/1)). |
 
-## What's new in v2.1.6
+## What's new in v2.1.7
 
-- **Pure Vietnamese Default + 1-Click Smart Bilingual Tray Toggles:** Fresh installs across macOS, Windows, and Linux start in Pure Vietnamese mode (`Smart Bilingual: Off`) while preserving existing saved profiles, with 1-click Smart Bilingual toggles in the macOS Menu Bar, Windows Taskbar LangBar, and Linux IBus/Fcitx5 tray menus synced in real time with Settings.
-- **Unified Language-Switch Hotkeys, Conflict Checks & Floating Feedback:** Safe multi-preset hotkeys (`⌥⇧Space`, `⌃⇧Space`, `⌃⇧L`, `Ctrl+Space`, `Disabled`) with key-repeat guard and single-language passthrough; live `symbolichotkeys` conflict check on macOS; pure-Win32 non-activating `LanguageSwitchHud` + LangBar hotkey hints on Windows; and aligned `ENABLED_LANGUAGES="vi,en"`, instant hot-reload, dynamic GNOME IBus `InputMode` top-bar symbol (`VI`/`VNI`/`EN`/…), transient D-Bus OSD, read-only GNOME/Fcitx5 conflict warnings, and bounded per-app language memory (`app-languages.conf`) on Linux.
-- **Linux Packaging & Memory-Safety Hardening:** Scoped `vielotus-settings --activate` (zero global `im-config`/`environment.d`/`kwinrc` changes without `--set-default`), `im-config` 1.x (`-w`) & 0.x (`-n`) compatibility, cross-cursor Tier-1 adoption, Flatpak reverse-DNS leaf rules, and CI ASan/UBSan/LSan + 52K deterministic fuzzing for the C++20/C11 engine.
+- **Windows Competing-IME Conflict Protection & Taskbar UX:** Added a 4-layer conflict mechanism (`Warn` default, `Auto-Yield`, `Ignore`) in Settings → Advanced for hook-based IMEs (UniKey, EVKey, OpenKey, GoTiengViet, etc.), including renamed portable copies, Startup `Run`/`.lnk` checks, explicit UAC safe-close (`--close-conflicts-elevated`), and AppContainer/Low-IL safety guards; left-clicking `[VI]`/`[EN]` on the Windows Taskbar now opens the SenBoard menu directly (matching macOS); fixed UTF-8 BOM publisher encoding and added post-install `--check-conflicts` (`skipifsilent`) in `VieLotus-Setup.iss`.
+- **Cross-Platform Typing & Peer-Audit Fixes:** Added post-Space stray-key re-arming (`thaay + Space + s + BS + BS + s → thấy`, VNI `thay6 + Space + 1 + BS + BS + 1 → thấy`), incomplete-Vietnamese vs restored-English suffix handling (`down + Space + BS + s → downs`, `nguoif + Space + BS + w → người`), neutral loanword context parity (`check email conf → check email còn`, `gui email bans → gui email bán`), and transposed stroke-d parity (`duodcwj → được`) across Swift 6 and C++20.
+- **Unified Quick Menu & Endurance Hardening:** Placed the 1-click `Smart Bilingual` toggle immediately below `Next Language` (above `Telex`/`VNI`, Vietnamese-only) across macOS, Windows, and Linux IBus/Fcitx5; hardened macOS `loginwindow` SecureInput masking & `com.officecommun.search` detection, Linux `vl_sur_cache_clear`, and Windows `K32GetProcessMemoryInfo` real Working Set RSS tracking.
 
 ## Build and verify
 

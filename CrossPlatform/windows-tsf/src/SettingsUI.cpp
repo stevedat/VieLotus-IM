@@ -804,6 +804,8 @@ static void SyncMainSettingsRtlAndTitle(HWND hwnd, BentoSettingsState *st) {
     }
 }
 
+static void RefreshConflictSummaryThrottled(BentoSettingsState *st, bool force = false);
+
 static vielotus_tsf_guard::SettingsImSyncResult SyncSettingsWithSystemInputMethod(
     HWND hwnd,
     BentoSettingsState *st,
@@ -839,7 +841,8 @@ static vielotus_tsf_guard::SettingsImSyncResult SyncSettingsWithSystemInputMetho
             (regPrefs.latinAutoAccent != st->prefs.latinAutoAccent) ||
             (regPrefs.hideUnderline != st->prefs.hideUnderline) ||
             (regPrefs.toggleHotkeyMode != st->prefs.toggleHotkeyMode) ||
-            (regPrefs.perAppLanguageMemory != st->prefs.perAppLanguageMemory);
+            (regPrefs.perAppLanguageMemory != st->prefs.perAppLanguageMemory) ||
+            (regPrefs.conflictPolicy != st->prefs.conflictPolicy);
         const win_l10n::UiLang oldLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
         const win_l10n::UiLang newLang = win_l10n::ResolveUiLanguage(regPrefs.uiLanguage);
         const uint32_t oldTyping = st->prefs.typingLanguage;
@@ -849,6 +852,9 @@ static vielotus_tsf_guard::SettingsImSyncResult SyncSettingsWithSystemInputMetho
         st->prefs.isVni = keepUiVni;
         if (oldLang != newLang || oldTyping != st->prefs.typingLanguage || oldBilingual != st->prefs.smartBilingual) {
             UpdateTestEditCueBanner(st);
+        }
+        if (otherPrefsChanged) {
+            RefreshConflictSummaryThrottled(st, true);
         }
         if (oldLang != newLang && hwnd && IsWindow(hwnd)) {
             SyncMainSettingsRtlAndTitle(hwnd, st);
@@ -886,8 +892,13 @@ static vielotus_tsf_guard::SettingsImSyncResult SyncSettingsWithSystemInputMetho
     return result;
 }
 
-static void RefreshConflictSummaryThrottled(BentoSettingsState *st, bool force = false) {
+static void RefreshConflictSummaryThrottled(BentoSettingsState *st, bool force) {
     if (!st) return;
+    if (vielotus_tsf_guard::NormalizeConflictPolicy(st->prefs.conflictPolicy) ==
+        static_cast<uint32_t>(vielotus_tsf_guard::ConflictPolicy::Ignore)) {
+        st->conflictImeSummary.clear();
+        return;
+    }
     const ULONGLONG now = GetTickCount64();
     if (!force && st->lastConflictScanMs != 0ULL && (now - st->lastConflictScanMs) < 5000ULL) {
         return;
@@ -1378,7 +1389,7 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
 
         RectF verPill = M(155.0f * s, 10.0f * s, 48.0f * s, 17.0f * s);
         FillRoundRect(g, verPill, 8.5f * s, Color(isDark ? 55 : 36, blueCol.GetR(), blueCol.GetG(), blueCol.GetB()));
-        g.DrawString(L"v2.1.6", -1, &fVersion, verPill, &sfCenter, &blueBrush);
+        g.DrawString(L"v2.1.7", -1, &fVersion, verPill, &sfCenter, &blueBrush);
 
         RectF modePill = M(208.0f * s, 10.0f * s, 128.0f * s, 17.0f * s);
         FillRoundRect(g, modePill, 8.5f * s, isDark ? Color(255, 28, 54, 42) : Color(255, 232, 250, 238));
@@ -1705,12 +1716,20 @@ static void RenderBentoSettingsUI(HWND hwnd, HDC hdc, BentoSettingsState *st) {
                 sfWarn.SetLineAlignment(StringAlignmentCenter);
                 sfWarn.SetTrimming(StringTrimmingEllipsisCharacter);
                 sfWarn.SetFormatFlags(StringFormatFlagsNoWrap | rtlStrFlag);
+                const bool isAutoYield = (vielotus_tsf_guard::NormalizeConflictPolicy(st->prefs.conflictPolicy) ==
+                                          static_cast<uint32_t>(vielotus_tsf_guard::ConflictPolicy::AutoYield));
                 std::wstring warnMsg = win_l10n::ReplacePlaceholders(
-                    win_l10n::TrKey(
-                        uiLang,
-                        L"\u26A0 \u0110ang ch\u1EA1y {0} \u2014 B\u1EA5m \u0111\u1EC3 t\u1EAFt",
-                        L"\u26A0 {0} running \u2014 Click to close"
-                    ),
+                    isAutoYield
+                        ? win_l10n::TrKey(
+                              uiLang,
+                              L"\u26A0 \u0110ang t\u1EA1m nh\u01B0\u1EDDng {0} \u2014 B\u1EA5m x\u1EED l\u00FD",
+                              L"\u26A0 Yielding to {0} \u2014 Click to resolve"
+                          )
+                        : win_l10n::TrKey(
+                              uiLang,
+                              L"\u26A0 \u0110ang ch\u1EA1y {0} \u2014 B\u1EA5m \u0111\u1EC3 t\u1EAFt",
+                              L"\u26A0 {0} running \u2014 Click to close"
+                          ),
                     st->conflictImeSummary
                 );
                 g.DrawString(
@@ -2835,6 +2854,50 @@ static void ShowTypingAdvancedMenu(HWND hwnd, VieLotusWindowsPrefs &prefs) {
         )
     );
 
+    AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(
+        hMenu,
+        MF_STRING | MF_DISABLED | MF_GRAYED,
+        0,
+        win_l10n::TrKey(
+            uiLang,
+            L"Khi ph\u00E1t hi\u1EC7n b\u1ED9 g\u00F5 kh\u00E1c (UniKey, EVKey...)",
+            L"When another IME is running (UniKey, EVKey...)"
+        )
+    );
+    AppendMenuW(
+        hMenu,
+        MF_STRING,
+        10,
+        win_l10n::TrKey(
+            uiLang,
+            L"C\u1EA3nh b\u00E1o & n\u00FAt t\u1EAFt nhanh (m\u1EB7c \u0111\u1ECBnh)",
+            L"Warn with quick-close action (default)"
+        )
+    );
+    AppendMenuW(
+        hMenu,
+        MF_STRING,
+        11,
+        win_l10n::TrKey(
+            uiLang,
+            L"T\u1EF1 t\u1EA1m nh\u01B0\u1EDDng SenBoard",
+            L"Auto-yield (pause SenBoard automatically)"
+        )
+    );
+    AppendMenuW(
+        hMenu,
+        MF_STRING,
+        12,
+        win_l10n::TrKey(
+            uiLang,
+            L"T\u1EAFt c\u1EA3nh b\u00E1o xung \u0111\u1ED9t",
+            L"Ignore competing IMEs"
+        )
+    );
+    const UINT curPolicyCmd = 10u + vielotus_tsf_guard::NormalizeConflictPolicy(prefs.conflictPolicy);
+    CheckMenuRadioItem(hMenu, 10, 12, curPolicyCmd, MF_BYCOMMAND);
+
     POINT pt{};
     GetCursorPos(&pt);
     SetForegroundWindow(hwnd);
@@ -2853,6 +2916,13 @@ static void ShowTypingAdvancedMenu(HWND hwnd, VieLotusWindowsPrefs &prefs) {
         prefs.extendedTelexW = !prefs.extendedTelexW;
         SaveVieLotusPrefs(prefs, true);
         InvalidateRect(hwnd, nullptr, FALSE);
+    } else if (cmd >= 10 && cmd <= 12) {
+        const uint32_t newPolicy = static_cast<uint32_t>(cmd - 10);
+        if (prefs.conflictPolicy != newPolicy) {
+            prefs.conflictPolicy = newPolicy;
+            SaveVieLotusPrefs(prefs, true);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
     }
 }
 
@@ -2938,8 +3008,8 @@ static std::wstring GetWindowsDiagnosticsSummary(const VieLotusWindowsPrefs &pre
         ARRAYSIZE(summary),
         win_l10n::TrKey(
             uiLang,
-            L"SenBoard v2.1.6 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 D\u1EA5u tr\u01B0\u1EDBc \u00E2m: %s \u2022 G\u00F5 t\u1EAFt: %s",
-            L"SenBoard v2.1.6 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 Tone-First: %s \u2022 Macros: %s"
+            L"SenBoard v2.1.7 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 D\u1EA5u tr\u01B0\u1EDBc \u00E2m: %s \u2022 G\u00F5 t\u1EAFt: %s",
+            L"SenBoard v2.1.7 \u2022 Windows %s (Build %lu, %s) \u2022 %s \u2022 Tone-First: %s \u2022 Macros: %s"
         ),
         (buildNum >= 22000) ? L"11" : L"10",
         static_cast<unsigned long>(buildNum),
@@ -3033,8 +3103,8 @@ static std::wstring BuildFeedbackIssueTitle(FeedbackDialogState *st) {
     } else {
         title += win_l10n::TrKey(
             uiLang,
-            L"B\u00E1o c\u00E1o t\u1EEB ng\u01B0\u1EDDi d\u00F9ng SenBoard v2.1.6",
-            L"User report from SenBoard v2.1.6"
+            L"B\u00E1o c\u00E1o t\u1EEB ng\u01B0\u1EDDi d\u00F9ng SenBoard v2.1.7",
+            L"User report from SenBoard v2.1.7"
         );
     }
     return title;
@@ -3522,7 +3592,7 @@ static LRESULT CALLBACK VieLotusFeedbackWndProc(HWND hwnd, UINT msg, WPARAM wPar
                 L"word_bug", L"app_compat", L"feature_request", L"general_feedback"
             };
             int catIdx = (st->category >= 0 && st->category < 4) ? st->category : 0;
-            std::wstring url = L"https://senboard.app/feedback?platform=windows&v=2.1.6&im=";
+            std::wstring url = L"https://senboard.app/feedback?platform=windows&v=2.1.7&im=";
             url += st->prefs.isVni ? L"vni" : L"telex";
             url += L"&bilingual=";
             url += st->prefs.smartBilingual ? L"1" : L"0";
@@ -3640,8 +3710,8 @@ static void SyncUpdateDialogNotesEdit(UpdateDialogState *st) {
     } else if (st->status == vielotus_win_updater::WinUpdateStatus::UpToDate) {
         notesW = win_l10n::TrKey(
             uiLang,
-            L"SenBoard hi\u1EC7n \u0111ang \u1EDF phi\u00EAn b\u1EA3n m\u1EDBi nh\u1EA5t (v2.1.6).\n\nB\u1EA1n c\u00F3 th\u1EC3 b\u1EA5m \"Ki\u1EC3m tra l\u1EA1i\" b\u1EA5t c\u1EE9 l\u00FAc n\u00E0o \u0111\u1EC3 ki\u1EC3m tra b\u1EA3n ph\u00E1t h\u00E0nh m\u1EDBi.",
-            L"SenBoard is already up to date (v2.1.6).\n\nYou can click \"Check Again\" anytime to check for new releases."
+            L"SenBoard hi\u1EC7n \u0111ang \u1EDF phi\u00EAn b\u1EA3n m\u1EDBi nh\u1EA5t (v2.1.7).\n\nB\u1EA1n c\u00F3 th\u1EC3 b\u1EA5m \"Ki\u1EC3m tra l\u1EA1i\" b\u1EA5t c\u1EE9 l\u00FAc n\u00E0o \u0111\u1EC3 ki\u1EC3m tra b\u1EA3n ph\u00E1t h\u00E0nh m\u1EDBi.",
+            L"SenBoard is already up to date (v2.1.7).\n\nYou can click \"Check Again\" anytime to check for new releases."
         );
     } else if (st->status == vielotus_win_updater::WinUpdateStatus::Error) {
         notesW = st->errorMsg.empty()
@@ -3779,8 +3849,8 @@ static void RenderUpdateDialogUI(HWND hwnd, HDC hdc, UpdateDialogState *st) {
         } else if (st->status == WinUpdateStatus::UpToDate) {
             subLine = win_l10n::TrKey(
                 uiLang,
-                L"B\u1EA1n \u0111ang d\u00F9ng phi\u00EAn b\u1EA3n m\u1EDBi nh\u1EA5t (v2.1.6).",
-                L"You are running the latest version (v2.1.6)."
+                L"B\u1EA1n \u0111ang d\u00F9ng phi\u00EAn b\u1EA3n m\u1EDBi nh\u1EA5t (v2.1.7).",
+                L"You are running the latest version (v2.1.7)."
             );
             subBrush = &greenBrush;
         } else if (st->status == WinUpdateStatus::Error) {
@@ -4602,40 +4672,8 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
             }
             break;
         case HitRegion::BadgeImeConflict: {
-            const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(st->prefs.uiLanguage);
-            auto conflicts = vielotus_win_installer::DetectConflictingHookImes();
-            if (!conflicts.empty()) {
-                std::wstring names = vielotus_win_installer::FormatConflictingImeNames(conflicts);
-                std::wstring prompt = win_l10n::ReplacePlaceholders(
-                    win_l10n::TrKey(
-                        uiLang,
-                        L"Ph\u00E1t hi\u1EC7n b\u1ED9 g\u00F5 kh\u00E1c ({0}) \u0111ang ch\u1EA1y n\u1EC1n c\u00F3 th\u1EC3 ch\u1EB7n ph\u00EDm v\u00E0 g\u00E2y l\u1ED7i l\u1EB7p ch\u1EEF khi d\u00F9ng SenBoard.\n\nB\u1EA1n c\u00F3 mu\u1ED1n \u0111\u00F3ng {1} \u0111\u1EC3 tr\u00E1nh xung \u0111\u1ED9t kh\u00F4ng?",
-                        L"Another IME ({0}) is running in the background and may intercept keys or double characters while using SenBoard.\n\nClose {1} now to avoid conflicts?"
-                    ),
-                    names,
-                    names
-                );
-                const wchar_t *msgTitle = win_l10n::TrKey(
-                    uiLang,
-                    L"SenBoard \u2014 Tr\u00E1nh xung \u0111\u1ED9t b\u1ED9 g\u00F5",
-                    L"SenBoard \u2014 Resolve IME Conflict"
-                );
-                const UINT rtlMsgFlags = MsgBoxRtlFlags(uiLang);
-                if (MessageBoxW(hwnd, prompt.c_str(), msgTitle, MB_YESNO | MB_ICONWARNING | rtlMsgFlags) == IDYES) {
-                    if (!vielotus_win_installer::CloseConflictingHookImes(conflicts)) {
-                        std::wstring info = win_l10n::ReplacePlaceholders(
-                            win_l10n::TrKey(
-                                uiLang,
-                                L"Kh\u00F4ng th\u1EC3 t\u1EF1 \u0111\u1ED9ng \u0111\u00F3ng {0}. Vui l\u00F2ng nh\u1EA5p chu\u1ED9t ph\u1EA3i v\u00E0o bi\u1EC3u t\u01B0\u1EE3ng {1} \u1EDF khay h\u1EC7 th\u1ED1ng (System Tray) v\u00E0 ch\u1ECDn Tho\u00E1t.",
-                                L"Could not close {0} automatically. Please right-click the {1} icon in the System Tray and choose Exit."
-                            ),
-                            names,
-                            names
-                        );
-                        MessageBoxW(hwnd, info.c_str(), msgTitle, MB_OK | MB_ICONINFORMATION | rtlMsgFlags);
-                    }
-                    if (st->onActivateProfiles) st->onActivateProfiles(true);
-                }
+            if (RunConflictResolutionPrompt(hwnd, st->prefs.uiLanguage, true)) {
+                if (st->onActivateProfiles) st->onActivateProfiles(true);
             }
             RefreshConflictSummaryThrottled(st, true);
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -4644,6 +4682,8 @@ static LRESULT CALLBACK VieLotusSettingsWndProc(HWND hwnd, UINT msg, WPARAM wPar
         }
         case HitRegion::BtnTypingAdvanced:
             ShowTypingAdvancedMenu(hwnd, st->prefs);
+            RefreshConflictSummaryThrottled(st, true);
+            InvalidateRect(hwnd, nullptr, FALSE);
             if (st->hTestEdit) SetFocus(st->hTestEdit);
             break;
         case HitRegion::CardTelex:
@@ -5093,6 +5133,148 @@ bool ConvertWindowsClipboardCharset(HWND hwndOwner, uint32_t charsetMode, uint32
     }
     CloseClipboard();
     return changed;
+}
+
+bool RunConflictResolutionPrompt(
+    HWND hwnd,
+    uint32_t uiLanguage,
+    bool silentWhenClean,
+    std::wstring *outLogLine
+) {
+    const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(uiLanguage);
+    const UINT rtlMsgFlags = MsgBoxRtlFlags(uiLang);
+    const wchar_t *msgTitle = win_l10n::TrKey(
+        uiLang,
+        L"SenBoard \u2014 Tr\u00E1nh xung \u0111\u1ED9t b\u1ED9 g\u00F5",
+        L"SenBoard \u2014 Resolve IME Conflict"
+    );
+
+    auto conflicts = vielotus_win_installer::DetectConflictingHookImes();
+    auto startupEntries = vielotus_win_installer::DetectConflictingStartupEntries();
+    const std::wstring startupNames = vielotus_win_installer::FormatConflictingStartupNames(startupEntries);
+
+    if (conflicts.empty()) {
+        if (!silentWhenClean) {
+            if (!startupNames.empty()) {
+                std::wstring info = win_l10n::ReplacePlaceholders(
+                    win_l10n::TrKey(
+                        uiLang,
+                        L"Hi\u1EC7n kh\u00F4ng c\u00F3 b\u1ED9 g\u00F5 xung \u0111\u1ED9t n\u00E0o \u0111ang ch\u1EA1y.\n\nL\u01B0u \u00FD: {0} \u0111ang \u0111\u01B0\u1EE3c \u0111\u1EB7t t\u1EF1 kh\u1EDFi \u0111\u1ED9ng c\u00F9ng Windows. B\u1EA1n c\u00F3 th\u1EC3 t\u1EAFt trong Task Manager \u2192 Startup apps n\u1EBFu ch\u1EC9 mu\u1ED1n d\u00F9ng SenBoard.",
+                        L"No competing IME is currently running.\n\nNote: {0} is registered to start with Windows. You can disable it in Task Manager \u2192 Startup apps if you want to use only SenBoard."
+                    ),
+                    startupNames
+                );
+                MessageBoxW(hwnd, info.c_str(), msgTitle, MB_OK | MB_ICONINFORMATION | rtlMsgFlags);
+            } else {
+                MessageBoxW(
+                    hwnd,
+                    win_l10n::TrKey(
+                        uiLang,
+                        L"Kh\u00F4ng ph\u00E1t hi\u1EC7n b\u1ED9 g\u00F5 xung \u0111\u1ED9t n\u00E0o \u0111ang ch\u1EA1y.",
+                        L"No competing hook-based IME is currently running."
+                    ),
+                    msgTitle,
+                    MB_OK | MB_ICONINFORMATION | rtlMsgFlags
+                );
+            }
+        }
+        return false;
+    }
+
+    const std::wstring names = vielotus_win_installer::FormatConflictingImeNames(conflicts);
+    if (outLogLine) {
+        *outLogLine = L"[!] Ph\u00E1t hi\u1EC7n b\u1ED9 g\u00F5 kh\u00E1c (" + names +
+                      L") \u0111ang ch\u1EA1y n\u1EC1n c\u00F3 th\u1EC3 g\u00E2y xung \u0111\u1ED9t ph\u00EDm v\u1EDBi SenBoard.\r\n";
+    }
+
+    std::wstring prompt = win_l10n::ReplacePlaceholders(
+        win_l10n::TrKey(
+            uiLang,
+            L"Ph\u00E1t hi\u1EC7n b\u1ED9 g\u00F5 kh\u00E1c ({0}) \u0111ang ch\u1EA1y n\u1EC1n. Hai b\u1ED9 g\u00F5 b\u1EADt c\u00F9ng l\u00FAc c\u00F3 th\u1EC3 g\u00E2y l\u1EB7p ch\u1EEF ho\u1EB7c m\u1EA5t d\u1EA5u.\n\nB\u1EA1n c\u00F3 mu\u1ED1n \u0111\u00F3ng {1} an to\u00E0n ngay b\u00E2y gi\u1EDD kh\u00F4ng?",
+            L"Another IME ({0}) is running in the background. Running two Vietnamese IMEs together may cause doubled characters or dropped diacritics.\n\nClose {1} safely now?"
+        ),
+        names,
+        names
+    );
+    if (vielotus_win_installer::IsAnyConflictingImeElevated(conflicts) &&
+        !vielotus_win_installer::IsProcessElevated()) {
+        prompt += win_l10n::TrKey(
+            uiLang,
+            L"\n\n(L\u01B0u \u00FD: ti\u1EBFn tr\u00ECnh n\u00E0y \u0111ang ch\u1EA1y quy\u1EC1n Administrator n\u00EAn c\u00F3 th\u1EC3 c\u1EA7n x\u00E1c nh\u1EADn UAC.)",
+            L"\n\n(Note: this process is running as Administrator and may require UAC confirmation.)"
+        );
+    }
+    if (!startupNames.empty()) {
+        prompt += win_l10n::ReplacePlaceholders(
+            win_l10n::TrKey(
+                uiLang,
+                L"\n\nM\u1EB9o: {0} c\u0169ng \u0111ang t\u1EF1 kh\u1EDFi \u0111\u1ED9ng c\u00F9ng Windows (t\u1EAFt trong Task Manager \u2192 Startup apps n\u1EBFu mu\u1ED1n).",
+                L"\n\nTip: {0} is also set to start with Windows (disable in Task Manager \u2192 Startup apps if desired)."
+            ),
+            startupNames
+        );
+    }
+
+    if (MessageBoxW(hwnd, prompt.c_str(), msgTitle, MB_YESNO | MB_ICONWARNING | rtlMsgFlags) != IDYES) {
+        return false;
+    }
+
+    auto res = vielotus_win_installer::CloseConflictingHookImesDetailed(conflicts);
+    if (!res.allClosed && res.anyElevatedRemaining && !vielotus_win_installer::IsProcessElevated()) {
+        const std::wstring remNames = vielotus_win_installer::FormatConflictingImeNames(res.remaining);
+        std::wstring elevPrompt = win_l10n::ReplacePlaceholders(
+            win_l10n::TrKey(
+                uiLang,
+                L"{0} \u0111ang ch\u1EA1y v\u1EDBi quy\u1EC1n Administrator n\u00EAn Windows ch\u1EB7n l\u1EC7nh \u0111\u00F3ng th\u00F4ng th\u01B0\u1EDDng.\n\nC\u1EA5p quy\u1EC1n Administrator (UAC) \u0111\u1EC3 g\u1EEDi y\u00EAu c\u1EA7u \u0111\u00F3ng {1} an to\u00E0n?",
+                L"{0} is running as Administrator, so Windows blocked the standard close request.\n\nGrant Administrator permission (UAC) to send a safe close request to {1}?"
+            ),
+            remNames,
+            remNames
+        );
+        if (MessageBoxW(hwnd, elevPrompt.c_str(), msgTitle, MB_YESNO | MB_ICONWARNING | rtlMsgFlags) == IDYES) {
+            WCHAR selfExe[MAX_PATH] = {};
+            if (GetModuleFileNameW(nullptr, selfExe, MAX_PATH) > 0) {
+                SHELLEXECUTEINFOW sei{};
+                sei.cbSize = sizeof(sei);
+                sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+                sei.lpVerb = L"runas";
+                sei.lpFile = selfExe;
+                sei.lpParameters = L"--close-conflicts-elevated";
+                sei.nShow = SW_HIDE;
+                if (ShellExecuteExW(&sei) && sei.hProcess) {
+                    WaitForSingleObject(sei.hProcess, 15000);
+                    CloseHandle(sei.hProcess);
+                }
+            }
+            res.remaining = vielotus_win_installer::DetectConflictingHookImes();
+            res.allClosed = res.remaining.empty();
+            res.anyElevatedRemaining = vielotus_win_installer::IsAnyConflictingImeElevated(res.remaining);
+        }
+    }
+
+    if (res.allClosed) {
+        if (outLogLine) {
+            *outLogLine += L"    \u2713 \u0110\u00E3 \u0111\u00F3ng " + names + L" an to\u00E0n.\r\n";
+        }
+        return true;
+    }
+
+    const std::wstring remNames = vielotus_win_installer::FormatConflictingImeNames(res.remaining);
+    if (outLogLine) {
+        *outLogLine += L"    [!] Vui l\u00F2ng tho\u00E1t " + remNames +
+                       L" t\u1EEB khay h\u1EC7 th\u1ED1ng (System Tray) \u0111\u1EC3 tr\u00E1nh xung \u0111\u1ED9t.\r\n";
+    }
+    std::wstring info = win_l10n::ReplacePlaceholders(
+        win_l10n::TrKey(
+            uiLang,
+            L"Kh\u00F4ng th\u1EC3 t\u1EF1 \u0111\u1ED9ng \u0111\u00F3ng {0}. Vui l\u00F2ng nh\u1EA5p chu\u1ED9t ph\u1EA3i v\u00E0o bi\u1EC3u t\u01B0\u1EE3ng {1} \u1EDF khay h\u1EC7 th\u1ED1ng (System Tray) v\u00E0 ch\u1ECDn Tho\u00E1t.",
+            L"Could not close {0} automatically. Please right-click the {1} icon in the System Tray and choose Exit."
+        ),
+        remNames,
+        remNames
+    );
+    MessageBoxW(hwnd, info.c_str(), msgTitle, MB_OK | MB_ICONINFORMATION | rtlMsgFlags);
+    return true;
 }
 
 void SyncStartWithWindowsRegistry(bool enable) {

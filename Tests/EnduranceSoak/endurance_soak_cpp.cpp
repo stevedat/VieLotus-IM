@@ -29,6 +29,9 @@
 #elif defined(__linux__)
 #include <fstream>
 #include <sys/resource.h>
+#elif defined(_WIN32)
+#include <windows.h>
+#include <psapi.h>
 #endif
 
 #include "WindowsNativeEngine.h"
@@ -62,6 +65,13 @@ double getCurrentRssMB() {
                 return static_cast<double>(kb) / 1024.0;
             }
         }
+    }
+    return 0.0;
+#elif defined(_WIN32)
+    PROCESS_MEMORY_COUNTERS pmc{};
+    pmc.cb = sizeof(pmc);
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
+        return static_cast<double>(pmc.WorkingSetSize) / (1024.0 * 1024.0);
     }
     return 0.0;
 #else
@@ -555,6 +565,55 @@ bool runLinuxDirectCommitSoak(int64_t targetKeystrokes) {
             std::fprintf(stderr, "FAIL [Linux direct-commit cycle %lld]: got='%s' expected='%s'\n",
                          static_cast<long long>(cycle), sinkSt.screen.c_str(), canonExpected.c_str());
             return false;
+        }
+
+        // Every 10 cycles, verify post-Space stray-key re-arm (VietTelex #227), incomplete VN
+        // recovery vs English suffix (wingosen #248), VNI stray digit, and surCache clear on Return.
+        if (cycle % 10 == 0) {
+            auto runPeerDirect = [&](const std::string &seq, bool isVni, const std::string &exp) -> bool {
+                sinkSt.screen.clear();
+                vl_direct_core_reset(&core);
+                core.is_vni = isVni;
+                vielotus_set_input_method(core.session, isVni ? VIELOTUS_INPUT_VNI : VIELOTUS_INPUT_TELEX);
+                vielotus_clear_context(core.session);
+                for (unsigned char ch : seq) {
+                    uint32_t ks = (ch == '\b') ? VL_KEY_BACKSPACE : static_cast<uint32_t>(ch);
+                    uint32_t cp = (ch == '\b') ? 0u : static_cast<uint32_t>(ch);
+                    bool consumed = vl_direct_core_process_key(&core, ks, cp, false, &sink, &sinkSt, false);
+                    if (!consumed) {
+                        if (ch == '\b') {
+                            linuxSinkDeleteAndCommit(&sinkSt, 1, "", "");
+                        } else {
+                            sinkSt.screen.push_back(static_cast<char>(ch));
+                        }
+                    }
+                    ++totalKeys;
+                }
+                if (sinkSt.screen != exp) {
+                    std::fprintf(stderr, "FAIL [Linux direct peer cycle %lld]: got='%s' expected='%s'\n",
+                                 static_cast<long long>(cycle), sinkSt.screen.c_str(), exp.c_str());
+                    return false;
+                }
+                // Passed-through Return must clear surCache cleanly
+                bool retConsumed = vl_direct_core_process_key(&core, VL_KEY_RETURN, 0u, false, &sink, &sinkSt, false);
+                if (!retConsumed) {
+                    vl_sur_cache_clear(&surCache);
+                }
+                if (surCache.valid || surCache.text != nullptr) {
+                    std::fprintf(stderr, "FAIL [Linux surCache not cleared on Return cycle %lld]\n",
+                                 static_cast<long long>(cycle));
+                    return false;
+                }
+                return true;
+            };
+            if (!runPeerDirect("thaay s\b\bs nhuw f\b\bf nguoif \bw down \bs ", false, "thấy nhừ người downs ")) {
+                return false;
+            }
+            if (!runPeerDirect("thay6 1\b\b1 ", true, "thấy ")) {
+                return false;
+            }
+            core.is_vni = false;
+            vielotus_set_input_method(core.session, VIELOTUS_INPUT_TELEX);
         }
 
         // Simulate rapid Linux app-switching (GNOME/KDE/XFCE focus_out -> focus_in) + mid-word interrupt

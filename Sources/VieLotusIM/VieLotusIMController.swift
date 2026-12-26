@@ -15,6 +15,23 @@ final class VieLotusIMController: IMKInputController {
     private let latinSession = LatinDesktopAutoAccentSession(language: .spanish)
     private static let caretDisarmed: Int = -999
     private var editCaretBack: Int = VieLotusIMController.caretDisarmed
+    private var canRearmSpaceAfterEmptyBackspace: Bool = false
+    private var rearmSpaceOnNextIdleBackspace: Bool = false
+
+    private func clearPostSpaceRearm() {
+        canRearmSpaceAfterEmptyBackspace = false
+        rearmSpaceOnNextIdleBackspace = false
+    }
+
+    private func finishEmptyCompositionBackspace() -> Int {
+        rearmSpaceOnNextIdleBackspace = false
+        if canRearmSpaceAfterEmptyBackspace && engine.lastCommittedWord != nil {
+            canRearmSpaceAfterEmptyBackspace = false
+            return -1
+        }
+        canRearmSpaceAfterEmptyBackspace = false
+        return Self.caretDisarmed
+    }
 
     private var engine: EngineBridge { session.engine }
     private var composingWord: String {
@@ -88,6 +105,7 @@ final class VieLotusIMController: IMKInputController {
     private static var _isBrowserOmniboxSession: Bool = false
     private static var _lastOmniboxShortcutTime: UInt64 = 0
     private static var _omniboxFocusTransitionsSinceShortcut: Int = 0
+    private static var _omniboxReceivedInputAfterShortcut: Bool = false
 
     private static var isBrowserOmniboxSession: Bool {
         get {
@@ -153,12 +171,70 @@ final class VieLotusIMController: IMKInputController {
         return adapter
     }
 
+    private static let omniboxFocusTransferWindowNs: UInt64 = 2_000_000_000
+
+    private func armBrowserOmniboxSession(awaitingFocusTransfer: Bool) {
+        let now = monotonicClockNanoseconds()
+        Self.omniboxLock.lock()
+        Self._isBrowserOmniboxSession = true
+        Self._lastOmniboxShortcutTime = now
+        Self._omniboxFocusTransitionsSinceShortcut = 0
+        Self._omniboxReceivedInputAfterShortcut = !awaitingFocusTransfer
+        Self.omniboxLock.unlock()
+    }
+
+    private func markBrowserOmniboxInputReceived() {
+        Self.omniboxLock.lock()
+        if Self._isBrowserOmniboxSession {
+            Self._omniboxReceivedInputAfterShortcut = true
+        }
+        Self.omniboxLock.unlock()
+    }
+
     private func clearBrowserOmniboxSession() {
         Self.omniboxLock.lock()
         Self._isBrowserOmniboxSession = false
         Self._lastOmniboxShortcutTime = 0
         Self._omniboxFocusTransitionsSinceShortcut = 0
+        Self._omniboxReceivedInputAfterShortcut = false
         Self.omniboxLock.unlock()
+    }
+
+    private func handleBrowserOmniboxFocusTransition(isBrowser: Bool) {
+        guard Self.isBrowserOmniboxSession else { return }
+        guard isBrowser else {
+            clearBrowserOmniboxSession()
+            return
+        }
+        let now = monotonicClockNanoseconds()
+        Self.omniboxLock.lock()
+        let receivedInput = Self._omniboxReceivedInputAfterShortcut
+        let elapsed = now >= Self._lastOmniboxShortcutTime ? (now - Self._lastOmniboxShortcutTime) : UInt64.max
+        Self._omniboxFocusTransitionsSinceShortcut += 1
+        let transitions = Self._omniboxFocusTransitionsSinceShortcut
+        Self.omniboxLock.unlock()
+        if receivedInput || transitions > 1 || elapsed > Self.omniboxFocusTransferWindowNs {
+            clearBrowserOmniboxSession()
+        }
+    }
+
+    private func clearBrowserOmniboxSessionIfNonURLCaret(client: IMKClientProtocol, rawSelection: NSRange) {
+        guard Self.isBrowserOmniboxSession,
+              !engine.isComposing,
+              rawSelection.location != NSNotFound,
+              rawSelection.location > 0,
+              rawSelection.length == 0 else {
+            return
+        }
+        let lookbackLen = min(rawSelection.location, 32)
+        let beforeRange = NSRange(location: rawSelection.location - lookbackLen, length: lookbackLen)
+        guard let precedingText = client.attributedSubstring(from: beforeRange)?.string,
+              !precedingText.isEmpty else {
+            return
+        }
+        if precedingText.contains(where: { $0.isWhitespace || !$0.isASCII }) {
+            clearBrowserOmniboxSession()
+        }
     }
 
     private func isURLContinuationPunctuation(_ char: Character) -> Bool {
@@ -597,6 +673,7 @@ final class VieLotusIMController: IMKInputController {
             isEditingInTerminalOverlay = false
             precededByTechnicalDelimiter = false
             followsDot = false
+            clearPostSpaceRearm()
             editCaretBack = Self.caretDisarmed
             virtualCursorLocation = NSNotFound
             compositionStartLocation = NSNotFound
@@ -608,16 +685,7 @@ final class VieLotusIMController: IMKInputController {
             resetSelectionDrift()
             backtickDepth = 0
             machineTypingDetector.reset()
-            if !ClientAdapter.isBrowserApp(bundleIdentifier: bundleID) {
-                clearBrowserOmniboxSession()
-            } else if Self.isBrowserOmniboxSession {
-                let now = monotonicClockNanoseconds()
-                Self.omniboxFocusTransitionsSinceShortcut += 1
-                let omniboxElapsed = now >= Self.lastOmniboxShortcutTime ? (now - Self.lastOmniboxShortcutTime) : UInt64.max
-                if Self.omniboxFocusTransitionsSinceShortcut > 3 || omniboxElapsed > 10_000_000_000 {
-                    clearBrowserOmniboxSession()
-                }
-            }
+            handleBrowserOmniboxFocusTransition(isBrowser: ClientAdapter.isBrowserApp(bundleIdentifier: bundleID))
         } else if !ClientAdapter.isBrowserApp(bundleIdentifier: bundleID) && Self.isBrowserOmniboxSession {
             clearBrowserOmniboxSession()
         }
@@ -1156,6 +1224,10 @@ final class VieLotusIMController: IMKInputController {
 
         // Handle Escape: cancel composition
         if keyCode == 53 { // ESC
+            clearPostSpaceRearm()
+            precededByTechnicalDelimiter = false
+            followsDot = false
+            session.precededByLeadingSlash = false
             editCaretBack = Self.caretDisarmed
             virtualCursorLocation = NSNotFound
             compositionStartLocation = NSNotFound
@@ -1184,9 +1256,13 @@ final class VieLotusIMController: IMKInputController {
 
         // Handle Backspace with modifiers (Cmd+Backspace, Option+Backspace, Ctrl+Backspace)
         if keyCode == 51 && !nonShiftModifiers.isEmpty {
+            clearPostSpaceRearm()
             engine.reset()
             composingWord = ""
             rawWord = ""
+            precededByTechnicalDelimiter = false
+            followsDot = false
+            session.precededByLeadingSlash = false
             editCaretBack = Self.caretDisarmed
             virtualCursorLocation = NSNotFound
             compositionStartLocation = NSNotFound
@@ -1201,6 +1277,7 @@ final class VieLotusIMController: IMKInputController {
 
         // Handle Forward Delete (keyCode 117)
         if keyCode == 117 {
+            clearPostSpaceRearm()
             editCaretBack = Self.caretDisarmed
             virtualCursorLocation = NSNotFound
             compositionStartLocation = NSNotFound
@@ -1254,14 +1331,13 @@ final class VieLotusIMController: IMKInputController {
                     session.clearContext()
                 }
                 if isBrowserOmniboxShortcut {
-                    Self.isBrowserOmniboxSession = true
-                    Self.lastOmniboxShortcutTime = monotonicClockNanoseconds()
-                    Self.omniboxFocusTransitionsSinceShortcut = 0
+                    armBrowserOmniboxSession(awaitingFocusTransfer: true)
                     traceLab("omniboxShortcut", bundleID: bundleID, key: event.charactersIgnoringModifiers ?? "",
                              detail: "keyCode=\(keyCode)", selection: rawSelection)
                 } else if !isBrowserOmniboxPreservingShortcut {
                     clearBrowserOmniboxSession()
                 }
+                clearPostSpaceRearm()
                 editCaretBack = Self.caretDisarmed
                 virtualCursorLocation = NSNotFound
                 compositionStartLocation = NSNotFound
@@ -1273,6 +1349,7 @@ final class VieLotusIMController: IMKInputController {
 
         // Handle Shift + Cursor Movement (Selection shortcuts)
         if chordModifiers.contains(.shift) && isCursorMovementKey(keyCode) {
+            clearPostSpaceRearm()
             editCaretBack = Self.caretDisarmed
             virtualCursorLocation = NSNotFound
             compositionStartLocation = NSNotFound
@@ -1295,7 +1372,12 @@ final class VieLotusIMController: IMKInputController {
 
         // Handle Return / Enter (keyCode 36, 76)
         if keyCode == 36 || keyCode == 76 {
-            defer { followsDot = false }
+            clearPostSpaceRearm()
+            defer {
+                precededByTechnicalDelimiter = false
+                followsDot = false
+                session.precededByLeadingSlash = false
+            }
             if Self.isBrowserOmniboxSession || hasActiveOmniboxAutocompleteTail(client: client, bundleID: bundleID, rawSelection: rawSelection) {
                 clearBrowserOmniboxSession()
                 engine.reset()
@@ -1330,6 +1412,12 @@ final class VieLotusIMController: IMKInputController {
 
         // Handle Tab (keyCode 48)
         if keyCode == 48 {
+            clearPostSpaceRearm()
+            defer {
+                precededByTechnicalDelimiter = false
+                followsDot = false
+                session.precededByLeadingSlash = false
+            }
             if Self.isBrowserOmniboxSession || hasActiveOmniboxAutocompleteTail(client: client, bundleID: bundleID, rawSelection: rawSelection) {
                 clearBrowserOmniboxSession()
                 engine.reset()
@@ -1356,6 +1444,7 @@ final class VieLotusIMController: IMKInputController {
 
         // Handle Plain Arrow & Navigation keys (no modifiers)
         if isCursorMovementKey(keyCode) {
+            clearPostSpaceRearm()
             virtualCursorLocation = NSNotFound
             compositionStartLocation = NSNotFound
             lastCommittedWordStartLocation = NSNotFound
@@ -1491,6 +1580,7 @@ final class VieLotusIMController: IMKInputController {
 
         // Space key: commit current word and pass through
         if firstChar == " " {
+            clearPostSpaceRearm()
             clearBrowserOmniboxSession()
             let isSpaceOverUserSelection = selection.location != NSNotFound &&
                 selection.length > 0 &&
@@ -1559,6 +1649,7 @@ final class VieLotusIMController: IMKInputController {
 
         // Punctuation and symbols: commit current word and pass through
         if firstChar.isPunctuation || firstChar.isSymbol {
+            clearPostSpaceRearm()
             DiagnosticLogger.shared.logEvent("PUNCT", app: bundleID, detail: "wasComposing=\(engine.isComposing)")
             if Self.isBrowserOmniboxSession && isURLContinuationPunctuation(firstChar) {
                 engine.reset()
@@ -1629,6 +1720,14 @@ final class VieLotusIMController: IMKInputController {
         let isDigitBoundary = firstChar.isNumber && (!isVniMode || isNumpadDigit || isIdleVniLeadingDigit)
         if isDigitBoundary {
             DiagnosticLogger.shared.logEvent("DIGIT", app: bundleID, detail: "wasComposing=\(engine.isComposing)")
+            let armVniStrayDigitAfterSpace =
+                isVniMode &&
+                isIdleVniLeadingDigit &&
+                !isNumpadDigit &&
+                editCaretBack == -1 &&
+                !Self.isBrowserOmniboxSession &&
+                engine.lastCommittedWord != nil
+            clearPostSpaceRearm()
             if Self.isBrowserOmniboxSession {
                 engine.reset()
                 composingWord = ""
@@ -1643,6 +1742,9 @@ final class VieLotusIMController: IMKInputController {
                 return false
             }
             editCaretBack = Self.caretDisarmed
+            if armVniStrayDigitAfterSpace {
+                rearmSpaceOnNextIdleBackspace = true
+            }
             let wasComposingBeforeDigit = engine.isComposing
             var restored = false
             if wasComposingBeforeDigit {
@@ -1666,6 +1768,7 @@ final class VieLotusIMController: IMKInputController {
         // CJK characters, or dead-key composed output): commit active Vietnamese word cleanly and
         // pass through natively instead of routing through ASCII Telex/VNI composition.
         if !firstChar.isASCII {
+            clearPostSpaceRearm()
             clearBrowserOmniboxSession()
             editCaretBack = Self.caretDisarmed
             let wasComposingBeforeNonASCII = engine.isComposing
@@ -1741,13 +1844,13 @@ final class VieLotusIMController: IMKInputController {
             let selectedText = client.attributedSubstring(from: NSRange(location: rawSelection.location, length: clampedLen))?.string ?? ""
             let expectedCaretEnd = (compositionStartLocation != NSNotFound ? compositionStartLocation : 0) + (composingWord as NSString).length
             if rawSelection.location == 0 && !engine.isComposing && ClientAdapter.isHighlightedURLOrDomain(selectedText) {
-                Self.isBrowserOmniboxSession = true
+                armBrowserOmniboxSession(awaitingFocusTransfer: false)
                 traceLab("omniboxHighlightedURL", bundleID: bundleID, key: String(firstChar),
                          detail: "selectedURL=\(selectedText)", selection: rawSelection)
             } else if rawSelection.location > 0 &&
                       (Self.isBrowserOmniboxSession || compositionStartLocation == 0 || rawSelection.location == (composingWord as NSString).length || (engine.isComposing && rawSelection.location == expectedCaretEnd)) {
                 if ClientAdapter.isInlineURLAutocompleteTail(selectedText) {
-                    Self.isBrowserOmniboxSession = true
+                    armBrowserOmniboxSession(awaitingFocusTransfer: false)
                     isOmniboxAutocompleteSelection = true
                     isBrowserInlineTailSelection = true
                     traceLab("omniboxInlineTail", bundleID: bundleID, key: String(firstChar),
@@ -1767,12 +1870,15 @@ final class VieLotusIMController: IMKInputController {
             }
         }
 
+        clearBrowserOmniboxSessionIfNonURLCaret(client: client, rawSelection: rawSelection)
+
         // Typing over an active selection replaces the selection (except when the selection is a browser inline autocomplete tail)
         let isUserSelection = !isOmniboxAutocompleteSelection &&
             !isBrowserInlineTailSelection &&
             selection.location != NSNotFound && selection.length > 0 &&
             !isActiveMarkedClauseSelection(client: client, presentationMode: presentationMode, rawSelection: rawSelection)
         if isUserSelection {
+            clearPostSpaceRearm()
             engine.reset()
             engine.clearHistory()
             composingWord = ""
@@ -1904,6 +2010,15 @@ final class VieLotusIMController: IMKInputController {
         }
 
         let wasComposing = engine.isComposing
+        let startedAfterArmedSpace =
+            !wasComposing &&
+            editCaretBack == -1 &&
+            !Self.isBrowserOmniboxSession &&
+            !isUserSelection &&
+            engine.lastCommittedWord != nil &&
+            firstChar.isASCII &&
+            (firstChar.isLetter || (engine.inputMethod == .vni && firstChar.isNumber))
+        rearmSpaceOnNextIdleBackspace = false
         let priorOnScreenWord: String? = (!wasComposing && editCaretBack == 0)
             ? engine.lastCommittedWord
             : (wasComposing && !composingWord.isEmpty ? composingWord : nil)
@@ -1913,6 +2028,7 @@ final class VieLotusIMController: IMKInputController {
         // Post-commit editing (LabanKey-style)
         // ONLY armed if caret was stepped back to committed text (editCaretBack >= 0)
         var isEditing = false
+        let priorCommittedWasRestoredValidVN = Preferences.shared.smartBilingual && engine.lastCommittedWasRestoredFromValidVietnamese
         var feedResult: (backspaces: Int, suffix: String)? = nil
 
         if useVerifiedExplicitRange && explicitRangeNeedsPostBoundaryProbe && !engine.isComposing && editCaretBack >= 0 {
@@ -1956,6 +2072,10 @@ final class VieLotusIMController: IMKInputController {
         if var diff = feedResult {
             if isEditing {
                 rawWord = engine.rawString()
+                if priorCommittedWasRestoredValidVN && !rawWord.isEmpty {
+                    engine.forceLiteralOutput(rawWord)
+                    diff = (backspaces: diff.backspaces, suffix: rawWord)
+                }
                 let backspaces = diff.backspaces
                 if presentationMode == .markedText &&
                    (lastBackspaceDidNotMoveSelection ||
@@ -1980,8 +2100,13 @@ final class VieLotusIMController: IMKInputController {
                 rawWord = engine.rawString()
                 didEditMarkedTextInComposition = false
                 isEditingInTerminalOverlay = false
-                lastCommittedWordStartLocation = NSNotFound
-                lastCommittedWordLength = 0
+                if startedAfterArmedSpace {
+                    canRearmSpaceAfterEmptyBackspace = true
+                } else {
+                    canRearmSpaceAfterEmptyBackspace = false
+                    lastCommittedWordStartLocation = NSNotFound
+                    lastCommittedWordLength = 0
+                }
                 if useVerifiedExplicitRange && !isUserSelection && explicitRangeCursor != NSNotFound {
                     compositionStartLocation = explicitRangeCursor
                     virtualCursorLocation = explicitRangeCursor
@@ -1993,6 +2118,11 @@ final class VieLotusIMController: IMKInputController {
                 }
             } else {
                 rawWord = engine.rawString()
+                if canRearmSpaceAfterEmptyBackspace && rawWord.count > 2 {
+                    canRearmSpaceAfterEmptyBackspace = false
+                    lastCommittedWordStartLocation = NSNotFound
+                    lastCommittedWordLength = 0
+                }
             }
             traceLab("feed", bundleID: bundleID, key: String(firstChar),
                      detail: "diff=\(diff.backspaces),\(diff.suffix) raw=\(rawWord)",
@@ -2008,6 +2138,7 @@ final class VieLotusIMController: IMKInputController {
             // multi-word Vietnamese search query (e.g. "thowif tieets" -> "thời tiết"), Space
             // converts the first token to Vietnamese `output` and resumes normal composition.
             if Self.isBrowserOmniboxSession {
+                markBrowserOmniboxInputReceived()
                 let lowerRawWord = rawWord.lowercased()
                 let omniboxWord: String
                 if lowerRawWord.hasPrefix("ww") && !lowerRawWord.hasPrefix("www") &&
@@ -2818,10 +2949,12 @@ final class VieLotusIMController: IMKInputController {
             let clampedLen = min(rawSelection.length, 512)
             let selectedText = client.attributedSubstring(from: NSRange(location: 0, length: clampedLen))?.string ?? ""
             if ClientAdapter.isHighlightedURLOrDomain(selectedText) {
-                Self.isBrowserOmniboxSession = true
+                armBrowserOmniboxSession(awaitingFocusTransfer: false)
             }
         }
+        clearBrowserOmniboxSessionIfNonURLCaret(client: client, rawSelection: rawSelection)
         if Self.isBrowserOmniboxSession {
+            markBrowserOmniboxInputReceived()
             resetSelectionDrift()
             if rawSelection.location > 0 && rawSelection.length > 0 {
                 // Pressing Backspace while an inline URL autocomplete tail (e.g. "go[ogle.com]") is highlighted
@@ -2891,6 +3024,7 @@ final class VieLotusIMController: IMKInputController {
         lastBackspaceTime = now
 
         if isUserSelection {
+            clearPostSpaceRearm()
             engine.reset()
             composingWord = ""
             rawWord = ""
@@ -2958,7 +3092,7 @@ final class VieLotusIMController: IMKInputController {
                         engine.reset()
                         rawWord = ""
                         session.recordExternalCompositionProvenance(rawWord: "", engineOutput: "", selectedCandidate: "")
-                        editCaretBack = Self.caretDisarmed
+                        editCaretBack = finishEmptyCompositionBackspace()
                         virtualCursorLocation = NSNotFound
                         compositionStartLocation = NSNotFound
                         isEditingInTerminalOverlay = false
@@ -2977,6 +3111,7 @@ final class VieLotusIMController: IMKInputController {
                             engine.reset()
                             composingWord = ""
                             rawWord = ""
+                            editCaretBack = finishEmptyCompositionBackspace()
                             virtualCursorLocation = NSNotFound
                             compositionStartLocation = NSNotFound
                             isEditingInTerminalOverlay = false
@@ -3030,6 +3165,7 @@ final class VieLotusIMController: IMKInputController {
                         engine.reset()
                         composingWord = ""
                         rawWord = ""
+                        editCaretBack = finishEmptyCompositionBackspace()
                         virtualCursorLocation = replacementRange.location
                         compositionStartLocation = NSNotFound
                         return hadActiveMarkedText || replacementRange.location != NSNotFound
@@ -3075,7 +3211,7 @@ final class VieLotusIMController: IMKInputController {
                             engine.reset()
                             composingWord = ""
                             rawWord = ""
-                            editCaretBack = Self.caretDisarmed
+                            editCaretBack = finishEmptyCompositionBackspace()
                             virtualCursorLocation = NSNotFound
                             compositionStartLocation = NSNotFound
                         }
@@ -3108,7 +3244,7 @@ final class VieLotusIMController: IMKInputController {
                             engine.reset()
                             composingWord = ""
                             rawWord = ""
-                            editCaretBack = Self.caretDisarmed
+                            editCaretBack = finishEmptyCompositionBackspace()
                             virtualCursorLocation = NSNotFound
                             compositionStartLocation = NSNotFound
                             traceLab("backspaceNative", bundleID: bundleID,
@@ -3134,7 +3270,7 @@ final class VieLotusIMController: IMKInputController {
                         engine.reset()
                         composingWord = ""
                         rawWord = ""
-                        editCaretBack = Self.caretDisarmed
+                        editCaretBack = finishEmptyCompositionBackspace()
                         compositionStartLocation = NSNotFound
                         return wordRange.location != NSNotFound
                     }
@@ -3182,16 +3318,26 @@ final class VieLotusIMController: IMKInputController {
             engine.reset()
             composingWord = ""
             rawWord = ""
+            editCaretBack = finishEmptyCompositionBackspace()
             compositionStartLocation = NSNotFound
-            lastCommittedWordStartLocation = NSNotFound
+            if editCaretBack != -1 {
+                lastCommittedWordStartLocation = NSNotFound
+            }
             isEditingInTerminalOverlay = false
             return false
         } else {
             armExplicitRangeRiskBoundary()
             precededByTechnicalDelimiter = false
             followsDot = false
-            // Backspace while idle: deleting the space after committed word arms editing
-            if editCaretBack == -1 {
+            session.precededByLeadingSlash = false
+            canRearmSpaceAfterEmptyBackspace = false
+            // Backspace while idle: deleting an accidental VNI digit after Space re-arms Space deletion;
+            // deleting the Space after committed word arms post-commit editing.
+            if rearmSpaceOnNextIdleBackspace && engine.lastCommittedWord != nil {
+                rearmSpaceOnNextIdleBackspace = false
+                editCaretBack = -1
+            } else if editCaretBack == -1 {
+                rearmSpaceOnNextIdleBackspace = false
                 editCaretBack = 0
             } else if editCaretBack == 0 {
                 if let lastWord = engine.lastCommittedWord,
@@ -3697,6 +3843,7 @@ final class VieLotusIMController: IMKInputController {
         hasActiveMarkedText = false
         precededByTechnicalDelimiter = false
         followsDot = false
+        clearPostSpaceRearm()
         editCaretBack = Self.caretDisarmed
         virtualCursorLocation = NSNotFound
         compositionStartLocation = NSNotFound
@@ -3745,19 +3892,16 @@ final class VieLotusIMController: IMKInputController {
                 client.setMarkedText("", selectionRange: NSRange(location: 0, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
             }
         }
-        if Self.isBrowserOmniboxSession {
-            let now = monotonicClockNanoseconds()
-            let omniboxElapsed = now >= Self.lastOmniboxShortcutTime ? (now - Self.lastOmniboxShortcutTime) : UInt64.max
-            if omniboxElapsed > 10_000_000_000 || Self.omniboxFocusTransitionsSinceShortcut > 1 {
-                clearBrowserOmniboxSession()
-            }
-        }
+        let deactivateBundleID = resolveTextClient(sender ?? lastActiveClientObject)
+            .flatMap { ClientAdapter.resolveBundleIdentifier($0.bundleIdentifier()) }
+        handleBrowserOmniboxFocusTransition(isBrowser: ClientAdapter.isBrowserApp(bundleIdentifier: deactivateBundleID))
         session.reset()
         session.clearContext()
         latinSession.reset()
         hasActiveMarkedText = false
         precededByTechnicalDelimiter = false
         followsDot = false
+        clearPostSpaceRearm()
         editCaretBack = Self.caretDisarmed
         virtualCursorLocation = NSNotFound
         compositionStartLocation = NSNotFound
@@ -3784,6 +3928,7 @@ final class VieLotusIMController: IMKInputController {
     // MARK: - IMKMouseHandling
 
     override func mouseDown(onCharacterIndex index: Int, coordinate point: NSPoint, withModifier flags: Int, continueTracking keepTracking: UnsafeMutablePointer<ObjCBool>!, client sender: Any!) -> Bool {
+        clearPostSpaceRearm()
         clearBrowserOmniboxSession()
         editCaretBack = Self.caretDisarmed
         lastCommittedWordStartLocation = NSNotFound
@@ -3898,6 +4043,15 @@ final class VieLotusIMController: IMKInputController {
         }
 
         if currentLang == .vietnamese {
+            let bilingualItem = NSMenuItem(
+                title: L10n.tr("Song ngữ thông minh", "Smart Bilingual"),
+                action: #selector(toggleSmartBilingual(_:)),
+                keyEquivalent: ""
+            )
+            bilingualItem.target = self
+            bilingualItem.state = Preferences.shared.smartBilingual ? .on : .off
+            menu.addItem(bilingualItem)
+
             let telexItem = NSMenuItem(
                 title: L10n.tr("Kiểu gõ Telex", "Telex"),
                 action: #selector(selectTelexInputMethod(_:)),
@@ -3915,15 +4069,6 @@ final class VieLotusIMController: IMKInputController {
             vniItem.target = self
             vniItem.state = currentMethod == .vni ? .on : .off
             menu.addItem(vniItem)
-
-            let bilingualItem = NSMenuItem(
-                title: L10n.tr("Song ngữ thông minh", "Smart Bilingual"),
-                action: #selector(toggleSmartBilingual(_:)),
-                keyEquivalent: ""
-            )
-            bilingualItem.target = self
-            bilingualItem.state = Preferences.shared.smartBilingual ? .on : .off
-            menu.addItem(bilingualItem)
         } else {
             let autoAccentTitle = (currentLang == .english || currentLang == .indonesian)
                 ? L10n.tr("Tự sửa chính tả (Auto-Fix)", "Auto-Fix Spelling")

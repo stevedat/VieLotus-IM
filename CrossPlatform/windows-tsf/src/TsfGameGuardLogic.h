@@ -380,6 +380,8 @@ inline constexpr uint32_t kLangBarCmdClipboardUnicodeToTcvn3 = 4128u;
 inline constexpr uint32_t kLangBarCmdClipboardUnicodeToVni   = 4129u;
 inline constexpr uint32_t kLangBarCmdClipboardBase           = 4121u;
 inline constexpr uint32_t kLangBarCmdClipboardMax            = 4129u;
+inline constexpr uint32_t kLangBarCmdResolveConflict         = 4130u;
+inline constexpr uint32_t kLangBarCmdTogglePause             = 4131u;
 
 enum class LangBarMenuAction {
     None = 0,
@@ -395,8 +397,98 @@ enum class LangBarMenuAction {
     ConvertClipboardVni = 10,
     ConvertClipboard = 11,
     ToggleSmartBilingual = 12,
-    CycleNextLanguage = 13
+    CycleNextLanguage = 13,
+    ResolveConflict = 14,
+    TogglePause = 15
 };
+
+// Competing hook-based IME conflict policy (UniKey, EVKey, OpenKey, GoTiengViet, etc.)
+enum class ConflictPolicy : uint32_t {
+    Warn = 0,       // Default: surface 1-click badge/menu warning without silently pausing SenBoard
+    AutoYield = 1,  // Automatically pause SenBoard while a competing hook IME is running
+    Ignore = 2      // Disable background conflict detection and warnings
+};
+
+inline uint32_t NormalizeConflictPolicy(uint32_t policy) {
+    return (policy <= 2u) ? policy : 0u;
+}
+
+inline uint32_t CycleConflictPolicy(uint32_t policy) {
+    return (NormalizeConflictPolicy(policy) + 1u) % 3u;
+}
+
+inline bool ShouldDetectCompetingImesInProcess(bool isMediumOrHigherIl) {
+    return isMediumOrHigherIl;
+}
+
+inline bool ShouldYieldForCompetingIme(
+    ConflictPolicy policy,
+    bool hasCompetingIme,
+    bool hasManualProcessOverride
+) {
+    return (policy == ConflictPolicy::AutoYield) && hasCompetingIme && !hasManualProcessOverride;
+}
+
+// Pure prefix-based recognizer for competing Vietnamese hook IMEs, including renamed portable
+// copies (e.g. "UniKeyNT (1).exe", "unikey_x64.exe", "EVKey64_portable.exe", "GoNhanh.exe").
+// Strictly excludes VieLotus/SenBoard executables and non-.exe paths.
+inline const wchar_t *ResolveConflictingHookImeDisplayNameW(const wchar_t *exeName) {
+    if (!exeName || exeName[0] == L'\0') {
+        return nullptr;
+    }
+    const wchar_t *base = exeName;
+    for (const wchar_t *p = exeName; *p != L'\0'; ++p) {
+        if (*p == L'\\' || *p == L'/') {
+            base = p + 1;
+        }
+    }
+    wchar_t lower[128]{};
+    size_t len = 0;
+    for (; base[len] != L'\0' && len < 127; ++len) {
+        wchar_t ch = base[len];
+        if (ch >= L'A' && ch <= L'Z') {
+            ch = static_cast<wchar_t>(ch + (L'a' - L'A'));
+        }
+        lower[len] = ch;
+    }
+    lower[len] = L'\0';
+    if (len < 5 || lower[len - 4] != L'.' || lower[len - 3] != L'e' ||
+        lower[len - 2] != L'x' || lower[len - 1] != L'e') {
+        return nullptr;
+    }
+    auto startsWith = [&](const wchar_t *prefix, size_t plen) -> bool {
+        if (len < plen) return false;
+        for (size_t i = 0; i < plen; ++i) {
+            if (lower[i] != prefix[i]) return false;
+        }
+        return true;
+    };
+    if (startsWith(L"vielotus", 8) || startsWith(L"senboard", 8)) {
+        return nullptr;
+    }
+    struct PrefixEntry {
+        const wchar_t *prefix;
+        size_t len;
+        const wchar_t *label;
+    };
+    static constexpr PrefixEntry kPrefixes[] = {
+        { L"unikey",      6, L"UniKey" },
+        { L"evkey",       5, L"EVKey" },
+        { L"openkey",     7, L"OpenKey" },
+        { L"gotiengviet", 11, L"GoTiengViet" },
+        { L"vietkey",     7, L"VietKey" },
+        { L"vntyper",     7, L"VNTyper" },
+        { L"gonhanh",     7, L"GoNhanh" },
+        { L"viettelex",   9, L"VietTelex" },
+        { L"vikey",       5, L"Vikey" }
+    };
+    for (const auto &entry : kPrefixes) {
+        if (startsWith(entry.prefix, entry.len)) {
+            return entry.label;
+        }
+    }
+    return nullptr;
+}
 
 inline uint32_t ResolveLangBarClipboardCharsetMode(uint32_t cmdId) {
     if (cmdId >= kLangBarCmdClipboardBase && cmdId <= kLangBarCmdClipboardMax) {
@@ -421,6 +513,8 @@ inline LangBarMenuAction ResolveLangBarMenuAction(uint32_t cmdId) {
     case kLangBarCmdClipboardNfd:    return LangBarMenuAction::ConvertClipboardNfd;
     case kLangBarCmdClipboardTcvn3:  return LangBarMenuAction::ConvertClipboardTcvn3;
     case kLangBarCmdClipboardVni:    return LangBarMenuAction::ConvertClipboardVni;
+    case kLangBarCmdResolveConflict: return LangBarMenuAction::ResolveConflict;
+    case kLangBarCmdTogglePause:     return LangBarMenuAction::TogglePause;
     default:
         if (cmdId >= kLangBarCmdClipboardBase && cmdId <= kLangBarCmdClipboardMax) {
             return LangBarMenuAction::ConvertClipboard;

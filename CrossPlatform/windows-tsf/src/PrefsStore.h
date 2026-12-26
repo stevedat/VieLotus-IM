@@ -30,6 +30,7 @@ struct VieLotusWindowsPrefs {
     bool hideUnderline{true};
     uint32_t toggleHotkeyMode{0};     // 0=Ctrl+Space, 1=Disabled, 2=Ctrl+Shift+L, 3=Alt+Shift+Space, 4=Ctrl+Shift+Space
     bool perAppLanguageMemory{false}; // Remember typing language per host .exe
+    uint32_t conflictPolicy{0};       // 0=Warn, 1=AutoYield, 2=Ignore (competing hook IMEs like UniKey/EVKey)
 };
 
 inline uint32_t NormalizeToggleHotkeyMode(uint32_t mode) {

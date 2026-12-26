@@ -510,7 +510,8 @@ public struct ClientAdapter {
             id.contains("librewolf") ||
             id.contains("torbrowser") ||
             id.contains("thorium") ||
-            id.contains("helium")
+            id.contains("helium") ||
+            id.contains("com.officecommun.search")
     }
 
     /// Returns `true` when the bundle identifier belongs to Microsoft Excel (`com.microsoft.Excel`).

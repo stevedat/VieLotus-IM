@@ -5,6 +5,7 @@
 #include "EditSession.h"
 #include "LangBarButton.h"
 #include "Register.h"
+#include "vielotus_win_installer.h"
 #include <shellapi.h>
 #include <mutex>
 #include <vector>
@@ -329,6 +330,7 @@ CVieLotusTIP::CVieLotusTIP() {
         }
     }
     m_isSearchHostProcess = vielotus_tsf_guard::IsAsyncSearchHostExeLower(exeAsciiLower.c_str());
+    m_isMediumOrHigherIl = vielotus_win_installer::IsCurrentProcessMediumOrHigherIl();
 }
 
 CVieLotusTIP::~CVieLotusTIP() {
@@ -545,6 +547,13 @@ void CVieLotusTIP::ReloadUserPreferences(bool notifyLangBar) {
     m_smartBilingual = prefs.smartBilingual;
     m_latinAutoAccent = prefs.latinAutoAccent;
     m_hideUnderline = prefs.hideUnderline;
+    m_conflictPolicy = vielotus_tsf_guard::NormalizeConflictPolicy(prefs.conflictPolicy);
+    if (m_conflictPolicy == static_cast<uint32_t>(vielotus_tsf_guard::ConflictPolicy::Ignore)) {
+        m_hasCompetingIme = false;
+        m_competingImeNames.clear();
+        m_autoYieldedForConflict = false;
+        m_lastConflictCheckTick = 0;
+    }
 
     bool perAppBypass = false;
     bool hasPerAppPref = LoadPerAppBypassPreference(m_currentExeName.c_str(), perAppBypass);
@@ -557,7 +566,12 @@ void CVieLotusTIP::ReloadUserPreferences(bool notifyLangBar) {
         prefs.autoBypassRemoteApps,
         true
     );
-    m_isBypassed = !activeAllowed;
+    m_autoYieldedForConflict = vielotus_tsf_guard::ShouldYieldForCompetingIme(
+        static_cast<vielotus_tsf_guard::ConflictPolicy>(m_conflictPolicy),
+        m_hasCompetingIme,
+        m_hasManualProcessOverride
+    );
+    m_isBypassed = !activeAllowed || m_userPausedInProcess || m_autoYieldedForConflict;
     m_isVietnameseMode = (!m_isBypassed && m_typingLanguage == 0u);
 
 #if defined(VIELOTUS_EMBEDDED_ENGINE)
@@ -1486,9 +1500,108 @@ void CVieLotusTIP::ToggleVietnameseModeFromUi(ITfContext *pic) {
     CycleNextLanguageFromUi(pic);
 }
 
+void CVieLotusTIP::RefreshCompetingImeStatus(bool forceCheck) {
+    if (!vielotus_tsf_guard::ShouldDetectCompetingImesInProcess(m_isMediumOrHigherIl)) {
+        return;
+    }
+    const uint32_t normPolicy = vielotus_tsf_guard::NormalizeConflictPolicy(m_conflictPolicy);
+    if (normPolicy == static_cast<uint32_t>(vielotus_tsf_guard::ConflictPolicy::Ignore)) {
+        if (m_hasCompetingIme || m_autoYieldedForConflict || !m_competingImeNames.empty()) {
+            m_hasCompetingIme = false;
+            m_competingImeNames.clear();
+            m_autoYieldedForConflict = false;
+            m_lastConflictCheckTick = 0;
+            ReloadUserPreferences(true);
+        }
+        return;
+    }
+    const ULONGLONG now = GetTickCount64();
+    if (!forceCheck && m_lastConflictCheckTick != 0 && (now - m_lastConflictCheckTick) < 5000ULL) {
+        return;
+    }
+    m_lastConflictCheckTick = now;
+
+    auto conflicts = vielotus_win_installer::DetectConflictingHookImes();
+    const bool hasNow = !conflicts.empty();
+    const std::wstring namesNow = hasNow ? vielotus_win_installer::FormatConflictingImeNames(conflicts) : std::wstring{};
+    const bool prevHas = m_hasCompetingIme;
+    const std::wstring prevNames = m_competingImeNames;
+    const bool prevAutoYield = m_autoYieldedForConflict;
+    const bool prevBypassed = m_isBypassed;
+
+    m_hasCompetingIme = hasNow;
+    m_competingImeNames = namesNow;
+    m_autoYieldedForConflict = vielotus_tsf_guard::ShouldYieldForCompetingIme(
+        static_cast<vielotus_tsf_guard::ConflictPolicy>(normPolicy),
+        m_hasCompetingIme,
+        m_hasManualProcessOverride
+    );
+
+    if (m_autoYieldedForConflict != prevAutoYield || m_hasCompetingIme != prevHas || m_competingImeNames != prevNames) {
+        VieLotusWindowsPrefs prefs{};
+        LoadVieLotusPrefs(prefs);
+        bool perAppBypass = false;
+        const bool hasPerAppPref = LoadPerAppBypassPreference(m_currentExeName.c_str(), perAppBypass);
+        const bool activeAllowed = vielotus_tsf_guard::ResolveVietnameseModeAfterReload(
+            m_hasManualProcessOverride,
+            m_manualProcessVietnameseMode,
+            hasPerAppPref,
+            perAppBypass,
+            m_isRemoteProcess,
+            prefs.autoBypassRemoteApps,
+            true
+        );
+        m_isBypassed = !activeAllowed || m_userPausedInProcess || m_autoYieldedForConflict;
+        m_isVietnameseMode = (!m_isBypassed && m_typingLanguage == 0u);
+#if defined(VIELOTUS_EMBEDDED_ENGINE)
+        m_nativeEngine.setTypingLanguage(
+            m_isBypassed
+                ? vielotus_win::TypingLanguage::English
+                : static_cast<vielotus_win::TypingLanguage>(m_typingLanguage)
+        );
+        m_nativeEngine.setLatinAutoAccent(m_isBypassed ? false : m_latinAutoAccent);
+#endif
+        if (m_isBypassed && !prevBypassed) {
+            ResetComposingSession();
+            ReleaseCompositionRefs();
+        }
+        UpdateLanguageBar(true, true);
+    }
+}
+
+void CVieLotusTIP::TogglePauseInProcessFromUi(ITfContext *pic) {
+    if (m_userPausedInProcess) {
+        m_userPausedInProcess = false;
+        if (m_autoYieldedForConflict) {
+            m_hasManualProcessOverride = true;
+            m_manualProcessVietnameseMode = true;
+            m_autoYieldedForConflict = false;
+        }
+    } else if (m_autoYieldedForConflict) {
+        m_hasManualProcessOverride = true;
+        m_manualProcessVietnameseMode = true;
+        m_autoYieldedForConflict = false;
+    } else {
+        m_userPausedInProcess = true;
+    }
+    ReloadUserPreferences(true);
+    ResetComposingSession();
+    if (pic) {
+        EndActiveComposition(pic);
+    } else if (m_pComposition) {
+        EndActiveComposition(nullptr);
+    } else {
+        ReleaseCompositionRefs();
+    }
+    UpdateLanguageBar(true, true);
+}
+
 void CVieLotusTIP::SetTypingLanguageFromUi(uint32_t typingLanguage, ITfContext *pic) {
     const uint32_t normLang = NormalizeTypingLanguage(typingLanguage);
+    const bool wasPausedOrYielded = m_userPausedInProcess || m_autoYieldedForConflict;
     m_typingLanguage = normLang;
+    m_userPausedInProcess = false;
+    m_autoYieldedForConflict = false;
     m_isBypassed = false;
     m_isVietnameseMode = (normLang == 0u);
 
@@ -1496,10 +1609,13 @@ void CVieLotusTIP::SetTypingLanguageFromUi(uint32_t typingLanguage, ITfContext *
     LoadVieLotusPrefs(prefs);
     bool existingPerAppBypass = false;
     const bool hasPerAppPref = LoadPerAppBypassPreference(m_currentExeName.c_str(), existingPerAppBypass);
-    if (normLang == 0u && vielotus_tsf_guard::ShouldRetainManualProcessOverrideOnUiToggle(m_isRemoteProcess, hasPerAppPref)) {
+    if (wasPausedOrYielded ||
+        (normLang == 0u && vielotus_tsf_guard::ShouldRetainManualProcessOverrideOnUiToggle(m_isRemoteProcess, hasPerAppPref))) {
         m_hasManualProcessOverride = true;
         m_manualProcessVietnameseMode = true;
-        SavePerAppBypassPreference(m_currentExeName.c_str(), false);
+        if (normLang == 0u && hasPerAppPref) {
+            SavePerAppBypassPreference(m_currentExeName.c_str(), false);
+        }
     } else {
         m_hasManualProcessOverride = false;
     }
@@ -1722,9 +1838,41 @@ void CVieLotusTIP::OpenSettingsWindowFromTip() {
     }
 }
 
+void CVieLotusTIP::OpenResolveConflictsFromTip() {
+    ResetComposingSession();
+    if (m_pComposition) {
+        EndActiveComposition(nullptr);
+    } else {
+        ReleaseCompositionRefs();
+    }
+    const bool isAppContainer = IsRunningInAppContainer();
+    std::wstring settingsExe;
+    if (!isAppContainer && FindSettingsExecutablePath(settingsExe)) {
+        AllowSetForegroundWindow(ASFW_ANY);
+        HINSTANCE hExec = ShellExecuteW(
+            nullptr,
+            L"open",
+            settingsExe.c_str(),
+            L"--resolve-conflicts",
+            nullptr,
+            SW_SHOWNORMAL
+        );
+        if (reinterpret_cast<INT_PTR>(hExec) > 32) {
+            return;
+        }
+    }
+    TryInvokeSettingsBroker(vielotus_broker::kBrokerCmdResolveConflicts);
+}
+
 void CVieLotusTIP::HandleLangBarMenuSelect(UINT wID) {
     using vielotus_tsf_guard::LangBarMenuAction;
     switch (vielotus_tsf_guard::ResolveLangBarMenuAction(static_cast<uint32_t>(wID))) {
+    case LangBarMenuAction::ResolveConflict:
+        OpenResolveConflictsFromTip();
+        break;
+    case LangBarMenuAction::TogglePause:
+        TogglePauseInProcessFromUi(nullptr);
+        break;
     case LangBarMenuAction::SetVietnamese:
         SetTypingLanguageFromUi(0u, nullptr);
         break;
@@ -1815,6 +1963,7 @@ STDMETHODIMP CVieLotusTIP::ActivateEx(ITfThreadMgr *ptim, TfClientId tid, DWORD 
 
     m_inActivateEx = true;
     InitSession();
+    RefreshCompetingImeStatus(false);
     m_inActivateEx = false;
     EnsureDisplayAttributeGuidAtom();
 
@@ -1918,6 +2067,7 @@ STDMETHODIMP CVieLotusTIP::OnSetFocus(BOOL fForeground) {
     try {
     if (fForeground) {
         ReloadUserPreferences();
+        RefreshCompetingImeStatus(false);
         SyncActiveLanguageProfile();
         UpdateLanguageBar(true);
     }
@@ -2401,6 +2551,7 @@ STDMETHODIMP CVieLotusTIP::OnSetFocus(ITfDocumentMgr *pdimFocus, ITfDocumentMgr 
         if (SyncPreferencesIfStale(true, true)) {
             SyncActiveLanguageProfile();
         }
+        RefreshCompetingImeStatus(false);
         UpdateLanguageBar(false);
     }
     ReleaseCompositionRefs();
@@ -2483,6 +2634,7 @@ STDMETHODIMP CVieLotusTIP::OnActivated(REFCLSID clsid, REFGUID guidProfile, BOOL
     try {
     if (fActivated && IsEqualCLSID(clsid, CLSID_VieLotusTIP)) {
         ReloadUserPreferences(true);
+        RefreshCompetingImeStatus(false);
         m_lastInputMethodRevision = LoadInputMethodRevision();
         m_hasInitializedImRevision = true;
         m_lastPrefsPollTick = GetTickCount64();

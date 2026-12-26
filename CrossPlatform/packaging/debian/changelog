@@ -1,20 +1,22 @@
-vielotus (2.1.6+dfsg-1) unstable; urgency=medium
+vielotus (2.1.7+dfsg-1) unstable; urgency=medium
 
-  * New upstream release 2.1.6 (repacked +dfsg to exclude the optional
+  * New upstream release 2.1.7 (repacked +dfsg to exclude the optional
     global-latin autocorrect tables and prebuilt reference header while
     building with -DVIELOTUS_ENABLE_GLOBAL_LATIN=OFF):
     - C++20 engine (libvielotus0): Pure Vietnamese phonotactic and deferred
       stroke-d (d...d) fixes, Extended Telex w support, language-aware macro
-      lookup, default Smart Bilingual off on fresh profiles, and additive
-      C-ABI exports.
+      lookup, default Smart Bilingual off on fresh profiles, post-Space
+      stray-key re-arming, incomplete-Vietnamese vs restored-English suffix
+      handling, neutral loanword context parity, and additive C-ABI exports.
     - IBus & Fcitx5 plugins: canonical Linux App-ID normalizer
       (vl_normalize_linux_app_id), closed-loop Direct-Commit delivery
-      verification with cross-cursor Tier-1 adoption, CLOCK_BOOTTIME guard
-      windows, non-Vietnamese/CJK/European XKB layout preservation,
-      configurable language-switch hotkeys with immediate hot-reload,
-      dynamic GNOME IBus InputMode symbol & transient D-Bus OSD feedback,
-      1-click Smart Bilingual tray toggles, and bounded per-app language
-      memory (app-languages.conf).
+      verification with cross-cursor Tier-1 adoption and stale surrounding
+      cache invalidation (vl_sur_cache_clear), CLOCK_BOOTTIME guard windows,
+      non-Vietnamese/CJK/European XKB layout preservation, configurable
+      language-switch hotkeys with immediate hot-reload, dynamic GNOME IBus
+      InputMode symbol & transient D-Bus OSD feedback, 1-click Smart Bilingual
+      tray toggles (placed above Telex/VNI for Vietnamese), and bounded
+      per-app language memory (app-languages.conf).
     - Packaging: split architecture-independent vielotus-settings
       (Multi-Arch: foreign, Breaks/Replaces: ibus-vielotus (<< 2.1.5+dfsg-1~))
       with override_dh_auto_{build,install}-{arch,indep} in debian/rules and
@@ -28,7 +30,7 @@ vielotus (2.1.6+dfsg-1) unstable; urgency=medium
       VirtualKeyboardEnabled=false, and support for both im-config 1.x (-w)
       and 0.x (-n) CLI interfaces (dropping obsolete debian/patches).
 
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+ -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Sat, 26 Dec 2026 12:00:00 +0700
 
 vielotus (2.0.13-1) unstable; urgency=medium
 

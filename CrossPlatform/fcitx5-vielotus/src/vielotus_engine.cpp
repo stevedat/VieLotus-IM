@@ -1100,6 +1100,18 @@ void VieLotusState::onKeyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent
         &core_, keyval, uniCp, hasShortcut, &sink, this, false
     );
 
+    if (!consumed &&
+        (hasShortcut ||
+         vl_direct_key_is_navigation_reset(keyval) ||
+         vl_direct_key_is_ime_switch(keyval) ||
+         vl_direct_key_is_boundary_commit(keyval) ||
+         keyval == VL_KEY_BACKSPACE)) {
+        /* A passed-through navigation/Return/Tab/Delete/BackSpace key mutates the
+         * host cursor/document asynchronously after we return; invalidate cached
+         * surrounding text so the next keystroke cannot adopt stale text from the
+         * previous line (e.g. LibreOffice Wayland Return -> next-line first key). */
+        vl_sur_cache_clear(&surCache_);
+    }
 
     if (!consumed && hasPendingCommit_) {
         if (vl_key_queue_push(&queue_, keyval, evdevCode, uniCp, shiftMod, hasShortcut, rawStateInt)) {

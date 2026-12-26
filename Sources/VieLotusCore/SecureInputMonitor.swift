@@ -12,17 +12,22 @@ public struct SecureInputState: Equatable, Sendable {
     public let holderPID: Int32?
     public let holderName: String?
     public let holderBundleID: String?
+    /// `true` when macOS reports `loginwindow` as the holder (typically after screen lock/unlock)
+    /// while another app may still be holding Secure Input underneath.
+    public let maskedByLoginWindow: Bool
 
     public init(
         isActive: Bool,
         holderPID: Int32? = nil,
         holderName: String? = nil,
-        holderBundleID: String? = nil
+        holderBundleID: String? = nil,
+        maskedByLoginWindow: Bool = false
     ) {
         self.isActive = isActive
         self.holderPID = holderPID
         self.holderName = holderName
         self.holderBundleID = holderBundleID
+        self.maskedByLoginWindow = maskedByLoginWindow
     }
 
     public static let inactive = SecureInputState(isActive: false)
@@ -99,8 +104,48 @@ public final class SecureInputMonitor: @unchecked Sendable {
     private let lock = NSLock()
     private var _provider: SecureInputProvider
     private var lastState: SecureInputState = .inactive
+    private var lastNonLoginWindowHolder: (pid: Int32?, name: String?, bundleID: String?)?
     private var lastQueryNanos: UInt64 = 0
     private let queryThrottleNanos: UInt64 = 30_000_000 // 30ms throttle for rapid keystroke loops
+
+    private static func isLoginWindowHolder(bundleID: String?, name: String?) -> Bool {
+        if bundleID?.lowercased() == "com.apple.loginwindow" {
+            return true
+        }
+        return name?.lowercased() == "loginwindow"
+    }
+
+    /// Reconciles raw OS Secure Input state with the last observed non-`loginwindow` holder.
+    /// After macOS screen lock/unlock, `kCGSSessionSecureInputPID` frequently flips to `loginwindow`
+    /// even though an earlier app (e.g. Chrome Remote Desktop, 1Password, Terminal) still holds the lock.
+    private func resolveStateLocked(_ fresh: SecureInputState) -> SecureInputState {
+        guard fresh.isActive else {
+            lastNonLoginWindowHolder = nil
+            return fresh
+        }
+        if Self.isLoginWindowHolder(bundleID: fresh.holderBundleID, name: fresh.holderName) {
+            if let prior = lastNonLoginWindowHolder {
+                return SecureInputState(
+                    isActive: true,
+                    holderPID: prior.pid,
+                    holderName: prior.name,
+                    holderBundleID: prior.bundleID,
+                    maskedByLoginWindow: true
+                )
+            }
+            return SecureInputState(
+                isActive: true,
+                holderPID: fresh.holderPID,
+                holderName: fresh.holderName,
+                holderBundleID: fresh.holderBundleID,
+                maskedByLoginWindow: true
+            )
+        }
+        if fresh.holderName != nil || fresh.holderBundleID != nil {
+            lastNonLoginWindowHolder = (fresh.holderPID, fresh.holderName, fresh.holderBundleID)
+        }
+        return fresh
+    }
 
     public var provider: SecureInputProvider {
         get {
@@ -112,6 +157,7 @@ public final class SecureInputMonitor: @unchecked Sendable {
             lock.lock()
             _provider = newValue
             lastQueryNanos = 0
+            lastNonLoginWindowHolder = nil
             lock.unlock()
         }
     }
@@ -139,10 +185,11 @@ public final class SecureInputMonitor: @unchecked Sendable {
 
         let fresh = activeProvider.queryState()
         lock.lock()
+        let resolved = resolveStateLocked(fresh)
         lastQueryNanos = now
-        lastState = fresh
+        lastState = resolved
         lock.unlock()
-        return fresh
+        return resolved
     }
 
     /// Forces an immediate unthrottled refresh.
@@ -155,13 +202,16 @@ public final class SecureInputMonitor: @unchecked Sendable {
 
         let fresh = activeProvider.queryState()
         lock.lock()
+        let resolved = resolveStateLocked(fresh)
         lastQueryNanos = now
-        lastState = fresh
+        lastState = resolved
         lock.unlock()
-        return fresh
+        return resolved
     }
 
     /// Clears cached Secure Input state (e.g. on system sleep/wake or screen unlock).
+    /// Intentionally preserves `lastNonLoginWindowHolder` until the OS confirms `isActive == false`
+    /// so an immediate post-unlock `loginwindow` PID still surfaces the real underlying holder.
     public func invalidate() {
         lock.lock()
         lastQueryNanos = 0

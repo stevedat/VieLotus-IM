@@ -28,7 +28,7 @@ body:
     id: version
     attributes:
       label: "Phiên bản SenBoard & HĐH / App & OS version"
-      placeholder: "Ví dụ: SenBoard v2.1.6 · macOS 15.2 (Apple Silicon) / Ubuntu 24.04 GNOME Wayland"
+      placeholder: "Ví dụ: SenBoard v2.1.7 · macOS 15.2 (Apple Silicon) / Ubuntu 24.04 GNOME Wayland"
     validations:
       required: true
 

@@ -85,7 +85,7 @@ std::string WideToUtf8String(const std::wstring &wstr) {
 
 HINTERNET OpenUpdaterSession() {
     HINTERNET hSession = WinHttpOpen(
-        L"SenBoard/2.1.6 (Windows; OnDemandUpdater)",
+        L"SenBoard/2.1.7 (Windows; OnDemandUpdater)",
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME,
         WINHTTP_NO_PROXY_BYPASS,
@@ -93,7 +93,7 @@ HINTERNET OpenUpdaterSession() {
     );
     if (!hSession) {
         hSession = WinHttpOpen(
-            L"SenBoard/2.1.6 (Windows; OnDemandUpdater)",
+            L"SenBoard/2.1.7 (Windows; OnDemandUpdater)",
             WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
             WINHTTP_NO_PROXY_NAME,
             WINHTTP_NO_PROXY_BYPASS,

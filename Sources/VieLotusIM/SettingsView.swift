@@ -429,14 +429,35 @@ struct SettingsView: View {
                             .font(.system(size: 11.5, weight: .semibold))
                         if let holder = secureInputState.holderName, !holder.isEmpty {
                             let pidSuffix = secureInputState.holderPID.map { " (PID \($0))" } ?? ""
-                            Text(prefs.fmt(
-                                "Ứng dụng đang giữ khóa: %@%@. Hãy đóng ô mật khẩu hoặc mở khóa ứng dụng đó để gõ lại.",
-                                "Held by: %@%@. Close its password field or unlock that app to resume typing.",
-                                holder,
-                                pidSuffix
-                            ))
-                                .font(.system(size: 10.5))
-                                .foregroundColor(.secondary)
+                            let isRawLoginWindow = secureInputState.holderBundleID?.lowercased() == "com.apple.loginwindow"
+                                || holder.lowercased() == "loginwindow"
+                            if secureInputState.maskedByLoginWindow && isRawLoginWindow {
+                                Text(prefs.tr(
+                                    "macOS đang báo loginwindow sau khi mở khóa, nhưng ứng dụng khác (Chrome Remote Desktop, 1Password, Terminal…) vẫn có thể đang giữ khóa. Khóa màn hình lại sẽ không gỡ được — hãy đóng ứng dụng giữ khóa đó.",
+                                    "macOS reports loginwindow after unlock, which often masks another app still holding Secure Input (Chrome Remote Desktop, 1Password, Terminal…). Re-locking will not clear it — close the holding app instead."
+                                ))
+                                    .font(.system(size: 10.5))
+                                    .foregroundColor(.secondary)
+                            } else if secureInputState.maskedByLoginWindow {
+                                Text(prefs.fmt(
+                                    "Ứng dụng giữ khóa trước khi khóa màn hình: %@%@ (macOS hiện báo loginwindow). Hãy đóng ô mật khẩu hoặc thoát %@ để gõ lại.",
+                                    "Held before screen lock by: %@%@ (macOS now reports loginwindow). Close its password field or quit %@ to resume typing.",
+                                    holder,
+                                    pidSuffix,
+                                    holder
+                                ))
+                                    .font(.system(size: 10.5))
+                                    .foregroundColor(.secondary)
+                            } else {
+                                Text(prefs.fmt(
+                                    "Ứng dụng đang giữ khóa: %@%@. Hãy đóng ô mật khẩu hoặc mở khóa ứng dụng đó để gõ lại.",
+                                    "Held by: %@%@. Close its password field or unlock that app to resume typing.",
+                                    holder,
+                                    pidSuffix
+                                ))
+                                    .font(.system(size: 10.5))
+                                    .foregroundColor(.secondary)
+                            }
                         } else {
                             Text(prefs.tr(
                                 "Một ứng dụng (1Password, Bitwarden, Terminal sudo...) đang bật Secure Input nên macOS tạm khóa mọi bộ gõ.",

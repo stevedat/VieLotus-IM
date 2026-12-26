@@ -345,6 +345,13 @@ bool isEnglishSubjectBeforeHave(const wchar_t *word, int len) {
     return isWideWordInList(word, len, kSubj, sizeof(kSubj) / sizeof(kSubj[0]));
 }
 
+bool isNeutralLoanwordContextToken(const wchar_t *rawLower, int rawLen) {
+    static const wchar_t *const kLoanwords[] = {
+        L"app", L"check", L"email", L"ok", L"wifi"
+    };
+    return isWideWordInList(rawLower, rawLen, kLoanwords, sizeof(kLoanwords) / sizeof(kLoanwords[0]));
+}
+
 bool isEnglishContextAnchor(const wchar_t *rawLower, int rawLen) {
     if (rawLen <= 0) return false;
     if (rawLen == 1 && (rawLower[0] == L'a' || rawLower[0] == L'i')) return true;
@@ -1848,6 +1855,8 @@ struct NativeEngineState {
 
     bool m_hasUndoSnapshot{false};
     bool m_armedAfterSpace{false};
+    bool m_rearmAfterSpaceEligible{false};
+    bool m_rearmAfterSpacePendingIdleBs{false};
     SyllableToken m_undoTokens[kMaxWordTokens]{};
     int m_undoTokenLen{0};
     int m_undoTone{0};
@@ -2003,6 +2012,8 @@ struct NativeEngineState {
         m_escapeLockTokenLen = 0;
         m_hasUndoSnapshot = false;
         m_armedAfterSpace = false;
+        m_rearmAfterSpaceEligible = false;
+        m_rearmAfterSpacePendingIdleBs = false;
         m_lastBackspaces = 0;
         m_lastTextUtf8[0] = '\0';
         m_lastCommitDiffBackspaces = 0;
@@ -2015,7 +2026,41 @@ struct NativeEngineState {
     }
 
     bool isComposing() const {
-        return m_displayedLen > 0 || m_armedAfterSpace;
+        return m_displayedLen > 0 || m_armedAfterSpace || m_rearmAfterSpacePendingIdleBs;
+    }
+
+    void restoreArmedAfterSpaceWord() {
+        m_armedAfterSpace = false;
+        m_rearmAfterSpaceEligible = false;
+        m_rearmAfterSpacePendingIdleBs = false;
+        m_hasUndoSnapshot = false;
+        m_shapeCancelledOnce = false;
+        m_tokenLen = m_undoTokenLen;
+        for (int i = 0; i < m_tokenLen; ++i) {
+            m_tokens[i] = m_undoTokens[i];
+        }
+        m_tone = m_undoTone;
+        m_lastToneKey = m_undoLastToneKey;
+        m_lastShapeKey = m_undoLastShapeKey;
+        m_rawLen = m_undoRawLen;
+        for (int i = 0; i < m_rawLen; ++i) {
+            m_rawWord[i] = m_undoRawWord[i];
+        }
+        m_rawWord[m_rawLen] = 0;
+        m_literalTailLen = m_undoLiteralTailLen;
+        for (int i = 0; i < m_literalTailLen; ++i) {
+            m_literalTail[i] = m_undoLiteralTail[i];
+        }
+        m_literalTail[m_literalTailLen] = 0;
+        m_literalLock = m_undoLiteralLock;
+        m_escapeLockTokenLen = m_undoEscapeLockTokenLen;
+        m_classicOrVniEscape = m_undoClassicOrVniEscape;
+        m_telexToneEscape = m_undoTelexToneEscape;
+        m_overflowLocked = m_undoOverflowLocked;
+        m_prevCollisionDisplayedLen = 0;
+        m_prevCollisionRawLen = 0;
+        m_prevTurnCanBecomeTun = false;
+        m_displayedLen = composeOutputWord(m_displayed, kMaxWordTokens);
     }
 
     bool rawWordStartsNonW() const {
@@ -2190,6 +2235,8 @@ struct NativeEngineState {
 };
 
 void NativeEngineState::saveUndoSnapshot() {
+    m_rearmAfterSpaceEligible = false;
+    m_rearmAfterSpacePendingIdleBs = false;
     m_hasUndoSnapshot = true;
     m_undoTokenLen = m_tokenLen;
     for (int i = 0; i < m_tokenLen; ++i) {
@@ -5181,9 +5228,14 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
     if (m_typingLanguage != TypingLanguage::Vietnamese) {
         return feedLatinChar(codepoint);
     }
+    const bool wasArmedAfterSpace = m_armedAfterSpace;
+    const bool wasPendingIdleBs = m_rearmAfterSpacePendingIdleBs;
     if (m_armedAfterSpace) {
         m_armedAfterSpace = false;
         m_hasUndoSnapshot = false;
+    }
+    if (m_rearmAfterSpacePendingIdleBs) {
+        m_rearmAfterSpacePendingIdleBs = false;
     }
 
     if (isWordBoundaryDelimiter(codepoint)) {
@@ -5221,6 +5273,7 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
             }
             return act;
         }
+        m_rearmAfterSpaceEligible = false;
         m_afterDigit = false;
         m_pendingBoundaryCp = 0;
         m_prevCollisionDisplayedLen = 0;
@@ -5258,6 +5311,16 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
 
     const bool isVniDigitCandidate = (m_inputMethod == InputMethod::VNI && isAsciiDigit(codepoint) && m_tokenLen > 0 && !m_literalLock);
     if (!isAsciiAlpha(codepoint) && !isVniDigitCandidate) {
+        if (wasArmedAfterSpace && !wasPendingIdleBs && m_displayedLen == 0 &&
+            m_inputMethod == InputMethod::VNI && isAsciiDigit(codepoint) && m_undoTokenLen > 0) {
+            m_rearmAfterSpacePendingIdleBs = true;
+            m_afterDigit = true;
+            m_precededByMacroDelimiter = isMacroTechnicalDelimiter(codepoint);
+            m_precededByLeadingSlash = false;
+            m_lastBackspaces = 0;
+            m_lastTextUtf8[0] = '\0';
+            return static_cast<int32_t>(Action::PassThrough);
+        }
         if (m_inputMethod == InputMethod::Telex && isAsciiDigit(codepoint) && m_displayedLen > 0) {
             m_pendingBoundaryCp = codepoint;
             const bool needsDigitRestore = m_smartBilingual && hasVietnameseTransformation() && shouldRestoreRawEnglish();
@@ -5274,6 +5337,7 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
         if (isComposing()) {
             clearWordState();
         }
+        m_rearmAfterSpaceEligible = false;
         m_afterDigit = isAsciiDigit(codepoint);
         m_precededByMacroDelimiter = isMacroTechnicalDelimiter(codepoint);
         if (codepoint == '@') {
@@ -5283,6 +5347,10 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
         m_lastBackspaces = 0;
         m_lastTextUtf8[0] = '\0';
         return static_cast<int32_t>(Action::PassThrough);
+    }
+
+    if (wasArmedAfterSpace && m_displayedLen == 0 && m_undoTokenLen > 0) {
+        m_rearmAfterSpaceEligible = true;
     }
 
     wchar_t priorDisplayed[kMaxWordTokens]{};
@@ -5628,6 +5696,18 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
         m_suppressEnglishRestoreAfterBackspace = false;
     }
     m_displayedLen = composeOutputWord(m_displayed, kMaxWordTokens);
+    if (m_rearmAfterSpaceEligible) {
+        bool displayedHasNonAscii = false;
+        for (int i = 0; i < m_displayedLen; ++i) {
+            if (m_displayed[i] > 0x7F) {
+                displayedHasNonAscii = true;
+                break;
+            }
+        }
+        if (m_rawLen > 2 || m_displayedLen > 2 || displayedHasNonAscii || m_literalLock || m_hasUndoSnapshot) {
+            m_rearmAfterSpaceEligible = false;
+        }
+    }
     return emitIncrementalReplacement(priorDisplayed, priorLen, m_displayed, m_displayedLen);
 }
 
@@ -5645,32 +5725,16 @@ int32_t NativeEngineState::feedBackspace() {
 
     // Re-arm committed Vietnamese word when user presses Backspace immediately after Space ("gõ xong + Space + Backspace rồi thêm")
     if (m_armedAfterSpace && m_displayedLen == 0) {
-        m_armedAfterSpace = false;
-        m_hasUndoSnapshot = false;
-        m_shapeCancelledOnce = false;
-        m_tokenLen = m_undoTokenLen;
-        for (int i = 0; i < m_tokenLen; ++i) {
-            m_tokens[i] = m_undoTokens[i];
-        }
-        m_tone = m_undoTone;
-        m_lastToneKey = m_undoLastToneKey;
-        m_lastShapeKey = m_undoLastShapeKey;
-        m_rawLen = m_undoRawLen;
-        for (int i = 0; i < m_rawLen; ++i) {
-            m_rawWord[i] = m_undoRawWord[i];
-        }
-        m_rawWord[m_rawLen] = 0;
-        m_literalTailLen = m_undoLiteralTailLen;
-        for (int i = 0; i < m_literalTailLen; ++i) {
-            m_literalTail[i] = m_undoLiteralTail[i];
-        }
-        m_literalTail[m_literalTailLen] = 0;
-        m_literalLock = m_undoLiteralLock;
-        m_escapeLockTokenLen = m_undoEscapeLockTokenLen;
-        m_classicOrVniEscape = m_undoClassicOrVniEscape;
-        m_telexToneEscape = m_undoTelexToneEscape;
-        m_overflowLocked = m_undoOverflowLocked;
-        m_displayedLen = composeOutputWord(m_displayed, kMaxWordTokens);
+        restoreArmedAfterSpaceWord();
+        m_lastBackspaces = 1;
+        m_lastTextUtf8[0] = '\0';
+        return static_cast<int32_t>(Action::Replace);
+    }
+
+    // VNI accidental stray digit right after Space (e.g. "thay6 1" + BS -> delete '1' and re-arm "thây ")
+    if (m_rearmAfterSpacePendingIdleBs && m_displayedLen == 0) {
+        clearWordState();
+        m_armedAfterSpace = (m_undoTokenLen > 0);
         m_lastBackspaces = 1;
         m_lastTextUtf8[0] = '\0';
         return static_cast<int32_t>(Action::Replace);
@@ -5861,7 +5925,14 @@ int32_t NativeEngineState::feedBackspace() {
     }
     if (!m_literalLock && isRawFallback) {
         if (m_rawLen <= 1) {
+            const bool rearmAfterSpace = m_rearmAfterSpaceEligible && m_undoTokenLen > 0;
             clearWordState();
+            if (rearmAfterSpace) {
+                m_armedAfterSpace = true;
+                m_lastBackspaces = 1;
+                m_lastTextUtf8[0] = '\0';
+                return static_cast<int32_t>(Action::Replace);
+            }
             return static_cast<int32_t>(Action::Reset);
         }
         wchar_t savedRaw[kMaxWordTokens]{};
@@ -5869,10 +5940,19 @@ int32_t NativeEngineState::feedBackspace() {
         for (int i = 0; i < newRawLen; ++i) {
             savedRaw[i] = m_rawWord[i];
         }
+        const bool keepRearm = m_rearmAfterSpaceEligible;
         clearWordState();
         for (int i = 0; i < newRawLen; ++i) {
             feedChar(static_cast<uint32_t>(savedRaw[i]));
         }
+        bool displayedHasNonAscii = false;
+        for (int i = 0; i < m_displayedLen; ++i) {
+            if (m_displayed[i] > 0x7F) {
+                displayedHasNonAscii = true;
+                break;
+            }
+        }
+        m_rearmAfterSpaceEligible = keepRearm && (m_rawLen <= 2 && m_displayedLen <= 2 && !displayedHasNonAscii && !m_literalLock && !m_hasUndoSnapshot);
         return emitIncrementalReplacement(priorDisplayed, priorLen, m_displayed, m_displayedLen);
     }
     if (m_literalLock) {
@@ -5884,15 +5964,22 @@ int32_t NativeEngineState::feedBackspace() {
             --m_tokenLen;
         }
         if (m_tokenLen == 0) {
+            const bool rearmAfterSpace = m_rearmAfterSpaceEligible && m_undoTokenLen > 0;
             clearWordState();
+            if (rearmAfterSpace) {
+                m_armedAfterSpace = true;
+                m_lastBackspaces = 1;
+                m_lastTextUtf8[0] = '\0';
+                return static_cast<int32_t>(Action::Replace);
+            }
             return static_cast<int32_t>(Action::Reset);
         }
         if (m_literalLock && m_escapeLockTokenLen > 0 && m_tokenLen < m_escapeLockTokenLen) {
             m_literalLock = false;
             m_classicOrVniEscape = false;
             m_escapeLockTokenLen = 0;
-            m_displayedLen = composeOutputWord(m_displayed, kMaxWordTokens);
             rebuildCanonicalRawFromTokens();
+            m_displayedLen = composeOutputWord(m_displayed, kMaxWordTokens);
             return emitIncrementalReplacement(priorDisplayed, priorLen, m_displayed, m_displayedLen);
         }
         m_displayedLen = composeOutputWord(m_displayed, kMaxWordTokens);
@@ -5932,7 +6019,14 @@ int32_t NativeEngineState::feedBackspace() {
     }
 
     // Last single character deleted -> empty
+    const bool rearmAfterSpace = m_rearmAfterSpaceEligible && m_undoTokenLen > 0;
     clearWordState();
+    if (rearmAfterSpace) {
+        m_armedAfterSpace = true;
+        m_lastBackspaces = 1;
+        m_lastTextUtf8[0] = '\0';
+        return static_cast<int32_t>(Action::Replace);
+    }
     return static_cast<int32_t>(Action::Reset);
 }
 
@@ -5943,6 +6037,8 @@ int32_t NativeEngineState::commitWord() {
     if (m_displayedLen == 0) {
         m_afterDigit = false;
         m_armedAfterSpace = false;
+        m_rearmAfterSpaceEligible = false;
+        m_rearmAfterSpacePendingIdleBs = false;
         m_hasUndoSnapshot = false;
         m_lastBackspaces = 0;
         m_lastTextUtf8[0] = '\0';
@@ -5954,9 +6050,37 @@ int32_t NativeEngineState::commitWord() {
 
     const bool isPreservedEscape =
         !shouldRestoreRawEnglish() && (m_classicOrVniEscape || m_telexToneEscape || m_overflowLocked || isOpenSameVowelExtension() || isSingleModifiedVowelOverflow());
+    bool isRecoverableIncompleteVn = false;
+    if (m_pendingBoundaryCp == ' ' && !m_literalLock && m_literalTailLen == 0 &&
+        !isValidVietnameseSyllable() && m_tokenLen >= 2 && m_tokenLen <= 7 &&
+        !isUnconditionalEnglishWord(rawLower, m_rawLen) &&
+        !isContextEnglishCollisionWord(rawLower, m_rawLen) &&
+        !isExtendedEnglishEscapeWord(rawLower, m_rawLen) &&
+        !isDefaultNoContextShortEnglishWord(rawLower, m_rawLen) &&
+        !isEnglishContextAnchor(rawLower, m_rawLen)) {
+        int vS = -1, vE = -1;
+        bool hasC = false;
+        findVowelCluster(vS, vE, hasC);
+        if (vS >= 0 && (vE - vS + 1) <= 3) {
+            wchar_t initBuf[16]{};
+            int initL = 0;
+            for (int i = 0; i < vS && initL < 15; ++i) initBuf[initL++] = m_tokens[i].baseLower;
+            const bool strokeD = (vS == 1 && m_tokens[0].baseLower == L'd' && m_tokens[0].shape == 4);
+            wchar_t codaBuf[16]{};
+            int codaL = 0;
+            bool codaAllCons = true;
+            for (int i = vE + 1; i < m_tokenLen; ++i) {
+                if (isAsciiBaseVowel(m_tokens[i].baseLower)) { codaAllCons = false; break; }
+                if (codaL < 15) codaBuf[codaL++] = m_tokens[i].baseLower;
+            }
+            if (codaAllCons && isValidInitialOnset(initBuf, initL, strokeD) && isValidFinalCoda(codaBuf, codaL)) {
+                isRecoverableIncompleteVn = true;
+            }
+        }
+    }
     const bool canArmPostCommit =
         (!m_literalLock && m_literalTailLen == 0 && !shouldRestoreRawEnglish() && isValidVietnameseSyllable()) ||
-        (m_pendingBoundaryCp == ' ' && isPreservedEscape);
+        (m_pendingBoundaryCp == ' ' && (isPreservedEscape || isRecoverableIncompleteVn));
     SyllableToken savedTokens[kMaxWordTokens]{};
     int savedTokenLen = m_tokenLen;
     int savedTone = m_tone;
@@ -6319,7 +6443,8 @@ int32_t NativeEngineState::commitWord() {
     } else {
         const bool isInlineTelexDigitTech =
             (m_inputMethod == InputMethod::Telex && isAsciiDigit(m_pendingBoundaryCp) && m_hadVietnameseInSentence);
-        if (m_smartBilingual && !isInlineTelexDigitTech &&
+        const bool isNeutralLoanword = isNeutralLoanwordContextToken(rawLower, m_rawLen);
+        if (m_smartBilingual && !isInlineTelexDigitTech && !isRecoverableIncompleteVn && !isNeutralLoanword &&
             (wasBilingualRestore || (!isValidVietnameseSyllable() && !m_classicOrVniEscape && !m_telexToneEscape && !m_overflowLocked && !isOpenSameVowelExtension() && !isSingleModifiedVowelOverflow() && finalLen >= 2) || isUnconditionalEnglishWord(rawLower, m_rawLen) || isAnchor)) {
             m_inEnglishContext = true;
             m_inVietnameseContext = false;
@@ -6442,7 +6567,7 @@ int32_t NativeEngineState::commitWord() {
     }
     m_lastBackspaces = bs;
     m_lastCommitDiffBackspaces = commitDiffBs;
-    m_lastIsOverride = wasBilingualRestore;
+    m_lastIsOverride = wasBilingualRestore && !isRecoverableIncompleteVn;
     for (int i = 0; i < kMaxUtf8Bytes; ++i) {
         m_lastTextUtf8[i] = utf8Final[i];
         if (utf8Final[i] == '\0') break;
@@ -7350,7 +7475,16 @@ VIELOTUS_CAPI_EXPORT void vielotus_set_relaxed_coda(void *session, bool enabled)
 VIELOTUS_CAPI_EXPORT int32_t vielotus_feed_char(void *session, uint32_t codepoint) {
     auto *s = asSession(session);
     if (!s) return 0;
+    const int32_t prevPostStep = s->postCommitBackspaceStep;
     s->postCommitBackspaceStep = 0;
+    if (prevPostStep == 2 && s->impl.m_armedAfterSpace && s->impl.m_displayedLen == 0 &&
+        !vielotus_win::NativeEngineState::isWordBoundaryDelimiter(codepoint) &&
+        (vielotus_win::isAsciiAlpha(codepoint) ||
+         (s->impl.m_inputMethod == vielotus_win::InputMethod::VNI &&
+          vielotus_win::isAsciiDigit(codepoint) &&
+          !s->impl.m_undoLiteralLock))) {
+        s->impl.restoreArmedAfterSpaceWord();
+    }
     if (s->impl.m_displayedLen > 0 &&
         !vielotus_win::NativeEngineState::isWordBoundaryDelimiter(codepoint) &&
         !vielotus_win::isAsciiAlpha(codepoint) &&
@@ -7397,6 +7531,17 @@ VIELOTUS_CAPI_EXPORT int32_t vielotus_feed_backspace(void *session) {
         return act;
     }
     if (s->impl.m_displayedLen == 0) {
+        if (s->impl.m_rearmAfterSpacePendingIdleBs) {
+            s->impl.m_rearmAfterSpacePendingIdleBs = false;
+            s->impl.m_afterDigit = false;
+            s->impl.m_armedAfterSpace = (s->impl.m_undoTokenLen > 0);
+            s->postCommitBackspaceStep = s->impl.m_armedAfterSpace ? 1 : 0;
+            s->lastAction = 0;
+            s->impl.m_lastBackspaces = 0;
+            s->impl.m_lastTextUtf8[0] = '\0';
+            s->syncStrings();
+            return 0;
+        }
         if (s->postCommitBackspaceStep == 1 && s->impl.m_armedAfterSpace) {
             s->postCommitBackspaceStep = 2;
             s->lastAction = 0;
@@ -7407,86 +7552,11 @@ VIELOTUS_CAPI_EXPORT int32_t vielotus_feed_backspace(void *session) {
         }
         if (s->postCommitBackspaceStep == 2 && s->impl.m_armedAfterSpace) {
             s->postCommitBackspaceStep = 0;
-            s->impl.m_armedAfterSpace = false;
-            if (s->impl.m_undoLiteralTailLen > 0) {
-                s->impl.m_tokenLen = s->impl.m_undoTokenLen;
-                for (int i = 0; i < s->impl.m_tokenLen; ++i) {
-                    s->impl.m_tokens[i] = s->impl.m_undoTokens[i];
-                }
-                s->impl.m_tone = s->impl.m_undoTone;
-                s->impl.m_lastToneKey = s->impl.m_undoLastToneKey;
-                s->impl.m_lastShapeKey = s->impl.m_undoLastShapeKey;
-                s->impl.m_literalTailLen = s->impl.m_undoLiteralTailLen - 1;
-                for (int i = 0; i < s->impl.m_literalTailLen; ++i) {
-                    s->impl.m_literalTail[i] = s->impl.m_undoLiteralTail[i];
-                }
-                s->impl.m_literalTail[s->impl.m_literalTailLen] = 0;
-                s->impl.m_literalLock = s->impl.m_undoLiteralLock;
-                s->impl.m_escapeLockTokenLen = s->impl.m_undoEscapeLockTokenLen;
-                if (s->impl.m_literalTailLen > 0 || s->impl.m_literalLock) {
-                    s->impl.m_classicOrVniEscape = s->impl.m_undoClassicOrVniEscape;
-                }
-                if (s->impl.m_literalTailLen > 0) {
-                    s->impl.m_telexToneEscape = s->impl.m_undoTelexToneEscape;
-                    s->impl.m_overflowLocked = s->impl.m_undoOverflowLocked;
-                }
-                s->impl.m_displayedLen = s->impl.composeOutputWord(s->impl.m_displayed, vielotus_win::kMaxWordTokens);
-                if (s->impl.m_literalTailLen > 0 || s->impl.m_literalLock) {
-                    s->impl.m_rawLen = (s->impl.m_undoRawLen > 0) ? (s->impl.m_undoRawLen - 1) : 0;
-                    for (int i = 0; i < s->impl.m_rawLen; ++i) {
-                        s->impl.m_rawWord[i] = s->impl.m_undoRawWord[i];
-                    }
-                    s->impl.m_rawWord[s->impl.m_rawLen] = 0;
-                } else {
-                    s->impl.rebuildCanonicalRawFromTokens();
-                }
-            } else {
-                s->impl.m_tokenLen = s->impl.m_undoTokenLen;
-                for (int i = 0; i < s->impl.m_tokenLen; ++i) {
-                    s->impl.m_tokens[i] = s->impl.m_undoTokens[i];
-                }
-                s->impl.m_tone = s->impl.m_undoTone;
-                int vStart = -1, vEnd = -1;
-                bool hasCoda = false;
-                s->impl.findVowelCluster(vStart, vEnd, hasCoda);
-                const int toneIdx = (s->impl.m_tone != 0) ? s->impl.resolveToneTargetIndex(vStart, vEnd, hasCoda) : -1;
-                const int poppedIdx = s->impl.m_tokenLen - 1;
-                s->impl.m_tokenLen = (s->impl.m_undoTokenLen > 1) ? (s->impl.m_undoTokenLen - 1) : 0;
-                int nvStart = -1, nvEnd = -1;
-                bool nhasCoda = false;
-                s->impl.findVowelCluster(nvStart, nvEnd, nhasCoda);
-                if (s->impl.m_tone != 0) {
-                    if (poppedIdx == toneIdx || nvStart == -1) {
-                        s->impl.m_tone = 0;
-                        s->impl.m_toneRetainedFromBackspace = false;
-                    } else {
-                        s->impl.m_toneRetainedFromBackspace = true;
-                    }
-                }
-                s->impl.m_lastToneKey = 0;
-                s->impl.m_lastShapeKey = 0;
-                if (s->impl.m_undoLiteralLock &&
-                    (s->impl.m_undoEscapeLockTokenLen == 0 || s->impl.m_tokenLen >= s->impl.m_undoEscapeLockTokenLen)) {
-                    s->impl.m_literalLock = true;
-                    s->impl.m_escapeLockTokenLen = s->impl.m_undoEscapeLockTokenLen;
-                    s->impl.m_classicOrVniEscape = s->impl.m_undoClassicOrVniEscape;
-                    s->impl.m_displayedLen = s->impl.composeOutputWord(s->impl.m_displayed, vielotus_win::kMaxWordTokens);
-                    s->impl.m_rawLen = (s->impl.m_undoRawLen > 0) ? (s->impl.m_undoRawLen - 1) : 0;
-                    for (int i = 0; i < s->impl.m_rawLen; ++i) {
-                        s->impl.m_rawWord[i] = s->impl.m_undoRawWord[i];
-                    }
-                    s->impl.m_rawWord[s->impl.m_rawLen] = 0;
-                } else {
-                    s->impl.rebuildCanonicalRawFromTokens();
-                    s->impl.m_suppressEnglishRestoreAfterBackspace = s->impl.hasVietnameseTransformation();
-                    s->impl.m_displayedLen = s->impl.composeOutputWord(s->impl.m_displayed, vielotus_win::kMaxWordTokens);
-                }
-            }
-            s->impl.m_lastBackspaces = 1;
-            s->impl.m_lastTextUtf8[0] = '\0';
-            s->lastAction = 2;
+            s->impl.restoreArmedAfterSpaceWord();
+            int32_t act = s->impl.feedBackspace();
+            s->lastAction = act;
             s->syncStrings();
-            return 2;
+            return act;
         }
         s->postCommitBackspaceStep = 0;
         s->impl.m_armedAfterSpace = false;
@@ -7495,6 +7565,9 @@ VIELOTUS_CAPI_EXPORT int32_t vielotus_feed_backspace(void *session) {
         return 0;
     }
     int32_t act = s->impl.feedBackspace();
+    if (s->impl.m_displayedLen == 0 && s->impl.m_armedAfterSpace) {
+        s->postCommitBackspaceStep = 1;
+    }
     s->lastAction = act;
     s->syncStrings();
     return act;
@@ -7573,11 +7646,11 @@ VIELOTUS_CAPI_EXPORT void vielotus_sync_armed_word(void *session, const char *be
 }
 
 VIELOTUS_CAPI_EXPORT const char *vielotus_get_version(void) {
-    return "2.1.6";
+    return "2.1.7";
 }
 
 VIELOTUS_CAPI_EXPORT const char *vielotus_get_build_stamp(void) {
-    return "2.1.6-r30 (PureTSF+DirectMode+DisplayAttrNoUL+WOW64+AppContainerPrefs+LangHud)";
+    return "2.1.7-r31 (PureTSF+DirectMode+DisplayAttrNoUL+WOW64+AppContainerPrefs+LangHud)";
 }
 
 VIELOTUS_CAPI_EXPORT void vielotus_set_typing_language(void *session, int32_t language) {

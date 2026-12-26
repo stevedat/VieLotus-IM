@@ -14,6 +14,7 @@
 #include <tlhelp32.h>
 #include <string>
 #include <vector>
+#include "TsfGameGuardLogic.h"
 
 namespace vielotus_win_installer {
 
@@ -21,59 +22,198 @@ struct ConflictingImeInfo {
     DWORD pid{0};
     std::wstring exeName{};
     std::wstring displayName{};
+    bool isElevated{false};
 };
 
-inline const wchar_t *ResolveConflictingImeDisplayName(const std::wstring &lowerExe) {
-    struct Entry {
-        const wchar_t *exeLower;
-        const wchar_t *label;
-    };
-    static constexpr Entry kKnownHookImes[] = {
-        { L"unikeynt.exe",   L"UniKey" },
-        { L"unikey.exe",     L"UniKey" },
-        { L"unikeyvista.exe",L"UniKey" },
-        { L"evkey64.exe",    L"EVKey" },
-        { L"evkey32.exe",    L"EVKey" },
-        { L"evkey.exe",      L"EVKey" },
-        { L"openkey64.exe",  L"OpenKey" },
-        { L"openkey32.exe",  L"OpenKey" },
-        { L"openkey.exe",    L"OpenKey" },
-        { L"gotiengviet.exe",L"GoTiengViet" },
-        { L"vietkey.exe",    L"VietKey" },
-        { L"vntyper.exe",    L"VNTyper" },
-    };
-    for (const auto &entry : kKnownHookImes) {
-        if (lowerExe == entry.exeLower) {
-            return entry.label;
+struct CloseConflictingImesResult {
+    bool allClosed{true};
+    bool anyElevatedRemaining{false};
+    std::vector<ConflictingImeInfo> remaining{};
+};
+
+struct StartupConflictEntry {
+    HKEY root{nullptr};
+    std::wstring subKey{};
+    std::wstring valueName{};
+    std::wstring command{};
+    std::wstring displayName{};
+    bool isShortcutFile{false};
+};
+
+inline bool IsCurrentProcessMediumOrHigherIl() {
+    HANDLE hToken = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken) || !hToken) {
+        return false;
+    }
+    DWORD isAppContainer = 0;
+    DWORD cbAc = sizeof(isAppContainer);
+    if (GetTokenInformation(hToken, TokenIsAppContainer, &isAppContainer, cbAc, &cbAc) && isAppContainer != 0) {
+        CloseHandle(hToken);
+        return false;
+    }
+    BYTE buf[128]{};
+    DWORD cbLen = 0;
+    bool mediumOrHigher = true;
+    if (GetTokenInformation(hToken, TokenIntegrityLevel, buf, sizeof(buf), &cbLen)) {
+        auto *til = reinterpret_cast<TOKEN_MANDATORY_LABEL *>(buf);
+        if (til && til->Label.Sid && IsValidSid(til->Label.Sid)) {
+            const PUCHAR subCount = GetSidSubAuthorityCount(til->Label.Sid);
+            if (subCount && *subCount > 0) {
+                const DWORD rid = *GetSidSubAuthority(til->Label.Sid, static_cast<DWORD>(*subCount - 1));
+                mediumOrHigher = (rid >= SECURITY_MANDATORY_MEDIUM_RID);
+            }
         }
     }
-    return nullptr;
+    CloseHandle(hToken);
+    return mediumOrHigher;
+}
+
+inline bool IsProcessElevatedByPid(DWORD pid) {
+    HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!hProc) {
+        // ERROR_ACCESS_DENIED usually indicates an elevated/protected process when caller is Medium-IL.
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    }
+    HANDLE hToken = nullptr;
+    bool elevated = false;
+    if (OpenProcessToken(hProc, TOKEN_QUERY, &hToken) && hToken) {
+        TOKEN_ELEVATION te{};
+        DWORD cb = sizeof(te);
+        if (GetTokenInformation(hToken, TokenElevation, &te, sizeof(te), &cb)) {
+            elevated = (te.TokenIsElevated != 0);
+        }
+        CloseHandle(hToken);
+    }
+    CloseHandle(hProc);
+    return elevated;
+}
+
+inline const wchar_t *ResolveConflictingImeDisplayName(const std::wstring &lowerExe) {
+    return vielotus_tsf_guard::ResolveConflictingHookImeDisplayNameW(lowerExe.c_str());
 }
 
 inline std::vector<ConflictingImeInfo> DetectConflictingHookImes() {
     std::vector<ConflictingImeInfo> found;
+    if (!vielotus_tsf_guard::ShouldDetectCompetingImesInProcess(IsCurrentProcessMediumOrHigherIl())) {
+        return found;
+    }
     HANDLE hSnap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (hSnap == INVALID_HANDLE_VALUE) {
         return found;
     }
+    const DWORD selfPid = GetCurrentProcessId();
     PROCESSENTRY32W pe{};
     pe.dwSize = sizeof(pe);
     if (Process32FirstW(hSnap, &pe)) {
         do {
-            std::wstring lowerExe(pe.szExeFile);
-            for (WCHAR &ch : lowerExe) {
-                if (ch >= L'A' && ch <= L'Z') {
-                    ch = static_cast<WCHAR>(ch + (L'a' - L'A'));
-                }
+            if (pe.th32ProcessID == selfPid) {
+                continue;
             }
-            const wchar_t *label = ResolveConflictingImeDisplayName(lowerExe);
+            const wchar_t *label = vielotus_tsf_guard::ResolveConflictingHookImeDisplayNameW(pe.szExeFile);
             if (label) {
-                found.push_back(ConflictingImeInfo{pe.th32ProcessID, pe.szExeFile, label});
+                const bool elevated = IsProcessElevatedByPid(pe.th32ProcessID);
+                found.push_back(ConflictingImeInfo{pe.th32ProcessID, pe.szExeFile, label, elevated});
             }
         } while (Process32NextW(hSnap, &pe));
     }
     CloseHandle(hSnap);
     return found;
+}
+
+inline std::wstring ExtractExeNameFromCommandLine(const std::wstring &cmd) {
+    size_t i = 0;
+    while (i < cmd.size() && (cmd[i] == L' ' || cmd[i] == L'\t')) ++i;
+    if (i >= cmd.size()) return L"";
+    std::wstring pathPart;
+    if (cmd[i] == L'"') {
+        size_t endQ = cmd.find(L'"', i + 1);
+        pathPart = (endQ != std::wstring::npos) ? cmd.substr(i + 1, endQ - i - 1) : cmd.substr(i + 1);
+    } else {
+        size_t exePos = cmd.find(L".exe", i);
+        size_t exePosUpper = cmd.find(L".EXE", i);
+        size_t chosen = (exePos != std::wstring::npos && (exePosUpper == std::wstring::npos || exePos < exePosUpper)) ? exePos : exePosUpper;
+        if (chosen != std::wstring::npos) {
+            pathPart = cmd.substr(i, (chosen + 4) - i);
+        } else {
+            size_t sp = cmd.find(L' ', i);
+            pathPart = (sp != std::wstring::npos) ? cmd.substr(i, sp - i) : cmd.substr(i);
+        }
+    }
+    size_t slash = pathPart.find_last_of(L"\\/");
+    return (slash != std::wstring::npos) ? pathPart.substr(slash + 1) : pathPart;
+}
+
+inline std::vector<StartupConflictEntry> DetectConflictingStartupEntries() {
+    std::vector<StartupConflictEntry> found;
+    auto scanRunKey = [&](HKEY root, const wchar_t *subKey, REGSAM wowFlag) {
+        HKEY hKey = nullptr;
+        if (RegOpenKeyExW(root, subKey, 0, KEY_READ | wowFlag, &hKey) != ERROR_SUCCESS || !hKey) {
+            return;
+        }
+        WCHAR valName[512]{};
+        WCHAR valData[2048]{};
+        for (DWORD idx = 0; ; ++idx) {
+            DWORD nameLen = static_cast<DWORD>(sizeof(valName) / sizeof(valName[0]));
+            DWORD dataLen = static_cast<DWORD>(sizeof(valData));
+            DWORD type = 0;
+            LSTATUS st = RegEnumValueW(hKey, idx, valName, &nameLen, nullptr, &type, reinterpret_cast<LPBYTE>(valData), &dataLen);
+            if (st != ERROR_SUCCESS) break;
+            if (type != REG_SZ && type != REG_EXPAND_SZ) continue;
+            valData[(sizeof(valData) / sizeof(valData[0])) - 1] = L'\0';
+            std::wstring exe = ExtractExeNameFromCommandLine(valData);
+            const wchar_t *label = vielotus_tsf_guard::ResolveConflictingHookImeDisplayNameW(exe.c_str());
+            if (label) {
+                found.push_back(StartupConflictEntry{root, subKey, valName, valData, label, false});
+            }
+        }
+        RegCloseKey(hKey);
+    };
+    scanRunKey(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0);
+    scanRunKey(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", KEY_WOW64_64KEY);
+    scanRunKey(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", KEY_WOW64_32KEY);
+
+    auto scanStartupFolder = [&](int csidl) {
+        WCHAR dir[MAX_PATH]{};
+        if (!SUCCEEDED(SHGetFolderPathW(nullptr, csidl, nullptr, 0, dir))) return;
+        std::wstring pattern = std::wstring(dir) + L"\\*.lnk";
+        WIN32_FIND_DATAW fd{};
+        HANDLE hFind = FindFirstFileW(pattern.c_str(), &fd);
+        if (hFind == INVALID_HANDLE_VALUE) return;
+        do {
+            std::wstring fname(fd.cFileName);
+            std::wstring pseudoExe = fname.substr(0, fname.size() >= 4 ? fname.size() - 4 : fname.size()) + L".exe";
+            const wchar_t *label = vielotus_tsf_guard::ResolveConflictingHookImeDisplayNameW(pseudoExe.c_str());
+            if (label) {
+                found.push_back(StartupConflictEntry{
+                    nullptr, dir, fname, std::wstring(dir) + L"\\" + fname, label, true
+                });
+            }
+        } while (FindNextFileW(hFind, &fd));
+        FindClose(hFind);
+    };
+    scanStartupFolder(CSIDL_STARTUP);
+    scanStartupFolder(CSIDL_COMMON_STARTUP);
+    return found;
+}
+
+inline std::wstring FormatConflictingStartupNames(const std::vector<StartupConflictEntry> &items) {
+    std::vector<std::wstring> uniqueNames;
+    for (const auto &item : items) {
+        bool dup = false;
+        for (const auto &u : uniqueNames) {
+            if (u == item.displayName) {
+                dup = true;
+                break;
+            }
+        }
+        if (!dup) uniqueNames.push_back(item.displayName);
+    }
+    std::wstring joined;
+    for (size_t i = 0; i < uniqueNames.size(); ++i) {
+        if (i > 0) joined += L", ";
+        joined += uniqueNames[i];
+    }
+    return joined;
 }
 
 inline std::wstring FormatConflictingImeNames(const std::vector<ConflictingImeInfo> &items) {
@@ -98,8 +238,18 @@ inline std::wstring FormatConflictingImeNames(const std::vector<ConflictingImeIn
     return joined;
 }
 
-inline bool CloseConflictingHookImes(const std::vector<ConflictingImeInfo> &items) {
-    if (items.empty()) return true;
+inline bool IsAnyConflictingImeElevated(const std::vector<ConflictingImeInfo> &items) {
+    for (const auto &item : items) {
+        if (item.isElevated) return true;
+    }
+    return false;
+}
+
+inline CloseConflictingImesResult CloseConflictingHookImesDetailed(const std::vector<ConflictingImeInfo> &items) {
+    CloseConflictingImesResult result{};
+    if (items.empty()) {
+        return result;
+    }
     struct EnumCtx {
         const std::vector<ConflictingImeInfo> *list;
         static BOOL CALLBACK EnumProc(HWND hwnd, LPARAM lp) {
@@ -116,19 +266,34 @@ inline bool CloseConflictingHookImes(const std::vector<ConflictingImeInfo> &item
         }
     } ctx{&items};
 
+    // Gracefully request closure via WM_CLOSE only (never force-kill another user's IME silently).
     EnumWindows(&EnumCtx::EnumProc, reinterpret_cast<LPARAM>(&ctx));
 
-    // Gracefully request closure via WM_CLOSE only (never force-kill other processes).
-    Sleep(500);
-    auto remaining = DetectConflictingHookImes();
-    for (const auto &item : items) {
-        for (const auto &rem : remaining) {
-            if (rem.pid == item.pid) {
-                return false;
+    for (int attempt = 0; attempt < 10; ++attempt) {
+        Sleep(100);
+        auto current = DetectConflictingHookImes();
+        result.remaining.clear();
+        for (const auto &item : items) {
+            for (const auto &cur : current) {
+                if (cur.pid == item.pid) {
+                    result.remaining.push_back(cur);
+                    break;
+                }
             }
         }
+        if (result.remaining.empty()) {
+            result.allClosed = true;
+            result.anyElevatedRemaining = false;
+            return result;
+        }
     }
-    return true;
+    result.allClosed = false;
+    result.anyElevatedRemaining = IsAnyConflictingImeElevated(result.remaining);
+    return result;
+}
+
+inline bool CloseConflictingHookImes(const std::vector<ConflictingImeInfo> &items) {
+    return CloseConflictingHookImesDetailed(items).allClosed;
 }
 
 inline bool GrantAppContainerReadExecuteAcl(const std::wstring &targetPath) {
@@ -429,7 +594,7 @@ inline void RegisterWindowsInstalledAppAndShortcuts(const std::wstring &installD
             nullptr
         ) == ERROR_SUCCESS && hKey) {
         static const WCHAR kDisplayName[] = L"SenBoard";
-        static const WCHAR kDisplayVersion[] = L"2.1.6";
+        static const WCHAR kDisplayVersion[] = L"2.1.7";
         static const WCHAR kPublisher[] = L"SenBoard";
         static const WCHAR kUrlInfo[] = L"https://senboard.app";
 

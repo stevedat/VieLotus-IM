@@ -30,7 +30,7 @@ fi
 CL_TOP_VER="$(head -n 1 "${DEB_SRC_DIR}/changelog" 2>/dev/null | sed -E 's/^vielotus \(([^)]+)\).*/\1/' || true)"
 DEFAULT_VER="${CL_TOP_VER%-*}"
 DEFAULT_REV="${CL_TOP_VER##*-}"
-[ -z "${DEFAULT_VER}" ] && DEFAULT_VER="2.1.6+dfsg"
+[ -z "${DEFAULT_VER}" ] && DEFAULT_VER="2.1.7+dfsg"
 [ -z "${DEFAULT_REV}" ] || [ "${DEFAULT_REV}" = "${CL_TOP_VER}" ] && DEFAULT_REV="1"
 
 VERSION="${1:-${DEFAULT_VER}}"

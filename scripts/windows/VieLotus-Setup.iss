@@ -1,4 +1,4 @@
-; ============================================================================
+﻿; ============================================================================
 ; SenBoard (Powered by VieLotus Engine) - Clean Native Windows Installer (Inno Setup 6)
 ; Produces: VieLotus-Setup-x64.exe & VieLotus-Setup-arm64.exe
 ; Bundles:
@@ -9,7 +9,7 @@
 
 #define MyAppName "SenBoard (Powered by VieLotus Engine)"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.1.6"
+  #define MyAppVersion "2.1.7"
 #endif
 #ifndef MyAppArch
   #define MyAppArch "x64"
@@ -84,6 +84,8 @@ Source: "assets\*.png"; DestDir: "{app}\assets"; Flags: ignoreversion
 Filename: "{app}\VieLotusSettings.exe"; Parameters: "--register-tsf"; Flags: waituntilterminated
 ; Activate SenBoard Telex/VNI profiles in the logged-in user's Windows Language Bar (Win + Space)
 Filename: "{app}\VieLotusSettings.exe"; Parameters: "--activate"; Flags: runasoriginaluser waituntilterminated
+; Warn and offer 1-click safe exit if competing hook-based IMEs (UniKey, EVKey, etc.) are running (skipped when silent)
+Filename: "{app}\VieLotusSettings.exe"; Parameters: "--check-conflicts"; Flags: runasoriginaluser waituntilterminated skipifsilent
 ; Open Settings UI after interactive install (skipped during silent /VERYSILENT install)
 Filename: "{app}\VieLotusSettings.exe"; Parameters: "--settings"; Description: "Mở bảng Cài đặt SenBoard (VieLotus Engine)"; Flags: postinstall nowait skipifsilent runasoriginaluser
 

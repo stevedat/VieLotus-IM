@@ -192,4 +192,116 @@ final class PeerIssueRegressionTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: freshFile.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: symlinkTarget.path))
     }
+
+    /// Drives a full stream with `<` as Backspace through `InputSessionManager`.
+    private static func driveTextWithBackspace(
+        _ session: InputSessionManager,
+        input: String,
+        smartBilingual: Bool = true
+    ) -> String {
+        var screen: [UInt16] = []
+        let isVni = (session.inputMethod == .vni)
+        let applyAction: (SessionAction, Character?) -> Void = { act, fallbackChar in
+            switch act {
+            case .replace(let bs, let text):
+                if bs > 0 && bs <= screen.count { screen.removeLast(bs) }
+                screen.append(contentsOf: text.utf16)
+            case .commit(let bs, let text, _):
+                if bs > 0 && bs <= screen.count { screen.removeLast(bs) }
+                screen.append(contentsOf: text.utf16)
+            case .passThrough:
+                if let fc = fallbackChar {
+                    screen.append(contentsOf: String(fc).utf16)
+                }
+            case .consumed, .reset:
+                break
+            }
+        }
+
+        for ch in input {
+            if ch == "<" {
+                let act = session.handleBackspace()
+                switch act {
+                case .replace(let bs, let text):
+                    if bs > 0 && bs <= screen.count { screen.removeLast(bs) }
+                    screen.append(contentsOf: text.utf16)
+                case .reset, .passThrough:
+                    if !screen.isEmpty { screen.removeLast() }
+                case .commit(let bs, let text, _):
+                    if bs > 0 && bs <= screen.count { screen.removeLast(bs) }
+                    screen.append(contentsOf: text.utf16)
+                case .consumed:
+                    break
+                }
+                continue
+            }
+            let isWordChar = ch.isLetter || (isVni && ch.isASCII && ch.isNumber && session.isComposing)
+            if !isWordChar {
+                let act = session.commitWord(
+                    smartBilingualEnabled: smartBilingual,
+                    boundaryChar: ch
+                )
+                applyAction(act, nil)
+                screen.append(contentsOf: String(ch).utf16)
+            } else {
+                let act = session.handleCharacter(ch)
+                applyAction(act, ch)
+            }
+        }
+        if session.isComposing {
+            let act = session.commitWord(smartBilingualEnabled: smartBilingual, boundaryChar: nil)
+            applyAction(act, nil)
+        }
+        return String(utf16CodeUnits: screen, count: screen.count)
+    }
+
+    func testPostSpaceEnglishSuffixDoesNotResurrectRejectedVietnamese() {
+        // wingosen #248: `down` + Space + BS + `s` must produce `downs`, never `dớn`,
+        // while incomplete/Vietnamese words still reopen cleanly after Space + BS.
+        let cases: [(name: String, inline: Bool, input: String, expected: String)] = [
+            ("down + s (inline ON)", true, "down <s ", "downs "),
+            ("down + s (inline OFF)", false, "down <s ", "downs "),
+            ("test + s (inline ON)", true, "test <s ", "tests "),
+            ("list + s (inline ON)", true, "list <s ", "lists "),
+            ("post + s (inline ON)", true, "post <s ", "posts "),
+            ("nguoif + w still recovers Vietnamese", true, "nguoif <w ", "người "),
+            ("viet + ej still recovers Vietnamese", true, "viet <ej ", "việt "),
+            ("ddaay + s still modifies Vietnamese", true, "ddaay <s ", "đấy "),
+        ]
+        for tc in cases {
+            let session = InputSessionManager()
+            session.setGrammarProfile(.senFlex)
+            session.setInputMethod(.telex)
+            session.setSmartBilingualEnabled(true)
+            session.inlineBilingualEnabled = tc.inline
+            let actual = Self.driveTextWithBackspace(session, input: tc.input, smartBilingual: true)
+            XCTAssertEqual(actual, tc.expected, "Failed case '\(tc.name)'")
+        }
+    }
+
+    func testPostSpaceAccidentalToneRearmAfterBackspace() {
+        // VietTelex #227: typing Space too early, typing a stray tone key (`s`/`f`), then pressing
+        // Backspace twice and retyping the tone key must re-arm the prior Vietnamese word.
+        let cases: [(name: String, input: String, expected: String)] = [
+            ("thaay + Space + s + BS + BS + s -> thấy", "thaay s<<s ", "thấy "),
+            ("nhuw + Space + f + BS + BS + f -> nhừ", "nhuw f<<f ", "nhừ "),
+            ("thaay + Space + sx + BS*3 + s -> thấy", "thaay sx<<<s ", "thấy "),
+            ("3-char next word does not re-arm prior word", "thaay abc<<<<s ", "thâys "),
+        ]
+        for tc in cases {
+            let session = InputSessionManager()
+            session.setGrammarProfile(.senFlex)
+            session.setInputMethod(.telex)
+            session.setSmartBilingualEnabled(true)
+            session.inlineBilingualEnabled = true
+            let actual = Self.driveTextWithBackspace(session, input: tc.input, smartBilingual: true)
+            XCTAssertEqual(actual, tc.expected, "Failed case '\(tc.name)'")
+        }
+    }
+
+    func testOfficeCommunSearchClassifiedAsBrowser() {
+        // VietTelex #226: WebKit-based browser `com.officecommun.search` must route as a browser app.
+        XCTAssertTrue(ClientAdapter.isBrowserApp(bundleIdentifier: "com.officecommun.search"))
+        XCTAssertTrue(ClientAdapter.isBrowserApp(bundleIdentifier: "COM.OFFICECOMMUN.SEARCH"))
+    }
 }

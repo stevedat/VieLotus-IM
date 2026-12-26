@@ -279,6 +279,7 @@ STDMETHODIMP CLangBarItemButton::GetTooltipString(BSTR *pbstrToolTip) {
     try {
     if (m_pOwner) {
         m_pOwner->SyncPreferencesIfStale(true, false);
+        m_pOwner->RefreshCompetingImeStatus(false);
     }
     const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(LoadUiLanguagePref());
     std::wstring tip = L"SenBoard: ";
@@ -290,23 +291,56 @@ STDMETHODIMP CLangBarItemButton::GetTooltipString(BSTR *pbstrToolTip) {
     } else if (m_typingLanguage != 6u && m_latinAutoAccent) {
         tip += L" (Auto-Accent)";
     }
+    if (m_pOwner && m_pOwner->HasCompetingIme()) {
+        tip += L"\n\u26A0 ";
+        const std::wstring names = m_pOwner->GetCompetingImeNames();
+        if (m_pOwner->IsAutoYieldedForConflict()) {
+            tip += win_l10n::ReplacePlaceholders(
+                win_l10n::TrKey(
+                    uiLang,
+                    L"\u0110ang t\u1EA1m nh\u01B0\u1EDDng {0}",
+                    L"Auto-yielding to {0}"
+                ),
+                names
+            );
+        } else {
+            tip += win_l10n::ReplacePlaceholders(
+                win_l10n::TrKey(
+                    uiLang,
+                    L"\u0110ang ch\u1EA1y {0} (c\u00F3 th\u1EC3 xung \u0111\u1ED9t)",
+                    L"{0} running (possible conflict)"
+                ),
+                names
+            );
+        }
+    } else if (m_pOwner && m_pOwner->IsUserPausedInProcess()) {
+        tip += win_l10n::TrKey(
+            uiLang,
+            L"\n(\u0110\u00E3 t\u1EA1m d\u1EEBng trong \u1EE9ng d\u1EE5ng n\u00E0y)",
+            L"\n(Paused in this app)"
+        );
+    }
     tip += L"\n";
     const uint32_t normMask = NormalizeEnabledLanguagesMask(m_enabledLanguagesMask) | (1u << NormalizeTypingLanguage(m_typingLanguage));
     const uint32_t hkMode = m_pOwner ? m_pOwner->GetToggleHotkeyMode() : m_toggleHotkeyMode;
     if (vielotus_tsf_guard::HasMultipleEnabledLanguages(normMask) && hkMode != 1u) {
         const wchar_t *hkName = win_l10n::StrToggleHotkeyPill(uiLang, hkMode);
-        tip += win_l10n::TrKey(uiLang, L"B\u1EA5m tr\u00E1i / ", L"Left-click / ");
+        tip += win_l10n::TrKey(
+            uiLang,
+            L"B\u1EA5m: Menu & C\u00E0i \u0111\u1EB7t \u2022 ",
+            L"Click: Menu & Settings \u2022 "
+        );
         tip += hkName;
         tip += win_l10n::TrKey(
             uiLang,
-            L": \u0111\u1ED5i ng\u00F4n ng\u1EEF \u2022 B\u1EA5m ph\u1EA3i: Menu & C\u00E0i \u0111\u1EB7t",
-            L": switch language \u2022 Right-click: Menu & Settings"
+            L": \u0111\u1ED5i ng\u00F4n ng\u1EEF",
+            L": switch language"
         );
     } else {
         tip += win_l10n::TrKey(
             uiLang,
-            L"B\u1EA5m tr\u00E1i: \u0111\u1ED5i ng\u00F4n ng\u1EEF \u2022 B\u1EA5m ph\u1EA3i: Menu & C\u00E0i \u0111\u1EB7t",
-            L"Left-click: switch language \u2022 Right-click: Menu & Settings"
+            L"B\u1EA5m: Menu & C\u00E0i \u0111\u1EB7t (Ng\u00F4n ng\u1EEF, Telex/VNI)",
+            L"Click: Menu & Settings (Language, Telex/VNI)"
         );
     }
     *pbstrToolTip = SysAllocString(tip.c_str());
@@ -324,10 +358,38 @@ static void PopulateLangMenuEntries(
     bool smartBilingual,
     bool latinAutoAccent,
     uint32_t toggleHotkeyMode,
+    bool hasConflict,
+    const std::wstring &competingNames,
+    bool isPaused,
+    bool isAutoYielded,
     win_l10n::UiLang uiLang,
     AddItemFn &&addItem,
     AddSepFn &&addSep
 ) {
+    bool addedConflictSection = false;
+    if (hasConflict) {
+        std::wstring resolveLabel = win_l10n::ReplacePlaceholders(
+            win_l10n::TrKey(
+                uiLang,
+                L"\u26A0 {0} \u0111ang ch\u1EA1y \u2014 T\u1EAFt ngay",
+                L"\u26A0 {0} running \u2014 Close now"
+            ),
+            competingNames
+        );
+        addItem(vielotus_tsf_guard::kLangBarCmdResolveConflict, false, false, resolveLabel.c_str());
+        addedConflictSection = true;
+    }
+    if (hasConflict || isPaused || isAutoYielded) {
+        const bool currentlyPaused = isPaused || isAutoYielded;
+        const wchar_t *pauseLabel = currentlyPaused
+            ? win_l10n::TrKey(uiLang, L"Ti\u1EBFp t\u1EE5c SenBoard", L"Resume SenBoard")
+            : win_l10n::TrKey(uiLang, L"T\u1EA1m d\u1EEBng SenBoard", L"Pause SenBoard");
+        addItem(vielotus_tsf_guard::kLangBarCmdTogglePause, false, false, pauseLabel);
+        addedConflictSection = true;
+    }
+    if (addedConflictSection) {
+        addSep();
+    }
     const uint32_t mask = NormalizeEnabledLanguagesMask(enabledMask) | (1u << NormalizeTypingLanguage(activeLang));
     for (uint32_t i = 0u; i < 8u; ++i) {
         if ((mask & (1u << i)) == 0u) continue;
@@ -349,9 +411,9 @@ static void PopulateLangMenuEntries(
     }
     addSep();
     if (activeLang == 0u) {
+        addItem(vielotus_tsf_guard::kLangBarCmdSmartBilingual, smartBilingual, false, win_l10n::StrSmartBilingualTitle(uiLang));
         addItem(vielotus_tsf_guard::kLangBarCmdTelex, !isVni, true, L"Telex");
         addItem(vielotus_tsf_guard::kLangBarCmdVni, isVni, true, L"VNI");
-        addItem(vielotus_tsf_guard::kLangBarCmdSmartBilingual, smartBilingual, false, win_l10n::StrSmartBilingualTitle(uiLang));
         addSep();
     } else if (activeLang != 6u) {
         const wchar_t *toggleLabel = (activeLang == 1u)
@@ -369,15 +431,7 @@ STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click, POINT pt, const RECT 
     try {
     m_pOwner->SyncPreferencesIfStale(true, true);
 
-    if (click == TF_LBI_CLK_LEFT) {
-        if (m_pOwner) {
-            m_pOwner->CycleNextLanguageFromUi(nullptr);
-        }
-        Release();
-        return S_OK;
-    }
-
-    if (click == TF_LBI_CLK_RIGHT && m_pOwner) {
+    if ((click == TF_LBI_CLK_LEFT || click == TF_LBI_CLK_RIGHT) && m_pOwner) {
         HWND hwndOwner = m_pOwner->GetFocusedContextWindow();
         if (!hwndOwner || !IsWindow(hwndOwner)) {
             hwndOwner = GetForegroundWindow();
@@ -393,6 +447,7 @@ STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click, POINT pt, const RECT 
             return S_OK;
         }
 
+        m_pOwner->RefreshCompetingImeStatus(true);
         const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(LoadUiLanguagePref());
         const uint32_t activeLang = m_pOwner->GetTypingLanguage();
         PopulateLangMenuEntries(
@@ -402,6 +457,10 @@ STDMETHODIMP CLangBarItemButton::OnClick(TfLBIClick click, POINT pt, const RECT 
             m_pOwner->IsSmartBilingual(),
             m_pOwner->IsLatinAutoAccent(),
             m_pOwner->GetToggleHotkeyMode(),
+            m_pOwner->HasCompetingIme(),
+            m_pOwner->GetCompetingImeNames(),
+            m_pOwner->IsUserPausedInProcess(),
+            m_pOwner->IsAutoYieldedForConflict(),
             uiLang,
             [hMenu](UINT cmdId, bool checked, bool /*isRadio*/, const wchar_t *label) {
                 AppendMenuW(hMenu, MF_STRING | (checked ? MF_CHECKED : MF_UNCHECKED), cmdId, label);
@@ -443,6 +502,7 @@ STDMETHODIMP CLangBarItemButton::InitMenu(ITfMenu *pMenu) {
     try {
     if (m_pOwner) {
         m_pOwner->SyncPreferencesIfStale(true, false);
+        m_pOwner->RefreshCompetingImeStatus(true);
     }
 
     const win_l10n::UiLang uiLang = win_l10n::ResolveUiLanguage(LoadUiLanguagePref());
@@ -452,6 +512,10 @@ STDMETHODIMP CLangBarItemButton::InitMenu(ITfMenu *pMenu) {
     const bool smartBilingual = m_pOwner ? m_pOwner->IsSmartBilingual() : m_smartBilingual;
     const bool latinAutoAccent = m_pOwner ? m_pOwner->IsLatinAutoAccent() : m_latinAutoAccent;
     const uint32_t toggleHotkeyMode = m_pOwner ? m_pOwner->GetToggleHotkeyMode() : m_toggleHotkeyMode;
+    const bool hasConflict = m_pOwner ? m_pOwner->HasCompetingIme() : false;
+    const std::wstring competingNames = m_pOwner ? m_pOwner->GetCompetingImeNames() : std::wstring{};
+    const bool isPaused = m_pOwner ? m_pOwner->IsUserPausedInProcess() : false;
+    const bool isAutoYielded = m_pOwner ? m_pOwner->IsAutoYieldedForConflict() : false;
 
     PopulateLangMenuEntries(
         activeLang,
@@ -460,6 +524,10 @@ STDMETHODIMP CLangBarItemButton::InitMenu(ITfMenu *pMenu) {
         smartBilingual,
         latinAutoAccent,
         toggleHotkeyMode,
+        hasConflict,
+        competingNames,
+        isPaused,
+        isAutoYielded,
         uiLang,
         [pMenu](UINT cmdId, bool checked, bool isRadio, const wchar_t *label) {
             const DWORD checkFlag = checked ? (isRadio ? TF_LBMENUF_RADIOCHECKED : TF_LBMENUF_CHECKED) : 0u;

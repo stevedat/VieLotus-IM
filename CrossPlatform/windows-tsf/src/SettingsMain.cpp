@@ -556,24 +556,12 @@ static void ExecuteWizardInstallSteps(SetupWizardState *st) {
     AppendWizardLog(st->hLogEdit, L"[2/4] \u2713 \u0110\u00E3 tri\u1EC3n khai VieLotusTIP.dll (Pure TSF 64-bit) & VieLotusSettings.exe.\r\n");
     AppendWizardLog(st->hLogEdit, L"[3/4] \u2713 \u0110\u00E3 \u0111\u0103ng k\u00FD Windows Installed Apps (Add/Remove Programs) & Start Menu.\r\n");
 
-    auto conflicts = vielotus_win_installer::DetectConflictingHookImes();
-    if (!conflicts.empty()) {
-        std::wstring names = vielotus_win_installer::FormatConflictingImeNames(conflicts);
-        std::wstring warnLine = L"[!] Ph\u00E1t hi\u1EC7n b\u1ED9 g\u00F5 kh\u00E1c (" + names + L") \u0111ang ch\u1EA1y n\u1EC1n c\u00F3 th\u1EC3 g\u00E2y xung \u0111\u1ED9t ph\u00EDm v\u1EDBi SenBoard.\r\n";
-        AppendWizardLog(st->hLogEdit, warnLine.c_str());
-        std::wstring prompt =
-            L"M\u00E1y t\u00EDnh \u0111ang ch\u1EA1y " + names +
-            L". Hai b\u1ED9 g\u00F5 b\u1EADt c\u00F9ng l\u00FAc s\u1EBD b\u1ECB l\u1EB7p ch\u1EEF ho\u1EB7c m\u1EA5t d\u1EA5u.\n\n"
-            L"B\u1EA1n c\u00F3 mu\u1ED1n \u0111\u00F3ng " + names + L" \u0111\u1EC3 d\u00F9ng SenBoard \u1ED5n \u0111\u1ECBnh kh\u00F4ng?";
-        if (MessageBoxW(st->hWnd, prompt.c_str(), L"SenBoard \u2014 Tr\u00E1nh xung \u0111\u1ED9t b\u1ED9 g\u00F5", MB_YESNO | MB_ICONWARNING) == IDYES) {
-            if (vielotus_win_installer::CloseConflictingHookImes(conflicts)) {
-                std::wstring closedLine = L"    \u2713 \u0110\u00E3 \u0111\u00F3ng " + names + L" an to\u00E0n.\r\n";
-                AppendWizardLog(st->hLogEdit, closedLine.c_str());
-            } else {
-                std::wstring manualLine = L"    [!] Vui l\u00F2ng tho\u00E1t " + names + L" t\u1EEB khay h\u1EC7 th\u1ED1ng (System Tray) \u0111\u1EC3 tr\u00E1nh xung \u0111\u1ED9t.\r\n";
-                AppendWizardLog(st->hLogEdit, manualLine.c_str());
-            }
-        }
+    VieLotusWindowsPrefs wizPrefs{};
+    LoadVieLotusPrefs(wizPrefs);
+    std::wstring conflictLog;
+    RunConflictResolutionPrompt(st->hWnd, wizPrefs.uiLanguage, true, &conflictLog);
+    if (!conflictLog.empty()) {
+        AppendWizardLog(st->hLogEdit, conflictLog.c_str());
     }
 
     AppendWizardLog(st->hLogEdit, L"[4/4] \u0110ang d\u1ECDn d\u1EB9p b\u00E0n ph\u00EDm th\u1EEBa v\u00E0 k\u00EDch ho\u1EA1t TSF \"SenBoard\" cho phi\u00EAn ng\u01B0\u1EDDi d\u00F9ng...\r\n");
@@ -621,7 +609,7 @@ static LRESULT CALLBACK SetupWizardWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
 
         st->hTitle = CreateWindowExW(
             0, L"STATIC",
-            L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t SenBoard v2.1.6",
+            L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t SenBoard v2.1.7",
             WS_CHILD | WS_VISIBLE,
             pad, pad, w, static_cast<int>(28 * s),
             hwnd, nullptr, cs->hInstance, nullptr
@@ -756,7 +744,7 @@ static bool RunInteractiveSetupWizard(HINSTANCE hInstance, bool &outOpenSettings
     HWND hwnd = CreateWindowExW(
         WS_EX_APPWINDOW,
         L"VieLotusSetupWizardWndClass",
-        L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t SenBoard v2.1.6",
+        L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t SenBoard v2.1.7",
         dwStyle,
         posX, posY, winW, winH,
         nullptr, nullptr, hInstance, &st
@@ -868,6 +856,14 @@ LRESULT CALLBACK BrokerHostWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             HWND hExisting = FindWindowW(kSettingsWndClassName, nullptr);
             if (hExisting && IsWindow(hExisting)) {
                 PostMessageW(hExisting, kWmVieLotusSyncPrefs, 0, 0);
+            }
+        } else if (cmdId == vielotus_broker::kBrokerCmdResolveConflicts) {
+            KillTimer(hwnd, kTimerBrokerIdleExit);
+            VieLotusWindowsPrefs prefs{};
+            LoadVieLotusPrefs(prefs);
+            RunConflictResolutionPrompt(nullptr, prefs.uiLanguage, false);
+            if (!st->settingsDialogActive && !st->openSettingsRequested) {
+                SetTimer(hwnd, kTimerBrokerIdleExit, 1500, nullptr);
             }
         } else {
             const uint32_t charsetMode = vielotus_tsf_guard::ResolveBrokerClipboardCharsetMode(cmdId);
@@ -1115,6 +1111,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
                                 cmdLine.find(L"/activate") != std::wstring::npos);
     const bool isDeactivateCmd = (cmdLine.find(L"--deactivate") != std::wstring::npos ||
                                   cmdLine.find(L"/deactivate") != std::wstring::npos);
+    const bool isCheckConflictsCmd = (cmdLine.find(L"--check-conflicts") != std::wstring::npos ||
+                                      cmdLine.find(L"/check-conflicts") != std::wstring::npos);
+    const bool isResolveConflictsCmd = (cmdLine.find(L"--resolve-conflicts") != std::wstring::npos ||
+                                        cmdLine.find(L"/resolve-conflicts") != std::wstring::npos);
+    const bool isCloseConflictsElevatedCmd = (cmdLine.find(L"--close-conflicts-elevated") != std::wstring::npos ||
+                                              cmdLine.find(L"/close-conflicts-elevated") != std::wstring::npos);
     int clipConvertMode = -1;
     if (cmdLine.find(L"--convert-clipboard-nfd") != std::wstring::npos) {
         clipConvertMode = 0;
@@ -1142,6 +1144,26 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
     }
     if (isDeactivateCmd) {
         InvokeTipDeactivateUserProfiles();
+        return 0;
+    }
+    if (isCloseConflictsElevatedCmd) {
+        auto conflicts = vielotus_win_installer::DetectConflictingHookImes();
+        auto res = vielotus_win_installer::CloseConflictingHookImesDetailed(conflicts);
+        return res.allClosed ? 0 : 1;
+    }
+    if (isCheckConflictsCmd) {
+        VieLotusWindowsPrefs prefs{};
+        LoadVieLotusPrefs(prefs);
+        if (vielotus_tsf_guard::NormalizeConflictPolicy(prefs.conflictPolicy) !=
+            static_cast<uint32_t>(vielotus_tsf_guard::ConflictPolicy::Ignore)) {
+            RunConflictResolutionPrompt(nullptr, prefs.uiLanguage, true);
+        }
+        return 0;
+    }
+    if (isResolveConflictsCmd) {
+        VieLotusWindowsPrefs prefs{};
+        LoadVieLotusPrefs(prefs);
+        RunConflictResolutionPrompt(nullptr, prefs.uiLanguage, false);
         return 0;
     }
     if (clipConvertMode >= 0) {

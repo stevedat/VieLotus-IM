@@ -60,6 +60,7 @@ public class InputSessionManager {
         }
     }
     public var editCaretBack: Int = -1
+    private var canRearmSpaceAfterEmptyBackspace: Bool = false
     public var smartBilingualEnabled: Bool = true {
         didSet {
             engine.setSmartBilingualEnabled(smartBilingualEnabled)
@@ -372,6 +373,7 @@ public class InputSessionManager {
         activeSpacePrefix = nil
         precededByTechnicalDelimiter = false
         precededByLeadingSlash = false
+        canRearmSpaceAfterEmptyBackspace = false
         editCaretBack = -1
         sessionGeneration &+= 1
     }
@@ -380,12 +382,14 @@ public class InputSessionManager {
         sessionLock.lock()
         defer { sessionLock.unlock() }
         engine.clearHistory()
+        canRearmSpaceAfterEmptyBackspace = false
         editCaretBack = Self.caretDisarmed
     }
 
     public func stepCaretBack() {
         sessionLock.lock()
         defer { sessionLock.unlock() }
+        canRearmSpaceAfterEmptyBackspace = false
         pendingDotPrefix = nil
         activeDotPrefix = nil
         pendingSpacePrefix = nil
@@ -413,6 +417,7 @@ public class InputSessionManager {
     public func stepCaretForward() {
         sessionLock.lock()
         defer { sessionLock.unlock() }
+        canRearmSpaceAfterEmptyBackspace = false
         pendingDotPrefix = nil
         activeDotPrefix = nil
         precededByTechnicalDelimiter = false
@@ -440,6 +445,7 @@ public class InputSessionManager {
     public func resetCaret() {
         sessionLock.lock()
         defer { sessionLock.unlock() }
+        canRearmSpaceAfterEmptyBackspace = false
         pendingDotPrefix = nil
         activeDotPrefix = nil
         precededByTechnicalDelimiter = false
@@ -450,6 +456,7 @@ public class InputSessionManager {
     public func setCompositionPrefix(_ text: String) {
         sessionLock.lock()
         defer { sessionLock.unlock() }
+        canRearmSpaceAfterEmptyBackspace = false
         pendingDotPrefix = nil
         activeDotPrefix = nil
         precededByTechnicalDelimiter = false
@@ -809,14 +816,25 @@ public class InputSessionManager {
             activeSpacePrefix = nil
         }
         var isEditing = false
+        let startedAfterArmedSpace =
+            !wasComposing &&
+            editCaretBack == -1 &&
+            dotRestorePrefix == nil &&
+            !engine.literalOverrideEnabled &&
+            engine.lastCommittedWord != nil &&
+            char.isASCII &&
+            (char.isLetter || (engine.inputMethod == .vni && char.isNumber))
         let priorCommittedWasASCII = (engine.lastCommittedWord?.allSatisfy(\.isASCII) ?? true)
+        let priorCommittedWasRestoredValidVN = smartBilingualEnabled && engine.lastCommittedWasRestoredFromValidVietnamese
         var feedResult: (backspaces: Int, suffix: String)? = nil
 
         if engine.literalOverrideEnabled {
+            canRearmSpaceAfterEmptyBackspace = false
             editCaretBack = Self.caretDisarmed
             hasExplicitAccentSelection = true
             feedResult = engine.feed(char)
         } else if !wasComposing && editCaretBack >= 0 && dotRestorePrefix == nil {
+            canRearmSpaceAfterEmptyBackspace = false
             if let diff = engine.editAt(caretBack: editCaretBack, char: char) {
                 isEditing = true
                 feedResult = diff
@@ -831,6 +849,15 @@ public class InputSessionManager {
                 feedResult = engine.feed(char)
             }
         } else {
+            if startedAfterArmedSpace {
+                canRearmSpaceAfterEmptyBackspace = true
+            } else if wasComposing {
+                if rawWord.count >= 2 {
+                    canRearmSpaceAfterEmptyBackspace = false
+                }
+            } else {
+                canRearmSpaceAfterEmptyBackspace = false
+            }
             editCaretBack = Self.caretDisarmed
             feedResult = engine.feed(char)
         }
@@ -844,6 +871,10 @@ public class InputSessionManager {
                 var targetComposingWord = engine.currentOutput()
                 if !priorCommittedWasASCII && !targetComposingWord.allSatisfy(\.isASCII) {
                     explicitBilingualSelection = .vietnameseTelex
+                } else if priorCommittedWasRestoredValidVN && !rawWord.isEmpty {
+                    explicitBilingualSelection = .rawLiteral
+                    engine.forceLiteralOutput(rawWord)
+                    targetComposingWord = rawWord
                 } else if priorCommittedWasASCII && inlineBilingualEnabled && smartBilingualEnabled && rawWord.count >= 2 && rawWord.lowercased() != targetComposingWord.lowercased() &&
                    SmartBilingualDetector.isInlineEnglishWord(raw: rawWord, rendered: targetComposingWord, context: context, genZMode: genZMode) {
                     targetComposingWord = rawWord
@@ -2457,7 +2488,13 @@ public class InputSessionManager {
                     activeDotPrefix = nil
                     pendingSpacePrefix = activeSpacePrefix
                     activeSpacePrefix = nil
-                    editCaretBack = Self.caretDisarmed
+                    if canRearmSpaceAfterEmptyBackspace && engine.lastCommittedWord != nil {
+                        canRearmSpaceAfterEmptyBackspace = false
+                        editCaretBack = -1
+                    } else {
+                        canRearmSpaceAfterEmptyBackspace = false
+                        editCaretBack = Self.caretDisarmed
+                    }
                     sessionGeneration &+= 1
                     return .reset
                 }
@@ -2518,10 +2555,17 @@ public class InputSessionManager {
             activeDotPrefix = nil
             pendingSpacePrefix = nil
             activeSpacePrefix = nil
-            editCaretBack = Self.caretDisarmed
+            if canRearmSpaceAfterEmptyBackspace && engine.lastCommittedWord != nil {
+                canRearmSpaceAfterEmptyBackspace = false
+                editCaretBack = -1
+            } else {
+                canRearmSpaceAfterEmptyBackspace = false
+                editCaretBack = Self.caretDisarmed
+            }
             sessionGeneration &+= 1
             return .reset
         } else {
+            canRearmSpaceAfterEmptyBackspace = false
             pendingDotPrefix = nil
             activeDotPrefix = nil
             pendingSpacePrefix = nil
@@ -2768,6 +2812,7 @@ public class InputSessionManager {
         explicitBilingualSelection = nil
         candidateProvenance = .empty
         provenanceHistory.removeAll(keepingCapacity: true)
+        canRearmSpaceAfterEmptyBackspace = false
         editCaretBack = -1
         sessionGeneration &+= 1
         if let dotPrefix = dotPrefixToRestore, dotPrefix.raw != dotPrefix.rendered {

@@ -1423,6 +1423,26 @@ internal final class VietnameseEngine: @unchecked Sendable {
         lastPostCommitEditTransaction = nil
     }
     
+    /// Returns `true` when the most recently committed word was kept/restored as raw ASCII
+    /// even though its raw keystrokes transform into a phonotactically valid Vietnamese syllable
+    /// (e.g. `down` restored over `dơn`, `test` restored over `tét`, `list` restored over `lít`),
+    /// so post-Space Backspace suffix editing (`down` + `s` -> `downs`) stays literal English
+    /// instead of resurrecting the rejected Vietnamese syllable (`dớn`).
+    internal var lastCommittedWasRestoredFromValidVietnamese: Bool {
+        guard let lastEntry = committedHistory.last else { return false }
+        let lastWord = lastEntry.rendered
+        guard !lastWord.isEmpty,
+              lastWord.allSatisfy(\.isASCII),
+              String(lastEntry.raw).lowercased() == lastWord.lowercased() else {
+            return false
+        }
+        let vnRendered = transform(lastEntry.raw)
+        guard vnRendered.lowercased() != lastWord.lowercased() else {
+            return false
+        }
+        return VietnameseSyllableDictionary.shared.isPhonotacticallyValidSyllable(vnRendered)
+    }
+
     /// Post-commit editing (LabanKey-style / Apple-style word resurrection).
     /// Caret back index into the committed text (0 = end of newest word).
     internal func editAt(caretBack: Int, char: Character) -> (backspaces: Int, suffix: String)? {
@@ -2315,7 +2335,18 @@ internal final class VietnameseEngine: @unchecked Sendable {
                 if !smartBilingualEnabled { return true }
                 guard dIdx + 1 < chars.count else { return false }
                 let nextLower = Character(chars[dIdx + 1].lowercased())
-                return Self.isVietnameseVowel(nextLower) || nextLower == "w"
+                if Self.isVietnameseVowel(nextLower) || nextLower == "w" {
+                    return true
+                }
+                // Preserve multi-vowel transposed stroke-d before a valid Vietnamese coda + horn 'w'
+                // (e.g. duodcwj -> được, duodcwjdu -> dượcu), while keeping d+V+d+consonant/tone
+                // English words (didnt, duds, dads, dudj) untouched.
+                if dIdx >= 3,
+                   (nextLower == "c" || nextLower == "m" || nextLower == "n" || nextLower == "p" || nextLower == "t"),
+                   chars[(dIdx + 2)...].contains(where: { Character($0.lowercased()) == "w" }) {
+                    return true
+                }
+                return false
             }()
             if let dIdx = foundInfixDIdx,
                allowedAfterInfixD,

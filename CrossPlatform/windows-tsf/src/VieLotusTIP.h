@@ -79,16 +79,23 @@ public:
     uint32_t GetToggleHotkeyMode() const { return m_toggleHotkeyMode; }
     bool IsLatinAutoAccent() const { return m_latinAutoAccent; }
     bool IsBypassedProcess() const { return m_isBypassed; }
+    bool HasCompetingIme() const { return m_hasCompetingIme; }
+    bool IsAutoYieldedForConflict() const { return m_autoYieldedForConflict; }
+    bool IsUserPausedInProcess() const { return m_userPausedInProcess; }
+    std::wstring GetCompetingImeNames() const { return m_competingImeNames; }
     HWND GetFocusedContextWindow() const;
     bool SyncPreferencesIfStale(bool forceCheck = false, bool notifyLangBar = true);
+    void RefreshCompetingImeStatus(bool forceCheck = false);
     void ToggleVietnameseModeFromUi(ITfContext *pic = nullptr);
     void SetVietnameseModeFromUi(bool enable, ITfContext *pic = nullptr);
     void SetTypingLanguageFromUi(uint32_t typingLanguage, ITfContext *pic = nullptr);
     void CycleNextLanguageFromUi(ITfContext *pic = nullptr, bool showHud = false);
+    void TogglePauseInProcessFromUi(ITfContext *pic = nullptr);
     void SetSmartBilingualFromUi(bool enabled);
     void SetLatinAutoAccentFromUi(bool enabled);
     void ConvertClipboardFromUi(uint32_t charsetMode);
     void OpenSettingsWindowFromTip();
+    void OpenResolveConflictsFromTip();
     void HandleLangBarMenuSelect(UINT wID);
 
 private:
@@ -118,7 +125,14 @@ private:
     bool m_hideUnderline{true};
     uint32_t m_toggleHotkeyMode{0};
     bool m_perAppLanguageMemory{false};
+    uint32_t m_conflictPolicy{0};
     bool m_isBypassed{false};
+    bool m_hasCompetingIme{false};
+    bool m_autoYieldedForConflict{false};
+    bool m_userPausedInProcess{false};
+    bool m_isMediumOrHigherIl{false};
+    ULONGLONG m_lastConflictCheckTick{0};
+    std::wstring m_competingImeNames{};
     bool m_inProfileSync{false};
     bool m_inActivateEx{false};
     bool m_isActive{false};

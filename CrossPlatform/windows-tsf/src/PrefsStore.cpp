@@ -28,6 +28,7 @@ const WCHAR c_szPrefsLatinAutoAccentVal[]  = L"LatinAutoAccent";
 const WCHAR c_szPrefsHideUnderlineVal[]    = L"HideUnderline";
 const WCHAR c_szPrefsToggleHotkeyModeVal[] = L"ToggleHotkeyMode";
 const WCHAR c_szPrefsPerAppLanguageVal[]   = L"PerAppLanguageMemory";
+const WCHAR c_szPrefsConflictPolicyVal[]   = L"ConflictPolicy";
 const WCHAR c_szPrefsDefaultMigrationVal[] = L"DefaultPrefsMigrationVer";
 const WCHAR c_szPrefsUpdatedBySettingsVal[] = L"PrefsUpdatedBySettings";
 const WCHAR c_szPrefsSettingsRevisionVal[] = L"SettingsRevision";
@@ -434,6 +435,9 @@ void LoadVieLotusPrefs(VieLotusWindowsPrefs &outPrefs) {
     if (ReadRegDword(hKey, c_szPrefsPerAppLanguageVal, dwVal)) {
         outPrefs.perAppLanguageMemory = (dwVal != 0);
     }
+    if (ReadRegDword(hKey, c_szPrefsConflictPolicyVal, dwVal)) {
+        outPrefs.conflictPolicy = vielotus_tsf_guard::NormalizeConflictPolicy(static_cast<uint32_t>(dwVal));
+    }
     outPrefs.vietnameseEnabled = (outPrefs.typingLanguage == 0u);
     RegCloseKey(hKey);
 }
@@ -450,6 +454,7 @@ void SaveVieLotusPrefs(const VieLotusWindowsPrefs &prefs, bool fromSettingsApp) 
     normalized.enabledLanguagesMask = NormalizeEnabledLanguagesMask(prefs.enabledLanguagesMask) | (1u << normalized.typingLanguage);
     normalized.uiLanguage = (prefs.uiLanguage <= 15u) ? prefs.uiLanguage : 0u;
     normalized.toggleHotkeyMode = NormalizeToggleHotkeyMode(prefs.toggleHotkeyMode);
+    normalized.conflictPolicy = vielotus_tsf_guard::NormalizeConflictPolicy(prefs.conflictPolicy);
 
     bool inputMethodChanged = false;
     HKEY hKey = nullptr;
@@ -503,6 +508,7 @@ void SaveVieLotusPrefs(const VieLotusWindowsPrefs &prefs, bool fromSettingsApp) 
         WriteRegDword(hKey, c_szPrefsHideUnderlineVal, normalized.hideUnderline ? 1u : 0u);
         WriteRegDword(hKey, c_szPrefsToggleHotkeyModeVal, normalized.toggleHotkeyMode);
         WriteRegDword(hKey, c_szPrefsPerAppLanguageVal, normalized.perAppLanguageMemory ? 1u : 0u);
+        WriteRegDword(hKey, c_szPrefsConflictPolicyVal, normalized.conflictPolicy);
         if (vielotus_tsf_guard::ShouldBumpSettingsRevisionOnSave(fromSettingsApp, vnModeChanged)) {
             DWORD curRev = 0;
             ReadRegDword(hKey, c_szPrefsSettingsRevisionVal, curRev);

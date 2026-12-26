@@ -275,6 +275,12 @@ const PhraseTest kBilingualPhrases[] = {
     { "coj/las ",               "cọ/lá ",              "VN slash-compound with D5 collision 'cọ/lá'" },
     { "treen ",                 "trên ",               "Standalone VN 'treen -> trên'" },
     { "check status treen website ", "check status trên website ", "Mid-sentence EN->VN code-switching 'check status trên website'" },
+    { "check email conf ", "check email còn ", "Neutral loanword parity: 'check email conf' -> 'check email còn'" },
+    { "gui email bans ", "gui email bán ", "Neutral loanword parity: 'gui email bans' -> 'gui email bán'" },
+    { "tai app cos ", "tai app có ", "Neutral loanword parity: 'tai app cos' -> 'tai app có'" },
+    { "ok wifi toots ", "ok wifi tốt ", "Neutral loanword parity: 'ok wifi toots' -> 'ok wifi tốt'" },
+    { "the email was ", "the email was ", "English sentence with neutral loanword: 'the email was'" },
+    { "this app has ", "this app has ", "English sentence with neutral loanword: 'this app has'" },
     { "a good plan theer ",     "a good plan thể ",    "VN 'thể' after English noun phrase 'a good plan'" },
     { "caafn cos kijch banr plan thees nafo a good plan thees ", "cần có kịch bản plan thế nào a good plan thế ", "Mid-sentence EN noun phrase resumes VN 'thế'" },
     { "caafn cos kijch banr plan thees nafo a good plan theer ", "cần có kịch bản plan thế nào a good plan thể ", "Mid-sentence EN noun phrase resumes VN 'thể'" },
@@ -3524,6 +3530,56 @@ int main(int argc, char **argv) {
     }
 #endif
 
+    // TSF 60: Competing hook-based IME conflict policy, prefix matcher & LangBar actions
+    {
+        using namespace vielotus_tsf_guard;
+        bool ok = true;
+        // Policy normalization & cycling
+        ok = ok && (NormalizeConflictPolicy(0u) == static_cast<uint32_t>(ConflictPolicy::Warn));
+        ok = ok && (NormalizeConflictPolicy(1u) == static_cast<uint32_t>(ConflictPolicy::AutoYield));
+        ok = ok && (NormalizeConflictPolicy(2u) == static_cast<uint32_t>(ConflictPolicy::Ignore));
+        ok = ok && (NormalizeConflictPolicy(99u) == static_cast<uint32_t>(ConflictPolicy::Warn));
+        ok = ok && (CycleConflictPolicy(0u) == 1u);
+        ok = ok && (CycleConflictPolicy(1u) == 2u);
+        ok = ok && (CycleConflictPolicy(2u) == 0u);
+        // AppContainer / Low-IL guard & AutoYield semantics
+        ok = ok && !ShouldDetectCompetingImesInProcess(false);
+        ok = ok && ShouldDetectCompetingImesInProcess(true);
+        ok = ok && !ShouldYieldForCompetingIme(ConflictPolicy::Warn, true, false);
+        ok = ok && !ShouldYieldForCompetingIme(ConflictPolicy::Ignore, true, false);
+        ok = ok && ShouldYieldForCompetingIme(ConflictPolicy::AutoYield, true, false);
+        ok = ok && !ShouldYieldForCompetingIme(ConflictPolicy::AutoYield, false, false);
+        ok = ok && !ShouldYieldForCompetingIme(ConflictPolicy::AutoYield, true, true);
+        // LangBar conflict menu command routing
+        ok = ok && (ResolveLangBarMenuAction(kLangBarCmdResolveConflict) == LangBarMenuAction::ResolveConflict);
+        ok = ok && (ResolveLangBarMenuAction(kLangBarCmdTogglePause) == LangBarMenuAction::TogglePause);
+        // Prefix recognizer (portable / renamed copies + full paths + negative cases)
+        auto eqW = [](const wchar_t *a, const wchar_t *b) -> bool {
+            if (!a || !b) return a == b;
+            while (*a && *b && *a == *b) { ++a; ++b; }
+            return *a == *b;
+        };
+        ok = ok && eqW(ResolveConflictingHookImeDisplayNameW(L"UniKeyNT.exe"), L"UniKey");
+        ok = ok && eqW(ResolveConflictingHookImeDisplayNameW(L"UniKeyNT (1).exe"), L"UniKey");
+        ok = ok && eqW(ResolveConflictingHookImeDisplayNameW(L"unikey_x64.exe"), L"UniKey");
+        ok = ok && eqW(ResolveConflictingHookImeDisplayNameW(L"C:\\Downloads\\UniKeyNT.exe"), L"UniKey");
+        ok = ok && eqW(ResolveConflictingHookImeDisplayNameW(L"EVKey64_portable.exe"), L"EVKey");
+        ok = ok && eqW(ResolveConflictingHookImeDisplayNameW(L"OpenKey_x64.exe"), L"OpenKey");
+        ok = ok && eqW(ResolveConflictingHookImeDisplayNameW(L"GoTiengViet64.exe"), L"GoTiengViet");
+        ok = ok && eqW(ResolveConflictingHookImeDisplayNameW(L"vietkey.exe"), L"VietKey");
+        ok = ok && eqW(ResolveConflictingHookImeDisplayNameW(L"vntyper.exe"), L"VNTyper");
+        ok = ok && eqW(ResolveConflictingHookImeDisplayNameW(L"gonhanh.exe"), L"GoNhanh");
+        ok = ok && eqW(ResolveConflictingHookImeDisplayNameW(L"viettelex.exe"), L"VietTelex");
+        ok = ok && eqW(ResolveConflictingHookImeDisplayNameW(L"vikey.exe"), L"Vikey");
+        ok = ok && (ResolveConflictingHookImeDisplayNameW(L"VieLotusSettings.exe") == nullptr);
+        ok = ok && (ResolveConflictingHookImeDisplayNameW(L"SenBoard.exe") == nullptr);
+        ok = ok && (ResolveConflictingHookImeDisplayNameW(L"notepad.exe") == nullptr);
+        ok = ok && (ResolveConflictingHookImeDisplayNameW(L"unikey.txt") == nullptr);
+        ok = ok && (ResolveConflictingHookImeDisplayNameW(L"") == nullptr);
+        ok = ok && (ResolveConflictingHookImeDisplayNameW(nullptr) == nullptr);
+        checkTsf(60, ok, "Competing-IME conflict policy, prefix recognizer & LangBar routing", ok ? "OK" : "MISMATCH");
+    }
+
     // =========================================================================
     // P0.6 Explicit Telex & VNI Escape Preservation Suite
     // Verifies both Windows TSF (WindowsNativeEngine / WinTsfSimulator) and
@@ -3882,33 +3938,41 @@ int main(int argc, char **argv) {
         checkP06("context:isolation", ctxOk, "ctx1=" + ctx1.doc + " ctx2=" + ctx2.doc);
 
         // 5. Open/Offglide Toned Same-Vowel Extension ('tủ -> tủu' 4 scenarios + generalization + English restore)
-        auto checkOpenVowelSeq = [&](const char *label, const std::string &seq, const std::string &expected) {
+        auto popUtf8Codepoints = [](std::string &s, int count) {
+            for (int i = 0; i < count && !s.empty(); ++i) {
+                while (!s.empty() && ((static_cast<unsigned char>(s.back()) & 0xC0) == 0x80)) {
+                    s.pop_back();
+                }
+                if (!s.empty()) s.pop_back();
+            }
+        };
+        auto checkOpenVowelSeq = [&](const char *label, const std::string &seq, const std::string &expected, bool isVni = false) {
             WinTsfSimulator tsf;
+            tsf.setVni(isVni);
             tsf.typeString(seq);
             vielotus_reset_session(p06Capi);
             vielotus_append_context(p06Capi, "");
             vielotus_set_smart_bilingual(p06Capi, true);
-            vielotus_set_input_method(p06Capi, VIELOTUS_INPUT_TELEX);
+            vielotus_set_input_method(p06Capi, isVni ? VIELOTUS_INPUT_VNI : VIELOTUS_INPUT_TELEX);
             std::string capiDoc;
             for (unsigned char ch : seq) {
                 if (ch == '\b') {
-                    int32_t bs = vielotus_feed_backspace(p06Capi);
-                    if (bs == 0 && !capiDoc.empty()) {
-                        capiDoc.pop_back();
-                    }
-                } else if (ch == ' ') {
-                    if (vielotus_is_composing(p06Capi)) {
-                        vielotus_feed_char(p06Capi, ch);
-                        const char *committed = vielotus_get_last_text(p06Capi);
-                        if (committed) capiDoc += committed;
-                        capiDoc.push_back(' ');
-                    } else {
-                        vielotus_feed_char(p06Capi, ch);
-                        capiDoc.push_back(' ');
+                    int32_t act = vielotus_feed_backspace(p06Capi);
+                    if (act == VIELOTUS_ACTION_REPLACE || act == VIELOTUS_ACTION_COMMIT) {
+                        popUtf8Codepoints(capiDoc, vielotus_get_last_backspaces(p06Capi));
+                        const char *txt = vielotus_get_last_text(p06Capi);
+                        if (txt) capiDoc += txt;
+                    } else if (act == VIELOTUS_ACTION_PASSTHROUGH || act == VIELOTUS_ACTION_RESET) {
+                        popUtf8Codepoints(capiDoc, 1);
                     }
                 } else {
                     int32_t act = vielotus_feed_char(p06Capi, ch);
-                    if (act == VIELOTUS_ACTION_COMMIT) {
+                    if (act == VIELOTUS_ACTION_REPLACE) {
+                        popUtf8Codepoints(capiDoc, vielotus_get_last_backspaces(p06Capi));
+                        const char *txt = vielotus_get_last_text(p06Capi);
+                        if (txt) capiDoc += txt;
+                    } else if (act == VIELOTUS_ACTION_COMMIT) {
+                        popUtf8Codepoints(capiDoc, vielotus_get_last_backspaces(p06Capi));
                         const char *committed = vielotus_get_last_text(p06Capi);
                         if (committed) capiDoc += committed;
                         capiDoc.push_back(static_cast<char>(ch));
@@ -3916,10 +3980,6 @@ int main(int argc, char **argv) {
                         capiDoc.push_back(static_cast<char>(ch));
                     }
                 }
-            }
-            if (vielotus_is_composing(p06Capi)) {
-                const char *comp = vielotus_get_composing_text(p06Capi);
-                if (comp) capiDoc += comp;
             }
             checkP06(label, tsf.doc == expected && capiDoc == expected,
                      "tsf='" + tsf.doc + "' capi='" + capiDoc + "' exp='" + expected + "'");
@@ -3963,6 +4023,18 @@ int main(int argc, char **argv) {
         checkOpenVowelSeq("audit:caasmw-cawsma", "caasmw cawsma ", "cắm cấm ");
         checkOpenVowelSeq("audit:vieetjk-tieengsk", "vieetjk tieengsk ", "việtk tiếngk ");
         checkOpenVowelSeq("audit:dak-lak", "DDawks Lawks ", "Đắk Lắk ");
+
+        // Peer-audit post-Space re-arm (VietTelex #227) & incomplete VN vs restored English suffix (wingosen #248)
+        checkOpenVowelSeq("peer:thaay-sp-bs-s", "thaay \bs ", "thấy ");
+        checkOpenVowelSeq("peer:thaay-sp-s-bs2-s", "thaay s\b\bs ", "thấy ");
+        checkOpenVowelSeq("peer:nhuw-sp-f-bs2-f", "nhuw f\b\bf ", "nhừ ");
+        checkOpenVowelSeq("peer:thaay-sp-sx-bs3-s", "thaay sx\b\b\bs ", "thấy ");
+        checkOpenVowelSeq("peer:vni-thay6-sp-1-bs2-1", "thay6 1\b\b1 ", "thấy ", true);
+        checkOpenVowelSeq("peer:nguoif-sp-bs-w", "nguoif \bw ", "người ");
+        checkOpenVowelSeq("peer:nguoif-sp-bs2", "nguoif \b\b", "nguoi");
+        checkOpenVowelSeq("peer:viet-sp-bs-ej", "viet \bej ", "việt ");
+        checkOpenVowelSeq("peer:down-sp-bs-s", "down \bs ", "downs ");
+        checkOpenVowelSeq("peer:test-sp-bs-s", "test \bs ", "tests ");
         checkOpenVowelSeq("audit:banh-pia", "banhs pias ", "bánh pía ");
         checkOpenVowelSeq("audit:uwfaaa-owfaaa-cuaraaa", "uwfaaa owfaaa cuaraaa ", "ừaaa ờaaa củaaaa ");
         checkOpenVowelSeq("audit:queue", "put it in the queue ", "put it in the queue ");
@@ -5432,6 +5504,151 @@ int main(int argc, char **argv) {
         const size_t n16 = vielotus_tsf_guard::ParseUniKeyMacroText(utf16Le, parsed16);
         checkP06("unikey_txt:utf16le_bom", n16 == 1 && parsed16["sg"] == "Sai Gon", "got=" + parsed16["sg"]);
     }
+
+    // Literal-lock exit on Backspace must rebuild canonical raw before composing output
+    // (fixes `ddd` + BS returning bs=0 leaving phantom `d` and breaking retype `ddi`/`dduowcj`).
+    {
+        auto runSmartTelex = [](const std::vector<std::string> &seq, int *firstBsOut = nullptr) -> std::string {
+            vielotus_win::WindowsNativeEngine eng;
+            eng.setInputMethod(vielotus_win::InputMethod::Telex);
+            eng.setSmartBilingual(true);
+            eng.setModernOrthography(true);
+            eng.setGrammarProfile(0);
+            std::string doc;
+            bool capturedFirstBs = false;
+            for (const auto &k : seq) {
+                if (k == "<BS>") {
+                    const int32_t act = eng.feedBackspace();
+                    const int32_t bs = eng.getLastBackspaces();
+                    const char *txt = eng.getLastTextUtf8();
+                    if (firstBsOut && !capturedFirstBs) {
+                        *firstBsOut = bs;
+                        capturedFirstBs = true;
+                    }
+                    if (act == static_cast<int32_t>(vielotus_win::Action::Replace) ||
+                        act == static_cast<int32_t>(vielotus_win::Action::Commit)) {
+                        for (int i = 0; i < bs && !doc.empty(); ++i) {
+                            while (!doc.empty() && ((static_cast<unsigned char>(doc.back()) & 0xC0) == 0x80)) doc.pop_back();
+                            if (!doc.empty()) doc.pop_back();
+                        }
+                        if (txt) doc += txt;
+                    } else if (act == static_cast<int32_t>(vielotus_win::Action::Reset) ||
+                               act == static_cast<int32_t>(vielotus_win::Action::PassThrough)) {
+                        if (!doc.empty()) {
+                            while (!doc.empty() && ((static_cast<unsigned char>(doc.back()) & 0xC0) == 0x80)) doc.pop_back();
+                            if (!doc.empty()) doc.pop_back();
+                        }
+                    }
+                } else {
+                    const int32_t act = eng.feedChar(static_cast<unsigned char>(k[0]));
+                    const int32_t bs = eng.getLastBackspaces();
+                    const char *txt = eng.getLastTextUtf8();
+                    if (act == static_cast<int32_t>(vielotus_win::Action::Replace) ||
+                        act == static_cast<int32_t>(vielotus_win::Action::Commit)) {
+                        for (int i = 0; i < bs && !doc.empty(); ++i) {
+                            while (!doc.empty() && ((static_cast<unsigned char>(doc.back()) & 0xC0) == 0x80)) doc.pop_back();
+                            if (!doc.empty()) doc.pop_back();
+                        }
+                        if (txt) doc += txt;
+                    } else if (act == static_cast<int32_t>(vielotus_win::Action::PassThrough)) {
+                        doc += k;
+                    }
+                }
+            }
+            return doc;
+        };
+        int bs1 = -1;
+        const std::string got1 = runSmartTelex({"d","d","d","<BS>","<BS>","d","d","i"}, &bs1);
+        checkP06("literal_lock_bs:ddd_bs2_ddi", bs1 == 1 && got1 == "\xC4\x91i",
+                 "bs1=" + std::to_string(bs1) + " got=" + got1);
+        const std::string got2 = runSmartTelex({"d","d","d","<BS>","<BS>","d","d","u","o","w","c","j"});
+        checkP06("literal_lock_bs:ddd_bs2_dduowcj", got2 == "\xC4\x91\xC6\xB0\xE1\xBB\xA3" "c", "got=" + got2);
+        const std::string got3 = runSmartTelex({"d","d","d","x","<BS>","<BS>","o","s"});
+        checkP06("literal_lock_bs:dddx_bs2_os", got3 == "d\xC3\xB3", "got=" + got3);
+    }
+
+#if !defined(_WIN32)
+    // Linux direct-commit FSM (fcitx5-vielotus & ibus-vielotus) regression checks:
+    // VietTelex #227 (Space+stray+BS2+tone), wingosen #248 (nguoif+Space+BS+w vs down+Space+BS+s),
+    // and fcitx5-unikey PR #69 (vl_sur_cache_clear prevents stale surrounding-text adoption).
+    {
+        struct DirectBuf {
+            std::string doc;
+            std::string lastPrevShadow;
+        };
+        auto commitFn = [](void *ctx, const char *utf8) {
+            auto *b = static_cast<DirectBuf *>(ctx);
+            if (utf8) b->doc += utf8;
+        };
+        auto delCommitFn = [](void *ctx, int bs, const char *utf8, const char *prevShadow) {
+            auto *b = static_cast<DirectBuf *>(ctx);
+            b->lastPrevShadow = prevShadow ? prevShadow : "";
+            for (int i = 0; i < bs && !b->doc.empty(); ++i) {
+                while (!b->doc.empty() && ((static_cast<unsigned char>(b->doc.back()) & 0xC0) == 0x80)) {
+                    b->doc.pop_back();
+                }
+                if (!b->doc.empty()) b->doc.pop_back();
+            }
+            if (utf8) b->doc += utf8;
+        };
+        vl_direct_sink_t sink{commitFn, delCommitFn};
+
+        auto runDirectSeq = [&](const std::string &seq, bool isVni, std::string *prevShadowOut = nullptr) -> std::string {
+            vielotus_session_t s = vielotus_create_session();
+            vielotus_set_smart_bilingual(s, true);
+            vielotus_set_input_method(s, isVni ? VIELOTUS_INPUT_VNI : VIELOTUS_INPUT_TELEX);
+            vl_direct_core_t core;
+            vl_direct_core_init(&core, s);
+            core.is_vni = isVni;
+            DirectBuf buf;
+            for (unsigned char ch : seq) {
+                uint32_t ks = (ch == '\b') ? VL_KEY_BACKSPACE : static_cast<uint32_t>(ch);
+                uint32_t cp = (ch == '\b') ? 0u : static_cast<uint32_t>(ch);
+                bool consumed = vl_direct_core_process_key(&core, ks, cp, false, &sink, &buf, false);
+                if (!consumed) {
+                    if (ch == '\b') {
+                        if (!buf.doc.empty()) {
+                            while (!buf.doc.empty() && ((static_cast<unsigned char>(buf.doc.back()) & 0xC0) == 0x80)) {
+                                buf.doc.pop_back();
+                            }
+                            if (!buf.doc.empty()) buf.doc.pop_back();
+                        }
+                    } else {
+                        buf.doc.push_back(static_cast<char>(ch));
+                    }
+                }
+            }
+            if (prevShadowOut) *prevShadowOut = buf.lastPrevShadow;
+            vielotus_destroy_session(s);
+            return buf.doc;
+        };
+
+        std::string shadow1;
+        std::string d1 = runDirectSeq("thaay \bs ", false, &shadow1);
+        checkP06("linux_direct:thaay_sp_bs_s", d1 == "thấy " && shadow1 == "thây", "got='" + d1 + "' shadow='" + shadow1 + "'");
+        std::string d2 = runDirectSeq("thaay s\b\bs ", false);
+        checkP06("linux_direct:thaay_sp_s_bs2_s", d2 == "thấy ", "got='" + d2 + "'");
+        std::string d3 = runDirectSeq("nhuw f\b\bf ", false);
+        checkP06("linux_direct:nhuw_sp_f_bs2_f", d3 == "nhừ ", "got='" + d3 + "'");
+        std::string d4 = runDirectSeq("thay6 1\b\b1 ", true);
+        checkP06("linux_direct:vni_thay6_sp_1_bs2_1", d4 == "thấy ", "got='" + d4 + "'");
+        std::string shadow5;
+        std::string d5 = runDirectSeq("nguoif \bw ", false, &shadow5);
+        checkP06("linux_direct:nguoif_sp_bs_w", d5 == "người " && shadow5 == "nguoif", "got='" + d5 + "' shadow='" + shadow5 + "'");
+        std::string d6 = runDirectSeq("nguoif \b\b", false);
+        checkP06("linux_direct:nguoif_sp_bs2", d6 == "nguoi", "got='" + d6 + "'");
+        std::string d7 = runDirectSeq("down \bs ", false);
+        checkP06("linux_direct:down_sp_bs_s", d7 == "downs ", "got='" + d7 + "'");
+
+        // Surrounding-text cache invalidation on passed-through Return/Delete/navigation (fcitx5-unikey PR #69)
+        vl_sur_cache_t sc{};
+        vl_sur_cache_set(&sc, "chao", 4, 4);
+        bool beforeValid = sc.valid && sc.text != nullptr && std::strcmp(sc.text, "chao") == 0;
+        vl_sur_cache_clear(&sc);
+        bool afterCleared = !sc.valid && sc.text == nullptr && sc.cursor_pos == 0 && sc.anchor_pos == 0;
+        checkP06("linux_direct:sur_cache_clear_on_passthrough", beforeValid && afterCleared, "sur cache clear failed");
+    }
+#endif
 
     std::printf("  %-24s : %4d / %4d (%6.2f%%)\n", "SHARED JSON SPEC VECTORS", specPass, specTotal,
                 specTotal ? (100.0 * specPass / specTotal) : 0.0);

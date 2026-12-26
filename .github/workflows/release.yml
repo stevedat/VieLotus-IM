@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 2.1.6)'
+        description: 'Release version (e.g. 2.1.7)'
         required: false
         default: ''
 
@@ -34,7 +34,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.6}"
+            VERSION="${VERSION:-2.1.7}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -88,7 +88,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.6}"
+            VERSION="${VERSION:-2.1.7}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -171,7 +171,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Sources/VieLotusIM/Info.plist)"
-            VERSION="${VERSION:-2.1.6}"
+            VERSION="${VERSION:-2.1.7}"
             TAG="v${VERSION}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -339,16 +339,14 @@ jobs:
 
           ## What's New in {os.environ["TAG"]}
 
-          - **Smart Bilingual Default-Off on Fresh Desktop Profiles & 1-Click Tray Toggles:**
-            - Fresh installs across macOS, Windows, and Linux now start in Pure Vietnamese mode (`Smart Bilingual: Off`) so deferred Vietnamese sequences like `dud → đu`, `dod → đo`, `did → đi`, `ded → đe` work cleanly out of the box while preserving existing users' saved settings.
-            - Added 1-click Smart Bilingual toggles directly in the macOS Menu Bar, Windows Taskbar LangBar, and Linux IBus/Fcitx5 tray menus with nanosecond file-stamp (`vl_file_stamp_t`) and live Settings UI sync.
-          - **Unified Language-Switch Hotkeys, Conflict Checks & Floating Feedback (macOS, Windows, Linux):**
-            - Expanded safe language-switch hotkey presets (`⌥⇧Space`, `⌃⇧Space`, `⌃⇧L`, `Ctrl+Space`, `Disabled`) with key-repeat protection and single-language passthrough across all 3 desktop OSes.
-            - **macOS:** Live `com.apple.symbolichotkeys` conflict detection with 1-click switch to `⌥⇧Space`, layout-aware `⌃⇧L`, and optional Settings menu shortcut (disabled by default to avoid hijacking `⌘,`).
-            - **Windows TSF:** Pure-Win32 non-activating floating `LanguageSwitchHud` on hotkey switch, active hotkey & `Next Language` item in Taskbar LangBar tooltip/menu, and `Win+Space` / IDE hint.
-            - **Linux (Ubuntu GNOME / IBus & KDE / Fcitx5):** Aligned fresh default `ENABLED_LANGUAGES="vi,en"`, fixed instant config hot-reload before hotkey matching, added dynamic GNOME IBus `InputMode` top-bar symbol (`VI`/`VNI`/`EN`/…) + transient D-Bus OSD feedback, cleaned up non-Vietnamese IBus menu items, added read-only GNOME XKB/WM & Fcitx5 `TriggerKeys` conflict warnings in `vielotus-settings`, and added bounded per-app language memory (`app-languages.conf`).
-          - **Linux Packaging & Memory-Safety Hardening:**
-            - Scoped `vielotus-settings --activate` (zero `im-config`, `environment.d`, or `kwinrc` mutations without `--set-default`), preserved explicit `VirtualKeyboardEnabled=false`, added `im-config` 1.x (`-w`) & 0.x (`-n`) support, cross-cursor Tier-1 adoption, Flatpak reverse-DNS leaf rules, and CI ASan/UBSan/LSan + 52K deterministic fuzzing for the C++20/C11 engine.
+          - **Windows Competing-IME Conflict Protection (4-Layer) & Taskbar UX:**
+            - Added opt-in 3-mode conflict policy (`Warn` default, `Auto-Yield`, `Ignore`) in Settings → Advanced for competing hook-based IMEs (UniKey, EVKey, OpenKey, GoTiengViet, etc.), including renamed portable copies, Startup `Run`/`.lnk` detection, explicit UAC safe-close (`--close-conflicts-elevated`) for elevated IMEs without silent `TerminateProcess`, and AppContainer/Low-IL safety guards.
+            - Clicking either left or right on the Windows Taskbar `[VI]`/`[EN]` button now opens the SenBoard menu directly (matching macOS), with 1-click conflict resolution (`⚠ ... running — Close now`) and per-process Pause/Resume.
+            - Added UTF-8 BOM to Inno Setup (`VieLotus-Setup.iss`) to fix Vietnamese publisher encoding in Windows Installed Apps and added post-install `--check-conflicts` (`skipifsilent`).
+          - **Cross-Platform Typing & Peer-Audit Fixes (macOS, Windows, Linux):**
+            - Fixed post-Space stray-key re-arming (`thaay + Space + s + BS + BS + s → thấy`, VNI `thay6 + Space + 1 + BS + BS + 1 → thấy`), incomplete-Vietnamese vs restored-English suffix handling (`down + Space + BS + s → downs`, `nguoif + Space + BS + w → người`), neutral loanword context parity (`check email conf → check email còn`, `gui email bans → gui email bán`), and transposed stroke-d parity (`duodcwj → được`) across Swift 6 and C++20.
+            - Moved the 1-click `Smart Bilingual` toggle immediately below `Next Language` (above `Telex`/`VNI`, Vietnamese-only) consistently across macOS, Windows, and Linux IBus/Fcitx5 menus.
+            - Hardened macOS `loginwindow` SecureInput masking & `com.officecommun.search` detection, Linux `vl_sur_cache_clear` stale surrounding-text invalidation, and Windows `K32GetProcessMemoryInfo` real Working Set RSS tracking in endurance soak tests.
           - Homebrew Tap (macOS): `brew install --cask stevedat/tap/vielotusim` (or `brew upgrade --cask vielotusim`).
 
           ## Swift CLI regression benchmark

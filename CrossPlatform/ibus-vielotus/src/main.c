@@ -507,6 +507,15 @@ static void ibus_vielotus_build_prop_list(IBusVieLotusEngine *self) {
 
     if (typing_lang == VIELOTUS_LANG_VIETNAMESE) {
         label = ibus_text_new_from_static_string(
+            vl_ui_tr(ui_lang, "Song ngữ thông minh Anh-Việt (Smart Bilingual)", "Smart Bilingual (EN–VI)")
+        );
+        prop = ibus_property_new("smart-bilingual", PROP_TYPE_TOGGLE, label, NULL, NULL,
+                                 TRUE, TRUE,
+                                 self->env_cfg.smart_bilingual ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
+                                 NULL);
+        ibus_prop_list_append(self->prop_list, prop);
+
+        label = ibus_text_new_from_static_string(
             vl_ui_tr(ui_lang, "Kiểu gõ: Telex Tự Do (vieetj → việt)", "Input Method: Telex (vieetj → việt)")
         );
         prop = ibus_property_new("im-telex", PROP_TYPE_TOGGLE, label, NULL, NULL,
@@ -521,15 +530,6 @@ static void ibus_vielotus_build_prop_list(IBusVieLotusEngine *self) {
         prop = ibus_property_new("im-vni", PROP_TYPE_TOGGLE, label, NULL, NULL,
                                  TRUE, TRUE,
                                  self->core.is_vni ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
-                                 NULL);
-        ibus_prop_list_append(self->prop_list, prop);
-
-        label = ibus_text_new_from_static_string(
-            vl_ui_tr(ui_lang, "Song ngữ thông minh Anh-Việt (Smart Bilingual)", "Smart Bilingual (EN–VI)")
-        );
-        prop = ibus_property_new("smart-bilingual", PROP_TYPE_TOGGLE, label, NULL, NULL,
-                                 TRUE, TRUE,
-                                 self->env_cfg.smart_bilingual ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED,
                                  NULL);
         ibus_prop_list_append(self->prop_list, prop);
 
@@ -1460,6 +1460,17 @@ static gboolean ibus_vielotus_engine_process_key_event(
         &self->core, keyval, uni_cp, has_shortcut, &sink, self, false
     );
 
+    if (!consumed &&
+        (has_shortcut ||
+         vl_direct_key_is_navigation_reset(keyval) ||
+         vl_direct_key_is_ime_switch(keyval) ||
+         vl_direct_key_is_boundary_commit(keyval) ||
+         keyval == VL_KEY_BACKSPACE)) {
+        /* Passed-through Return/Tab/Delete/BackSpace/navigation mutates host text
+         * asynchronously; invalidate cached surrounding text until the app sends
+         * an updated snapshot (prevents LibreOffice Wayland stale-line adoption). */
+        vl_sur_cache_clear(&self->sur_cache);
+    }
 
     if (!consumed && self->pending_commit != NULL) {
         if (vl_key_queue_push(&self->queue, keyval, evdev_code, uni_cp, shift_mod, has_shortcut, state)) {
@@ -2324,6 +2335,17 @@ static int run_self_test(void) {
     ok &= test_type_sequence(&st, "dduocwj \b\b\br ", "đử ", "Post-commit BS rehydrate tone");
     ok &= test_type_sequence(&st, "dduocwj \b\b\b\bucj ", "đục ", "Post-commit BS rehydrate vowel");
     ok &= test_type_sequence(&st, "toanf \b\b ", "toà ", "Post-commit BS rehydrate coda");
+    ok &= test_type_sequence(&st, "thaay \bs ", "thấy ", "Post-commit Space+BS+tone");
+    ok &= test_type_sequence(&st, "thaay s\b\bs ", "thấy ", "Post-commit Space+stray+BS2+tone (VietTelex #227)");
+    ok &= test_type_sequence(&st, "nhuw f\b\bf ", "nhừ ", "Post-commit Space+stray+BS2+tone nhuw");
+    ok &= test_type_sequence(&st, "nguoif \bw ", "người ", "Post-commit incomplete VN recovery (wingosen #248)");
+    ok &= test_type_sequence(&st, "down \bs ", "downs ", "Post-commit restored English suffix guard");
+
+    st.is_vni = true;
+    apply_test_env_cfg(&st, &cfg);
+    ok &= test_type_sequence(&st, "thay6 1\b\b1 ", "thấy ", "VNI Post-commit Space+stray digit+BS2+tone");
+    st.is_vni = false;
+    apply_test_env_cfg(&st, &cfg);
 
     /* 6. Zero-underline mid-word & existing-word adoption */
     {

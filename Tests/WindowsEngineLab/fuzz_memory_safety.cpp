@@ -71,6 +71,7 @@ std::string make_adversarial_str(size_t max_len) {
 void assert_core_invariants(const vl_direct_core_t &core) {
     assert(std::memchr(core.shadow, '\0', sizeof(core.shadow)) != nullptr);
     assert(std::memchr(core.last_committed, '\0', sizeof(core.last_committed)) != nullptr);
+    assert(std::memchr(core.rearm_committed, '\0', sizeof(core.rearm_committed)) != nullptr);
 }
 
 void run_extreme_edge_checks(vl_direct_core_t &core, const vl_direct_sink_t &sink) {
@@ -142,6 +143,44 @@ void run_extreme_edge_checks(vl_direct_core_t &core, const vl_direct_sink_t &sin
         (void)vielotus_load_macros_json(m);
     }
     vielotus_reset_default_macros();
+
+    /* 6. Post-Space re-arm (VietTelex #227), incomplete VN vs English suffix (wingosen #248),
+     *    and surrounding-text cache clear on passthrough Return/Delete (fcitx5-unikey PR #69) */
+    vl_direct_core_reset(&core);
+    core.is_vni = false;
+    vielotus_set_input_method(core.session, VIELOTUS_INPUT_TELEX);
+    vielotus_set_smart_bilingual(core.session, true);
+    const char *peerSeqs[] = {
+        "thaay s\b\bs ", "nhuw f\b\bf ", "thaay sx\b\b\bs ",
+        "nguoif \bw ", "nguoif \b\b", "down \bs ", "test \bs "
+    };
+    for (const char *seq : peerSeqs) {
+        for (const unsigned char *p = reinterpret_cast<const unsigned char *>(seq); *p; ++p) {
+            uint32_t ks = (*p == '\b') ? VL_KEY_BACKSPACE : static_cast<uint32_t>(*p);
+            uint32_t cp = (*p == '\b') ? 0u : static_cast<uint32_t>(*p);
+            (void)vl_direct_core_process_key(&core, ks, cp, false, &sink, nullptr, false);
+            assert_core_invariants(core);
+        }
+    }
+    vl_direct_core_reset(&core);
+    core.is_vni = true;
+    vielotus_set_input_method(core.session, VIELOTUS_INPUT_VNI);
+    for (const unsigned char *p = reinterpret_cast<const unsigned char *>("thay6 1\b\b1 "); *p; ++p) {
+        uint32_t ks = (*p == '\b') ? VL_KEY_BACKSPACE : static_cast<uint32_t>(*p);
+        uint32_t cp = (*p == '\b') ? 0u : static_cast<uint32_t>(*p);
+        (void)vl_direct_core_process_key(&core, ks, cp, false, &sink, nullptr, false);
+        assert_core_invariants(core);
+    }
+    core.is_vni = false;
+    vielotus_set_input_method(core.session, VIELOTUS_INPUT_TELEX);
+
+    vl_sur_cache_t edgeSc{};
+    for (const char *s : kBadUtf8) {
+        vl_sur_cache_set(&edgeSc, s, 4u, 4u);
+        assert(edgeSc.valid && edgeSc.text != nullptr);
+        vl_sur_cache_clear(&edgeSc);
+        assert(!edgeSc.valid && edgeSc.text == nullptr);
+    }
 }
 
 } /* namespace */
@@ -156,6 +195,7 @@ int main() {
     run_extreme_edge_checks(core, sink);
 
     /* 1. 40,000 adversarial keystroke, surrounding-text, probe & queue drain steps */
+    vl_sur_cache_t sc{};
     vl_sur_guard_t sg;
     std::memset(&sg, 0, sizeof(sg));
     vl_tier1_probe_t t1;
@@ -178,9 +218,12 @@ int main() {
             if (next_u64() % 10 == 0) kv = VL_KEY_BACKSPACE;
             if (next_u64() % 20 == 0) kv = VL_KEY_RETURN;
             if (next_u64() % 30 == 0) kv = VL_KEY_LEFT;
-            (void)vl_direct_core_process_key(
+            bool consumed = vl_direct_core_process_key(
                 &core, kv, kv, (next_u64() & 1u) != 0, &sink, nullptr, (next_u64() % 15) == 0
             );
+            if (!consumed && (kv == VL_KEY_RETURN || kv == VL_KEY_LEFT || kv == VL_KEY_BACKSPACE)) {
+                vl_sur_cache_clear(&sc);
+            }
             assert_core_invariants(core);
         } else if (r < 72) {
             const std::string sur = make_adversarial_str(700);
@@ -191,6 +234,7 @@ int main() {
                 ? UINT32_MAX
                 : static_cast<uint32_t>(next_u64() % (sur.size() + 10));
             seq++;
+            vl_sur_cache_set(&sc, sur.c_str(), cur, anc);
             (void)vl_sur_guard_on_update(&sg, &core, sur.c_str(), cur, anc, (next_u64() & 1u) != 0, t_us);
             const uint32_t mod_kv = static_cast<uint32_t>('a' + (next_u64() % 26));
             (void)vl_sur_guard_before_key(&sg, &core, mod_kv, sur.c_str(), cur, anc, t_us);
@@ -235,6 +279,7 @@ int main() {
         } else {
             vl_key_queue_clear(&queue);
             vl_direct_core_reset(&core);
+            vl_sur_cache_clear(&sc);
             vl_sur_guard_clear(&sg);
             vl_tier1_probe_clear(&t1);
 #ifdef VL_TIER2_PROBE_TTL_US
@@ -243,6 +288,7 @@ int main() {
         }
     }
     vl_key_queue_clear(&queue);
+    vl_sur_cache_clear(&sc);
     vl_sur_guard_clear(&sg);
     vielotus_destroy_session(core.session);
 

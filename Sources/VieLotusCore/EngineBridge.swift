@@ -236,6 +236,10 @@ public final class EngineBridge {
         engine.lastCommittedRaw
     }
 
+    public var lastCommittedWasRestoredFromValidVietnamese: Bool {
+        engine.lastCommittedWasRestoredFromValidVietnamese
+    }
+
     #if VIELOTUS_OPEN_CORE_MACOS
     public func commitWord(raw: String, rendered: String) {
         engine.commitWord(raw: raw, rendered: rendered)

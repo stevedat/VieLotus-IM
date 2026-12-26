@@ -621,9 +621,12 @@ typedef struct {
     vl_dev_code_state_t dev_code;
     char shadow[VL_SHADOW_MAX];
     char last_committed[VL_SHADOW_MAX];
+    char rearm_committed[VL_SHADOW_MAX];
     char latin_raw_word[128];
     char latin_last_committed[128];
-    int post_commit_state; /* 0 = idle, 1 = space committed, 2 = space deleted (BS2 may rehydrate) */
+    int post_commit_state; /* 0 = idle, 1 = space committed, 2 = space deleted (BS2 or next key may rehydrate) */
+    bool post_commit_rearm_eligible;
+    bool post_commit_rearm_pending_idle_bs;
 } vl_direct_core_t;
 
 static inline VL_COMMON_UNUSED void vl_direct_core_clear_shadow(vl_direct_core_t *st) {
@@ -638,7 +641,10 @@ static inline VL_COMMON_UNUSED void vl_direct_core_set_shadow(vl_direct_core_t *
 static inline VL_COMMON_UNUSED void vl_direct_core_clear_post_commit(vl_direct_core_t *st) {
     if (!st) return;
     st->last_committed[0] = '\0';
+    st->rearm_committed[0] = '\0';
     st->post_commit_state = 0;
+    st->post_commit_rearm_eligible = false;
+    st->post_commit_rearm_pending_idle_bs = false;
 }
 
 static inline VL_COMMON_UNUSED void vl_direct_core_arm_post_commit(vl_direct_core_t *st, const char *utf8) {
@@ -648,7 +654,10 @@ static inline VL_COMMON_UNUSED void vl_direct_core_arm_post_commit(vl_direct_cor
         return;
     }
     vl_safe_strcpy(st->last_committed, sizeof(st->last_committed), utf8);
+    st->rearm_committed[0] = '\0';
     st->post_commit_state = 1;
+    st->post_commit_rearm_eligible = false;
+    st->post_commit_rearm_pending_idle_bs = false;
 }
 
 static inline VL_COMMON_UNUSED void vl_direct_core_init(vl_direct_core_t *st, vielotus_session_t session) {
@@ -921,15 +930,21 @@ static inline VL_COMMON_UNUSED bool vl_direct_core_process_key(
         }
     }
 
-    /* BackSpace during active word composition OR post-commit rehydration (Space -> BS -> BS) */
+    /* BackSpace during active word composition OR post-commit rehydration (Space -> BS -> BS / Space -> stray key -> BS -> BS) */
     if (keysym == VL_KEY_BACKSPACE) {
         bool was_composing = vielotus_is_composing(st->session);
+        bool had_rearm_eligible = st->post_commit_rearm_eligible;
+        bool had_rearm_pending_idle_bs = st->post_commit_rearm_pending_idle_bs;
+        char saved_rearm[VL_SHADOW_MAX];
+        vl_safe_strcpy(saved_rearm, sizeof(saved_rearm), st->rearm_committed);
         int32_t act = vielotus_feed_backspace(st->session);
         const char *new_comp = vielotus_get_composing_text(st->session);
 
         if (act == VIELOTUS_ACTION_PASSTHROUGH) {
             vl_direct_core_clear_shadow(st);
-            if (!was_composing && st->post_commit_state == 1) {
+            if (!was_composing && had_rearm_pending_idle_bs && saved_rearm[0] != '\0') {
+                vl_direct_core_arm_post_commit(st, saved_rearm);
+            } else if (!was_composing && st->post_commit_state == 1) {
                 st->post_commit_state = 2;
             } else {
                 vl_direct_core_clear_post_commit(st);
@@ -951,6 +966,14 @@ static inline VL_COMMON_UNUSED bool vl_direct_core_process_key(
             prev_shadow[0] = '\0';
         }
         vl_direct_core_clear_post_commit(st);
+        if (was_composing && had_rearm_eligible && saved_rearm[0] != '\0') {
+            if (!new_comp || new_comp[0] == '\0') {
+                vl_direct_core_arm_post_commit(st, saved_rearm);
+            } else if (vl_utf8_codepoint_count(new_comp) <= 2 && !vl_has_non_ascii(new_comp)) {
+                vl_safe_strcpy(st->rearm_committed, sizeof(st->rearm_committed), saved_rearm);
+                st->post_commit_rearm_eligible = true;
+            }
+        }
 
         int bs = 0;
         const char *ins = "";
@@ -1021,6 +1044,14 @@ static inline VL_COMMON_UNUSED bool vl_direct_core_process_key(
         vl_direct_core_reset(st);
         return false;
     }
+
+    /* Preserve post-commit snapshot for Space+BS+char reopen or Space+stray-key+BS+BS re-arm */
+    int prev_post_state = st->post_commit_state;
+    char prev_post_word[VL_SHADOW_MAX];
+    vl_safe_strcpy(prev_post_word, sizeof(prev_post_word), st->last_committed);
+    bool had_rearm_eligible = st->post_commit_rearm_eligible;
+    char prev_rearm_word[VL_SHADOW_MAX];
+    vl_safe_strcpy(prev_rearm_word, sizeof(prev_rearm_word), st->rearm_committed);
 
     /* Any non-BackSpace printable key disarms post-commit BackSpace rehydration */
     vl_direct_core_clear_post_commit(st);
@@ -1158,6 +1189,11 @@ static inline VL_COMMON_UNUSED bool vl_direct_core_process_key(
 
     if (act == VIELOTUS_ACTION_PASSTHROUGH || act == VIELOTUS_ACTION_RESET) {
         vl_direct_core_clear_shadow(st);
+        if (act == VIELOTUS_ACTION_PASSTHROUGH && prev_post_state == 1 && prev_post_word[0] != '\0' &&
+            st->is_vni && !is_numpad_digit && ch >= '0' && ch <= '9') {
+            vl_safe_strcpy(st->rearm_committed, sizeof(st->rearm_committed), prev_post_word);
+            st->post_commit_rearm_pending_idle_bs = true;
+        }
         return false;
     }
 
@@ -1166,6 +1202,9 @@ static inline VL_COMMON_UNUSED bool vl_direct_core_process_key(
         if (new_comp) {
             char prev_shadow[VL_SHADOW_MAX];
             vl_safe_strcpy(prev_shadow, sizeof(prev_shadow), st->shadow);
+            if (prev_shadow[0] == '\0' && prev_post_state == 2 && prev_post_word[0] != '\0') {
+                vl_safe_strcpy(prev_shadow, sizeof(prev_shadow), prev_post_word);
+            }
             int bs = 0;
             const char *ins = "";
             if (prev_shadow[0] != '\0') {
@@ -1175,6 +1214,15 @@ static inline VL_COMMON_UNUSED bool vl_direct_core_process_key(
                 ins = capi_txt ? capi_txt : new_comp;
             }
             vl_direct_core_set_shadow(st, new_comp);
+            if (!vl_has_non_ascii(new_comp) && vl_utf8_codepoint_count(new_comp) <= 2) {
+                if (prev_post_state == 1 && prev_post_word[0] != '\0') {
+                    vl_safe_strcpy(st->rearm_committed, sizeof(st->rearm_committed), prev_post_word);
+                    st->post_commit_rearm_eligible = true;
+                } else if (had_rearm_eligible && prev_rearm_word[0] != '\0') {
+                    vl_safe_strcpy(st->rearm_committed, sizeof(st->rearm_committed), prev_rearm_word);
+                    st->post_commit_rearm_eligible = true;
+                }
+            }
             if (sink) {
                 if (bs > 0 && sink->delete_and_commit) {
                     sink->delete_and_commit(sink_ctx, bs, ins ? ins : "", prev_shadow);
@@ -1190,6 +1238,9 @@ static inline VL_COMMON_UNUSED bool vl_direct_core_process_key(
         const char *new_comp = vielotus_get_composing_text(st->session);
         char prev_shadow[VL_SHADOW_MAX];
         vl_safe_strcpy(prev_shadow, sizeof(prev_shadow), st->shadow);
+        if (prev_shadow[0] == '\0' && prev_post_state == 2 && prev_post_word[0] != '\0') {
+            vl_safe_strcpy(prev_shadow, sizeof(prev_shadow), prev_post_word);
+        }
         int bs = 0;
         const char *ins = "";
 
@@ -1200,6 +1251,15 @@ static inline VL_COMMON_UNUSED bool vl_direct_core_process_key(
             ins = capi_txt ? capi_txt : "";
         }
         vl_direct_core_set_shadow(st, new_comp);
+        if (new_comp && new_comp[0] != '\0' && !vl_has_non_ascii(new_comp) && vl_utf8_codepoint_count(new_comp) <= 2) {
+            if (prev_post_state == 1 && prev_post_word[0] != '\0') {
+                vl_safe_strcpy(st->rearm_committed, sizeof(st->rearm_committed), prev_post_word);
+                st->post_commit_rearm_eligible = true;
+            } else if (had_rearm_eligible && prev_rearm_word[0] != '\0') {
+                vl_safe_strcpy(st->rearm_committed, sizeof(st->rearm_committed), prev_rearm_word);
+                st->post_commit_rearm_eligible = true;
+            }
+        }
 
         /* Fast zero-IPC path: single unchanged ASCII char appended with 0 backspaces */
         if (bs == 0 && ins && strcmp(ins, typed_utf8) == 0 && !force_commit_passthrough) {
@@ -1563,7 +1623,7 @@ static inline VL_COMMON_UNUSED bool vl_sur_guard_before_key(
             sg->expect_updates = false;
             return true;
         }
-    } else if (st->post_commit_state != 0 && keysym == VL_KEY_BACKSPACE) {
+    } else if (st->post_commit_state != 0 && (keysym == VL_KEY_BACKSPACE || st->post_commit_state == 2)) {
         if (cursor_pos != anchor_pos) {
             vl_direct_core_reset(st);
             sg->expect_updates = false;
