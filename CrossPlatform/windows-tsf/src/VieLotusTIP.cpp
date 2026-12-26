@@ -404,11 +404,27 @@ STDMETHODIMP_(ULONG) CVieLotusTIP::Release() {
     return cRef;
 }
 
+namespace {
+bool IsRunningInAppContainer();
+bool TryInvokeSettingsBroker(uint32_t brokerCmdId);
+}
+
+static_assert(
+    vielotus_broker::kBrokerCmdSetInputMethodTelex == 13u &&
+        vielotus_broker::kBrokerCmdSetInputMethodVni == 14u &&
+        vielotus_broker::kBrokerCmdMax >= 14u,
+    "BrokerContract.h and TsfGameGuardLogic.h InputMethod DISPIDs must stay aligned"
+);
+
 void CVieLotusTIP::ApplyVniMode(bool isVni, bool persistToRegistry) {
     bool changed = (m_isVniMode != isVni);
     m_isVniMode = isVni;
     if (persistToRegistry) {
-        SavePersistedVniPreference(m_isVniMode);
+        const bool isAppContainer = IsRunningInAppContainer();
+        const bool directSaved = isAppContainer ? false : SavePersistedVniPreference(m_isVniMode);
+        if (vielotus_tsf_guard::ShouldPersistInputMethodViaBroker(isAppContainer, directSaved)) {
+            TryInvokeSettingsBroker(vielotus_tsf_guard::ResolveBrokerInputMethodCmdId(m_isVniMode));
+        }
     }
 
 #if defined(VIELOTUS_EMBEDDED_ENGINE)

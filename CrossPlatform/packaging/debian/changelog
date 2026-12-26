@@ -1,6 +1,6 @@
-vielotus (2.1.7+dfsg-1) unstable; urgency=medium
+vielotus (2.1.8+dfsg-1) unstable; urgency=medium
 
-  * New upstream release 2.1.7 (repacked +dfsg to exclude the optional
+  * New upstream release 2.1.8 (repacked +dfsg to exclude the optional
     global-latin autocorrect tables and prebuilt reference header while
     building with -DVIELOTUS_ENABLE_GLOBAL_LATIN=OFF):
     - C++20 engine (libvielotus0): Pure Vietnamese phonotactic and deferred
@@ -30,7 +30,7 @@ vielotus (2.1.7+dfsg-1) unstable; urgency=medium
       VirtualKeyboardEnabled=false, and support for both im-config 1.x (-w)
       and 0.x (-n) CLI interfaces (dropping obsolete debian/patches).
 
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Sat, 26 Dec 2026 12:00:00 +0700
+ -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Sat, 26 Dec 2026 13:40:00 +0700
 
 vielotus (2.0.13-1) unstable; urgency=medium
 

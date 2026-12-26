@@ -2291,8 +2291,23 @@ int main(int argc, char **argv) {
         ok = ok && (ResolveBrokerClipboardCharsetMode(1u) == 0xFFFFFFFFu);
         ok = ok && (ResolveBrokerClipboardCharsetMode(5u) == 0xFFFFFFFFu);
         ok = ok && (ResolveBrokerClipboardCharsetMode(12u) == 0xFFFFFFFFu);
+        ok = ok && (ResolveBrokerClipboardCharsetMode(13u) == 0xFFFFFFFFu);
+        ok = ok && (ResolveBrokerClipboardCharsetMode(14u) == 0xFFFFFFFFu);
 
-        checkTsf(39, ok, "On-demand COM LocalServer32 broker launch & clipboard DISPID routing", ok ? "OK" : "MISMATCH");
+        bool decodedVni = true;
+        ok = ok && (ResolveBrokerInputMethodCmdId(false) == 13u);
+        ok = ok && (ResolveBrokerInputMethodCmdId(true) == 14u);
+        ok = ok && TryDecodeBrokerInputMethodCmd(13u, decodedVni) && !decodedVni;
+        ok = ok && TryDecodeBrokerInputMethodCmd(14u, decodedVni) && decodedVni;
+        ok = ok && !TryDecodeBrokerInputMethodCmd(1u, decodedVni);
+        ok = ok && !TryDecodeBrokerInputMethodCmd(12u, decodedVni);
+        ok = ok && !TryDecodeBrokerInputMethodCmd(15u, decodedVni);
+        ok = ok && !ShouldPersistInputMethodViaBroker(false, true);
+        ok = ok && ShouldPersistInputMethodViaBroker(false, false);
+        ok = ok && ShouldPersistInputMethodViaBroker(true, true);
+        ok = ok && ShouldPersistInputMethodViaBroker(true, false);
+
+        checkTsf(39, ok, "On-demand COM LocalServer32 broker launch, clipboard & InputMethod DISPID routing", ok ? "OK" : "MISMATCH");
     }
 
     // TSF 40: Hide Underline Direct Mode + Console/Canvas/SearchHost Auto-Guard

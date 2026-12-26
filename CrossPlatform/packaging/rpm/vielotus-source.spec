@@ -1,7 +1,7 @@
 %global __provides_exclude_from ^%{_libdir}/fcitx5/.*\.so$
 
 Name:           vielotus
-Version:        2.1.7
+Version:        2.1.8
 Release:        1%{?dist}
 Summary:        Zero-underline Vietnamese input method for IBus and Fcitx5
 
@@ -272,6 +272,9 @@ HOME="$(mktemp -d)" \
 %{_datadir}/icons/hicolor/*/apps/fcitx-vielotus.png
 
 %changelog
+* Sat Dec 26 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.8-1
+- Update to upstream 2.1.8 release tag
+
 * Sat Dec 26 2026 Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com> - 2.1.7-1
 - Update to upstream 2.1.7: post-Space stray-key re-arming, incomplete-Vietnamese
   vs restored-English suffix handling, neutral loanword context parity, stale

@@ -35,7 +35,7 @@ sudo apt install fcitx5-vielotus # KDE Plasma / LXQt / Fcitx5 (+ recommends viel
 Download the matching `vielotus_<version>_<arch>.deb` from the latest release (`amd64` for x86_64, `arm64` for ARM64 — built on Ubuntu 24.04 / glibc 2.39; on Debian 12 or Ubuntu 22.04, use the automatic installer above so it compiles natively against your system glibc), then install it with APT:
 
 ```sh
-version=2.1.7
+version=2.1.8
 arch=amd64 # use arm64 on ARM64
 sudo apt install "./vielotus_${version}_${arch}.deb"
 ```

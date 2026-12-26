@@ -44,6 +44,8 @@ inline constexpr uint32_t kBrokerCmdConvertClipboardTitleCase       = 9u;
 inline constexpr uint32_t kBrokerCmdConvertClipboardUnicodeToTcvn3  = 10u;
 inline constexpr uint32_t kBrokerCmdConvertClipboardUnicodeToVni    = 11u;
 inline constexpr uint32_t kBrokerCmdResolveConflicts                = 12u;
-inline constexpr uint32_t kBrokerCmdMax                             = 12u;
+inline constexpr uint32_t kBrokerCmdSetInputMethodTelex             = 13u;
+inline constexpr uint32_t kBrokerCmdSetInputMethodVni               = 14u;
+inline constexpr uint32_t kBrokerCmdMax                             = 14u;
 
 } // namespace vielotus_broker

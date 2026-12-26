@@ -79,7 +79,7 @@ inline constexpr const wchar_t *kTipVniLayoutString =
 
 void EnsurePrefsRegistryAppContainerReadable();
 bool LoadPersistedVniPreference(bool &outIsVni);
-void SavePersistedVniPreference(bool isVni);
+bool SavePersistedVniPreference(bool isVni);
 bool ConsumeSettingsVniOverride(bool &outIsVni);
 void LoadVieLotusPrefs(VieLotusWindowsPrefs &outPrefs);
 void SaveVieLotusPrefs(const VieLotusWindowsPrefs &prefs, bool fromSettingsApp = false);

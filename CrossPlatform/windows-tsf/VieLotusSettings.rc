@@ -8,8 +8,8 @@
 102 RCDATA "../../scripts/windows/assets/app-icon-128x128.png"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2,1,7,0
- PRODUCTVERSION 2,1,7,0
+ FILEVERSION 2,1,8,0
+ PRODUCTVERSION 2,1,8,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -26,12 +26,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", L"SenBoard"
             VALUE "FileDescription", L"SenBoard (Powered by VieLotus Engine) Settings & IME Launcher"
-            VALUE "FileVersion", L"2.1.7.0"
+            VALUE "FileVersion", L"2.1.8.0"
             VALUE "InternalName", L"VieLotusSettings.exe"
             VALUE "LegalCopyright", L"Copyright (C) 2026 SenBoard. All rights reserved."
             VALUE "OriginalFilename", L"VieLotusSettings.exe"
             VALUE "ProductName", L"SenBoard (Powered by VieLotus Engine)"
-            VALUE "ProductVersion", L"2.1.7.0"
+            VALUE "ProductVersion", L"2.1.8.0"
         END
     END
     BLOCK "VarFileInfo"

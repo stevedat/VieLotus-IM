@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 2.1.7)'
+        description: 'Release version (e.g. 2.1.8)'
         required: false
         default: ''
 
@@ -34,7 +34,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.7}"
+            VERSION="${VERSION:-2.1.8}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -88,7 +88,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.7}"
+            VERSION="${VERSION:-2.1.8}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -171,7 +171,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Sources/VieLotusIM/Info.plist)"
-            VERSION="${VERSION:-2.1.7}"
+            VERSION="${VERSION:-2.1.8}"
             TAG="v${VERSION}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -339,6 +339,8 @@ jobs:
 
           ## What's New in {os.environ["TAG"]}
 
+          - **Windows AppContainer / UWP Telex ↔ VNI Persistence (Zero Background Daemon):**
+            - Added on-demand COM `LocalServer32` broker commands (`kBrokerCmdSetInputMethodTelex` / `kBrokerCmdSetInputMethodVni`, DISPID `13`/`14`) with synchronous STA Registry persistence so switching Telex ↔ VNI from the Taskbar menu inside sandboxed UWP / Low-IL apps saves permanently across reboots and syncs immediately to all open apps.
           - **Windows Competing-IME Conflict Protection (4-Layer) & Taskbar UX:**
             - Added opt-in 3-mode conflict policy (`Warn` default, `Auto-Yield`, `Ignore`) in Settings → Advanced for competing hook-based IMEs (UniKey, EVKey, OpenKey, GoTiengViet, etc.), including renamed portable copies, Startup `Run`/`.lnk` detection, explicit UAC safe-close (`--close-conflicts-elevated`) for elevated IMEs without silent `TerminateProcess`, and AppContainer/Low-IL safety guards.
             - Clicking either left or right on the Windows Taskbar `[VI]`/`[EN]` button now opens the SenBoard menu directly (matching macOS), with 1-click conflict resolution (`⚠ ... running — Close now`) and per-process Pause/Resume.

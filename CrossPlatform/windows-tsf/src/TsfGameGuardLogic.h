@@ -995,6 +995,26 @@ inline uint32_t ResolveBrokerClipboardCharsetMode(uint32_t brokerCmdId) {
     }
 }
 
+inline uint32_t ResolveBrokerInputMethodCmdId(bool isVni) {
+    return isVni ? 14u : 13u; // kBrokerCmdSetInputMethodVni / kBrokerCmdSetInputMethodTelex
+}
+
+inline bool TryDecodeBrokerInputMethodCmd(uint32_t brokerCmdId, bool &outIsVni) {
+    if (brokerCmdId == 13u) { // kBrokerCmdSetInputMethodTelex
+        outIsVni = false;
+        return true;
+    }
+    if (brokerCmdId == 14u) { // kBrokerCmdSetInputMethodVni
+        outIsVni = true;
+        return true;
+    }
+    return false;
+}
+
+inline bool ShouldPersistInputMethodViaBroker(bool isAppContainer, bool directWriteSucceeded) {
+    return isAppContainer || !directWriteSucceeded;
+}
+
 inline bool ShouldForceCompositionForInputScope(int32_t inputScope) {
     // Only force ITfComposition for incremental async search scopes (IS_SEARCH_INCREMENTAL = 52).
     // Standard URL omnibox (IS_URL = 1) and web search boxes (IS_SEARCH = 50) stay in Direct Mode

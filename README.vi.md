@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://stevedat.github.io/VieLotus-IM/try/"><strong>Gõ thử ngay 5 giây (WASM)</strong></a> ·
-  <a href="https://github.com/stevedat/VieLotus-IM/releases/latest"><strong>Tải bản v2.1.7</strong></a> ·
+  <a href="https://github.com/stevedat/VieLotus-IM/releases/latest"><strong>Tải bản v2.1.8</strong></a> ·
   <a href="https://github.com/stevedat/VieLotus-IM/issues/new?template=wrong_word.yml"><strong>Báo từ gõ sai</strong></a> ·
   <a href="https://github.com/stevedat/VieLotus-IM/discussions"><strong>Thảo luận</strong></a> ·
   <a href="https://senboard.app"><strong>senboard.app</strong></a>
@@ -25,7 +25,7 @@
   <img src="docs/assets/showcase/mac-ghostty.png" alt="SenBoard gõ lẫn tiếng Việt và lệnh code mượt mà trong Ghostty terminal trên macOS bằng Pure InputMethodKit" width="820" />
 </p>
 
-**SenBoard** (trước đây là Sen Việt, vận hành bởi **lõi VieLotus**) là bộ gõ tiếng Việt & đa ngôn ngữ thuần bản địa (**v2.1.7**). Kho mã nguồn này gồm engine Swift và lớp `InputMethodKit` cho macOS, cùng engine C++20, lớp tích hợp Windows/Linux và SDK WebAssembly `wasm32` độc lập. Ứng dụng iOS và Android được phân phối riêng; mã nguồn ứng dụng không nằm trong kho này.
+**SenBoard** (trước đây là Sen Việt, vận hành bởi **lõi VieLotus**) là bộ gõ tiếng Việt & đa ngôn ngữ thuần bản địa (**v2.1.8**). Kho mã nguồn này gồm engine Swift và lớp `InputMethodKit` cho macOS, cùng engine C++20, lớp tích hợp Windows/Linux và SDK WebAssembly `wasm32` độc lập. Ứng dụng iOS và Android được phân phối riêng; mã nguồn ứng dụng không nằm trong kho này.
 
 ## Vì sao chọn SenBoard?
 
@@ -55,7 +55,7 @@ Mọi báo cáo thực tế đều giúp bộ gõ chính xác hơn — các ca b
 
 ## Kết quả benchmark
 
-Đo ngày 26/12/2026 trên source snapshot `v2.1.7` đi kèm README bằng `swift run VieLotusCLI --benchmark --json` (và bộ kiểm thử C++20 `VieLotusWinEngineLab`):
+Đo ngày 26/12/2026 trên source snapshot `v2.1.8` đi kèm README bằng `swift run VieLotusCLI --benchmark --json` (và bộ kiểm thử C++20 `VieLotusWinEngineLab`):
 
 | Chỉ số | Swift CLI | Engine C++20 Desktop |
 | --- | ---: | ---: |
@@ -73,7 +73,7 @@ Mọi báo cáo thực tế đều giúp bộ gõ chính xác hơn — các ca b
 | **Ubuntu** | Đã vào kho chính thức `tenacious` (26.10: `2.0.13-1` Release) + PPA cho bản LTS | [Ubuntu Archive](https://launchpad.net/ubuntu/+source/vielotus) · [PPA](https://launchpad.net/~stevedat/+archive/ubuntu/vielotus) · [`language-selector` LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) |
 | **Fedora** | Đã gửi duyệt gói chính thức (`NEW`); Copr hoạt động (`F43–F45` & `Rawhide`, `x86_64`/`aarch64`) | [Bugzilla #2595314](https://bugzilla.redhat.com/show_bug.cgi?id=2595314) · [Copr `stevedat/vielotus`](https://copr.fedorainfracloud.org/coprs/stevedat/vielotus/) |
 | **Arch Linux** | `PKGBUILD` biên dịch từ mã nguồn đã kiểm chứng trên CI (`makepkg` + KDE/GNOME Wayland) | [`CrossPlatform/packaging/arch`](CrossPlatform/packaging/arch/) |
-| **macOS (Homebrew)** | Cask ký số Developer ID & Apple Notarized (`v2.1.7`) | [`stevedat/homebrew-tap`](https://github.com/stevedat/homebrew-tap) (`brew install --cask stevedat/tap/vielotusim`) |
+| **macOS (Homebrew)** | Cask ký số Developer ID & Apple Notarized (`v2.1.8`) | [`stevedat/homebrew-tap`](https://github.com/stevedat/homebrew-tap) (`brew install --cask stevedat/tap/vielotusim`) |
 
 ## Đóng góp ngược dòng (Upstream)
 
@@ -89,8 +89,9 @@ Các bản vá lỗi biên, kiểm thử đơn vị và đóng gói gửi về c
 | **[Vikey](https://github.com/tonyminibot/Vikey)** · [@tonyminibot](https://github.com/tonyminibot) | [![#126](https://img.shields.io/github/pulls/detail/state/tonyminibot/Vikey/126?label=%23126)](https://github.com/tonyminibot/Vikey/pull/126) | Bảo toàn âm tiết móc/trăng khi dư `w` cuối từ và giữ đủ hai chữ `w` khi hoàn nguyên từ tiếng Anh (`awkward`). |
 | **Gói HĐH, báo cáo & đặc tả mở** | [Ubuntu LP #2172577](https://bugs.launchpad.net/ubuntu/+source/language-selector/+bug/2172577) · [`typing-modes.yml`](Resources/typing-modes.yml) | Bản vá `.debdiff` đăng ký `im:vi` cho Ubuntu `language-selector`; quy tắc `Bundle ID` macOS và báo cáo kỹ thuật ([`phuongtai/ViKey#1`](https://github.com/phuongtai/ViKey/issues/1), [`tr-nam/rustype#1`](https://github.com/tr-nam/rustype/issues/1)). |
 
-## Điểm mới trong v2.1.7
+## Điểm mới trong v2.1.8
 
+- **Lưu bền vững Telex ↔ VNI trong AppContainer / UWP trên Windows:** Bổ sung lệnh COM Broker on-demand (`SetInputMethodTelex` / `SetInputMethodVni`, DISPID `13`/`14`) ghi đồng bộ vào Registry trên STA thread để chuyển đổi Telex ↔ VNI ngay từ menu Taskbar khi đang gõ trong ứng dụng UWP sandbox/Low-IL không bị mất sau khi khởi động lại, vẫn giữ kiến trúc 0 tiến trình nền.
 - **Chống xung đột bộ gõ Windows (4 lớp) & UX Taskbar:** Bổ sung 3 chế độ xử lý xung đột bộ gõ nền (`Warn` mặc định, `Auto-Yield`, `Ignore`) trong Cài đặt → Nâng cao cho UniKey/EVKey/OpenKey/GoTiengViet… (kể cả bản portable đổi tên), kiểm tra mục khởi động `Run`/`.lnk`, đóng an toàn qua UAC tường minh (`--close-conflicts-elevated`) cho tiến trình Admin, và guard AppContainer/Low-IL; bấm chuột trái ô `[VI]`/`[EN]` trên Taskbar mở thẳng menu SenBoard như macOS; thêm UTF-8 BOM cho `VieLotus-Setup.iss` (sửa lỗi hiển thị tiếng Việt Publisher) và `--check-conflicts` sau cài đặt (`skipifsilent`).
 - **Đồng nhất xử lý gõ & sửa lỗi ca biên 3 nền tảng:** Bổ sung phục hồi dấu sau `Space` + ký tự lạc (`thaay + Space + s + BS + BS + s → thấy`, VNI `thay6 + Space + 1 + BS + BS + 1 → thấy`), phân biệt hậu tố Việt thiếu móc với từ tiếng Anh (`down + Space + BS + s → downs`, `nguoif + Space + BS + w → người`), đồng bộ ngữ cảnh từ mượn trung tính (`check email conf → check email còn`, `gui email bans → gui email bán`) và ngang `đ` đảo thứ tự (`duodcwj → được`) trên cả Swift 6 và C++20.
 - **Tối ưu menu nhanh & kiểm thử chịu tải:** Đưa công tắc `Song ngữ thông minh` lên ngay dưới `Đổi ngôn ngữ tiếp theo` (trên `Telex`/`VNI`, chỉ hiện khi ở Tiếng Việt) đồng bộ trên macOS, Windows và Linux IBus/Fcitx5; gia cố che mặt nạ SecureInput `loginwindow` & nhận diện `com.officecommun.search` trên macOS, làm sạch cache surrounding `vl_sur_cache_clear` trên Linux và đo RSS Working Set thực tế bằng `K32GetProcessMemoryInfo` trên Windows.

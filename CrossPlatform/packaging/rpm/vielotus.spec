@@ -1,5 +1,5 @@
 Name:           vielotus
-Version:        2.1.7
+Version:        2.1.8
 Release:        1%{?dist}
 Summary:        Sen Việt (VieLotusIM) - Bộ gõ tiếng Việt thế hệ mới cho Linux (IBus & Fcitx5)
 
@@ -78,6 +78,9 @@ fi
 /usr/share/vielotus/*
 
 %changelog
+* Sat Dec 26 2026 Trần Phát Đạt (Steve Dat) <https://github.com/stevedat/VieLotus-IM> - 2.1.8-1
+- Release 2.1.8: On-demand Windows COM broker InputMethod persistence for AppContainer/UWP hosts (DISPID 13/14) and unified cross-platform release alignment
+
 * Sat Dec 26 2026 Trần Phát Đạt (Steve Dat) <https://github.com/stevedat/VieLotus-IM> - 2.1.7-1
 - Release 2.1.7: Post-Space stray-key re-arming, incomplete-Vietnamese vs restored-English suffix handling, neutral loanword context parity, stale surrounding cache invalidation (vl_sur_cache_clear), Smart Bilingual toggle placed above Telex/VNI for Vietnamese, and 4-layer Windows competing-IME conflict handling
 

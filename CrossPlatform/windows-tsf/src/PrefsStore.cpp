@@ -266,8 +266,9 @@ bool LoadPersistedVniPreference(bool &outIsVni) {
     return ok;
 }
 
-void SavePersistedVniPreference(bool isVni) {
+bool SavePersistedVniPreference(bool isVni) {
     bool startWithWindowsEnabled = true;
+    bool savedInputMethod = false;
     HKEY hKey = nullptr;
     if (RegCreateKeyExW(
             HKEY_CURRENT_USER,
@@ -291,13 +292,27 @@ void SavePersistedVniPreference(bool isVni) {
             c_szPrefsDefaultMigrationVal,
             vielotus_tsf_guard::ResolveNextPrefsMigrationVersion(static_cast<uint32_t>(existingMigVer))
         );
-        WriteRegDword(hKey, c_szPrefsInputMethodVal, isVni ? 1u : 0u);
-        DWORD curImRev = 0;
-        ReadRegDword(hKey, c_szPrefsInputMethodRevisionVal, curImRev);
-        DWORD nextImRev = (curImRev == 0xFFFFFFFFu) ? 1u : (curImRev + 1u);
-        WriteRegDword(hKey, c_szPrefsInputMethodRevisionVal, nextImRev);
-        WriteRegDword(hKey, c_szPrefsUpdatedBySettingsVal, 0u);
+        const DWORD imVal = isVni ? 1u : 0u;
+        savedInputMethod = (RegSetValueExW(
+            hKey,
+            c_szPrefsInputMethodVal,
+            0,
+            REG_DWORD,
+            reinterpret_cast<const BYTE *>(&imVal),
+            sizeof(imVal)
+        ) == ERROR_SUCCESS);
+        if (savedInputMethod) {
+            DWORD curImRev = 0;
+            ReadRegDword(hKey, c_szPrefsInputMethodRevisionVal, curImRev);
+            DWORD nextImRev = (curImRev == 0xFFFFFFFFu) ? 1u : (curImRev + 1u);
+            WriteRegDword(hKey, c_szPrefsInputMethodRevisionVal, nextImRev);
+            WriteRegDword(hKey, c_szPrefsUpdatedBySettingsVal, 0u);
+        }
         RegCloseKey(hKey);
+    }
+
+    if (!savedInputMethod) {
+        return false;
     }
 
     // Keep Windows User Profile InputMethodOverride (when StartWithWindows is ON) synced to the single SenBoard profile
@@ -336,6 +351,7 @@ void SavePersistedVniPreference(bool isVni) {
     }
 
     g_localPrefsRevision.fetch_add(1, std::memory_order_relaxed);
+    return true;
 }
 
 bool ConsumeSettingsVniOverride(bool &outIsVni) {

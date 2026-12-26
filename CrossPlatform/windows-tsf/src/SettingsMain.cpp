@@ -609,7 +609,7 @@ static LRESULT CALLBACK SetupWizardWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
 
         st->hTitle = CreateWindowExW(
             0, L"STATIC",
-            L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t SenBoard v2.1.7",
+            L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t SenBoard v2.1.8",
             WS_CHILD | WS_VISIBLE,
             pad, pad, w, static_cast<int>(28 * s),
             hwnd, nullptr, cs->hInstance, nullptr
@@ -744,7 +744,7 @@ static bool RunInteractiveSetupWizard(HINSTANCE hInstance, bool &outOpenSettings
     HWND hwnd = CreateWindowExW(
         WS_EX_APPWINDOW,
         L"VieLotusSetupWizardWndClass",
-        L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t SenBoard v2.1.7",
+        L"Tr\u00ECnh C\u00E0i \u0110\u1EB7t SenBoard v2.1.8",
         dwStyle,
         posX, posY, winW, winH,
         nullptr, nullptr, hInstance, &st
@@ -829,6 +829,13 @@ void InitBrokerComSecurity() {
     LocalFree(pSelfRelSd);
 }
 
+static_assert(
+    vielotus_broker::kBrokerCmdSetInputMethodTelex == 13u &&
+        vielotus_broker::kBrokerCmdSetInputMethodVni == 14u &&
+        vielotus_broker::kBrokerCmdMax >= 14u,
+    "BrokerContract.h and TsfGameGuardLogic.h InputMethod DISPIDs must stay aligned"
+);
+
 LRESULT CALLBACK BrokerHostWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     auto *st = reinterpret_cast<BrokerHostState *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     switch (msg) {
@@ -841,6 +848,7 @@ LRESULT CALLBACK BrokerHostWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     case kWmBrokerCommand: {
         if (!st) return 0;
         const uint32_t cmdId = static_cast<uint32_t>(wParam);
+        bool brokerIsVni = false;
         if (cmdId == vielotus_broker::kBrokerCmdOpenSettings) {
             KillTimer(hwnd, kTimerBrokerIdleExit);
             HWND hExisting = FindWindowW(kSettingsWndClassName, nullptr);
@@ -851,6 +859,17 @@ LRESULT CALLBACK BrokerHostWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 if (!st->settingsDialogActive) {
                     PostQuitMessage(0);
                 }
+            }
+        } else if (vielotus_tsf_guard::TryDecodeBrokerInputMethodCmd(cmdId, brokerIsVni)) {
+            HWND hExisting = FindWindowW(kSettingsWndClassName, nullptr);
+            if (hExisting && IsWindow(hExisting)) {
+                const WPARAM hint = brokerIsVni
+                    ? static_cast<WPARAM>(vielotus_tsf_guard::kSettingsSyncHintTipVni)
+                    : static_cast<WPARAM>(vielotus_tsf_guard::kSettingsSyncHintTipTelex);
+                PostMessageW(hExisting, kWmVieLotusSyncPrefs, hint, 0);
+            }
+            if (!st->settingsDialogActive && !st->openSettingsRequested) {
+                SetTimer(hwnd, kTimerBrokerIdleExit, 1500, nullptr);
             }
         } else if (cmdId == vielotus_broker::kBrokerCmdSyncPrefs) {
             HWND hExisting = FindWindowW(kSettingsWndClassName, nullptr);
@@ -969,6 +988,22 @@ public:
         if (dispIdMember < static_cast<DISPID>(vielotus_broker::kBrokerCmdOpenSettings) ||
             dispIdMember > static_cast<DISPID>(vielotus_broker::kBrokerCmdMax)) {
             return DISP_E_MEMBERNOTFOUND;
+        }
+        bool brokerIsVni = false;
+        if (vielotus_tsf_guard::TryDecodeBrokerInputMethodCmd(static_cast<uint32_t>(dispIdMember), brokerIsVni)) {
+            try {
+                // Persist synchronously on the STA broker thread so AppContainer callers observe the
+                // updated InputMethod and monotonic InputMethodRevision immediately after Invoke returns.
+                if (!SavePersistedVniPreference(brokerIsVni)) {
+                    return E_FAIL;
+                }
+                if (m_hwndHost && IsWindow(m_hwndHost)) {
+                    PostMessageW(m_hwndHost, kWmBrokerCommand, static_cast<WPARAM>(dispIdMember), 0);
+                }
+                return S_OK;
+            } catch (...) {
+                return E_FAIL;
+            }
         }
         if (m_hwndHost && IsWindow(m_hwndHost)) {
             PostMessageW(m_hwndHost, kWmBrokerCommand, static_cast<WPARAM>(dispIdMember), 0);
