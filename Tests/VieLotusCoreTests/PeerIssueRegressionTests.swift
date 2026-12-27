@@ -111,6 +111,9 @@ final class PeerIssueRegressionTests: XCTestCase {
         VN:Việt Nam
         tphcm = Thành phố Hồ Chí Minh
         cty\tCông ty Cổ phần
+        web:https://senboard.app
+        site=https://senboard.app
+        gio\t09:30
         invalid_line_without_separator
         """
 
@@ -121,7 +124,14 @@ final class PeerIssueRegressionTests: XCTestCase {
         XCTAssertEqual(parsedUtf8["vn"], "Việt Nam")
         XCTAssertEqual(parsedUtf8["tphcm"], "Thành phố Hồ Chí Minh")
         XCTAssertEqual(parsedUtf8["cty"], "Công ty Cổ phần")
-        XCTAssertEqual(parsedUtf8.count, 3)
+        XCTAssertEqual(parsedUtf8["web"], "https://senboard.app")
+        XCTAssertEqual(parsedUtf8["site"], "https://senboard.app")
+        XCTAssertEqual(parsedUtf8["gio"], "09:30")
+        XCTAssertEqual(parsedUtf8.count, 6)
+
+        // CRLF line endings must also preserve all entries cleanly
+        let crlfSample = sample.replacingOccurrences(of: "\n", with: "\r\n")
+        XCTAssertEqual(MacroEngine.parseUniKeyText(crlfSample), parsedUtf8)
 
         // UTF-16 LE with BOM (common on Windows UniKey exports)
         let utf16Body = try XCTUnwrap(sample.data(using: .utf16LittleEndian))
@@ -137,7 +147,7 @@ final class PeerIssueRegressionTests: XCTestCase {
 
         let engine = MacroEngine(storageURL: tmpDir.appendingPathComponent("macros.json"))
         let imported = engine.importUniKeyText(sample, language: .vietnamese, replaceExisting: true)
-        XCTAssertEqual(imported, 3)
+        XCTAssertEqual(imported, 6)
 
         let exported = engine.exportUniKeyText(language: .vietnamese)
         XCTAssertTrue(exported.hasPrefix("#DO NOT DELETE THIS LINE*** version=1 ***\n"))

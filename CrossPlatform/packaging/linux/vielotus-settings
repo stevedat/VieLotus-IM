@@ -8172,9 +8172,8 @@ def open_macro_sheet(*_, auto_close=False):
                     sep_idx = -1
                     for sep in (":", "=", "\t"):
                         idx = line.find(sep)
-                        if idx > 0:
+                        if idx > 0 and (sep_idx < 0 or idx < sep_idx):
                             sep_idx = idx
-                            break
                     if sep_idx <= 0:
                         continue
                     mk = line[:sep_idx].strip().lower()
@@ -10245,9 +10244,8 @@ for raw_line in text_data.splitlines():
     sep_idx = -1
     for sep in (":", "=", "\t"):
         idx = line.find(sep)
-        if idx > 0:
+        if idx > 0 and (sep_idx < 0 or idx < sep_idx):
             sep_idx = idx
-            break
     if sep_idx <= 0:
         continue
     ck = line[:sep_idx].strip().lower()

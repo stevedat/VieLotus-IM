@@ -1042,8 +1042,11 @@ public final class MacroEngine: @unchecked Sendable {
             var splitIndex: String.Index? = nil
             for sep in separators {
                 if let idx = trimmed.firstIndex(of: sep), idx > trimmed.startIndex {
-                    splitIndex = idx
-                    break
+                    if let current = splitIndex {
+                        if idx < current { splitIndex = idx }
+                    } else {
+                        splitIndex = idx
+                    }
                 }
             }
             guard let idx = splitIndex else { return }

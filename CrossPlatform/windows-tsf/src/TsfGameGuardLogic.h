@@ -1869,9 +1869,8 @@ inline size_t ParseUniKeyMacroText(
         size_t sep = std::string_view::npos;
         for (char c : { ':', '=', '\t' }) {
             const size_t idx = line.find(c);
-            if (idx != std::string_view::npos && idx > 0) {
+            if (idx != std::string_view::npos && idx > 0 && (sep == std::string_view::npos || idx < sep)) {
                 sep = idx;
-                break;
             }
         }
         if (sep == std::string_view::npos) continue;

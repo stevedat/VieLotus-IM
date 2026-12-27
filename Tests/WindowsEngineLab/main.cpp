@@ -5516,13 +5516,19 @@ int main(int argc, char **argv) {
             "; comment\r\n"
             "VN:Vi\xE1\xBB\x87t Nam\r\n"
             "tphcm = Th\xC3\xA0nh ph\xE1\xBB\x91 H\xE1\xBB\x93 Ch\xC3\xAD Minh\r\n"
-            "cty\tC\xC3\xB4ng ty\r\n";
+            "cty\tC\xC3\xB4ng ty\r\n"
+            "web:https://senboard.app\r\n"
+            "site=https://senboard.app\r\n"
+            "gio\t09:30\r\n";
         std::map<std::string, std::string> parsed;
         const size_t nParsed = vielotus_tsf_guard::ParseUniKeyMacroText(rawTxt, parsed);
-        checkP06("unikey_txt:utf8_bom_count", nParsed == 3 && parsed.size() == 3, "count=" + std::to_string(nParsed));
+        checkP06("unikey_txt:utf8_bom_count", nParsed == 6 && parsed.size() == 6, "count=" + std::to_string(nParsed));
         checkP06("unikey_txt:vn_value", parsed["vn"] == "Vi\xE1\xBB\x87t Nam", "got=" + parsed["vn"]);
         checkP06("unikey_txt:eq_sep", parsed["tphcm"] == "Th\xC3\xA0nh ph\xE1\xBB\x91 H\xE1\xBB\x93 Ch\xC3\xAD Minh", "got=" + parsed["tphcm"]);
         checkP06("unikey_txt:tab_sep", parsed["cty"] == "C\xC3\xB4ng ty", "got=" + parsed["cty"]);
+        checkP06("unikey_txt:colon_url", parsed["web"] == "https://senboard.app", "got=" + parsed["web"]);
+        checkP06("unikey_txt:eq_url_with_colon", parsed["site"] == "https://senboard.app", "got=" + parsed["site"]);
+        checkP06("unikey_txt:tab_time_with_colon", parsed["gio"] == "09:30", "got=" + parsed["gio"]);
 
         const std::string formatted = vielotus_tsf_guard::FormatUniKeyMacroText(parsed);
         std::map<std::string, std::string> roundTripped;
