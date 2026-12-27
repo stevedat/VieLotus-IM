@@ -781,8 +781,12 @@ static bool ibus_vielotus_purpose_is_sensitive(guint purpose, guint hints) {
         case IBUS_INPUT_PURPOSE_DIGITS:
         case IBUS_INPUT_PURPOSE_NUMBER:
         case IBUS_INPUT_PURPOSE_PHONE:
+        case IBUS_INPUT_PURPOSE_EMAIL:
             return true;
         default:
+            /* Keep IBUS_INPUT_PURPOSE_URL active so browser address-bar Vietnamese
+             * search queries still compose; scheme/domain tokens (://, mailto:,
+             * .tld) are protected at the engine level instead. */
             return false;
     }
 }
@@ -2615,6 +2619,14 @@ static int run_self_test(void) {
         g_string_free(sc.buf, TRUE);
     }
 
+    if (!ibus_vielotus_purpose_is_sensitive(IBUS_INPUT_PURPOSE_EMAIL, 0)) {
+        fprintf(stderr, "[FAIL] IBUS_INPUT_PURPOSE_EMAIL must bypass Vietnamese transforms\n");
+        ok = false;
+    }
+    if (ibus_vielotus_purpose_is_sensitive(IBUS_INPUT_PURPOSE_URL, 0)) {
+        fprintf(stderr, "[FAIL] IBUS_INPUT_PURPOSE_URL must remain active for Omnibox Vietnamese searches\n");
+        ok = false;
+    }
     st.is_sensitive_field = true;
     ok &= test_type_sequence(&st, "Vieejt123", "Vieejt123", "Password passthrough");
     st.is_sensitive_field = false;

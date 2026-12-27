@@ -264,7 +264,17 @@ bool VieLotusState::isClientSensitive() const {
         return false;
     }
     const CapabilityFlags caps = ic_->capabilityFlags();
-    return caps.testAny(CapabilityFlags{CapabilityFlag::Password, CapabilityFlag::Sensitive});
+    /* Keep CapabilityFlag::Url active so browser address-bar Vietnamese search
+     * queries still compose; scheme/domain tokens (://, mailto:, .tld) are
+     * protected at the engine level instead. */
+    return caps.testAny(CapabilityFlags{
+        CapabilityFlag::Password,
+        CapabilityFlag::Sensitive,
+        CapabilityFlag::Email,
+        CapabilityFlag::Digit,
+        CapabilityFlag::Number,
+        CapabilityFlag::Dialable
+    });
 }
 
 bool VieLotusState::hasUsableSurrounding() const {
