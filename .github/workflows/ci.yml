@@ -125,7 +125,13 @@ jobs:
           CL_VER="$(head -n 1 CrossPlatform/packaging/debian/changelog | sed -E 's/^vielotus \(([^)]+)\).*/\1/')"
           DEB_UPSTREAM_VER="${CL_VER%-*}"
           DEB_REV="${CL_VER##*-}"
-          USE_LOCAL_TAG_ARCHIVE=1 SKIP_GPG_SIGN=1 ./scripts/build_debian_source_pkg.sh "${DEB_UPSTREAM_VER}" "${DEB_REV}"
+          TAG_SHA="$(git rev-parse -q --verify "refs/tags/v${DEB_UPSTREAM_VER%%+dfsg*}^{commit}" 2>/dev/null || true)"
+          HEAD_SHA="$(git rev-parse HEAD)"
+          if [ -n "${TAG_SHA}" ] && [ "${TAG_SHA}" = "${HEAD_SHA}" ]; then
+            USE_LOCAL_TAG_ARCHIVE=1 SKIP_GPG_SIGN=1 ./scripts/build_debian_source_pkg.sh "${DEB_UPSTREAM_VER}" "${DEB_REV}"
+          else
+            ALLOW_UNRELEASED_LOCAL_ARCHIVE=1 SKIP_GPG_SIGN=1 ./scripts/build_debian_source_pkg.sh "${DEB_UPSTREAM_VER}" "${DEB_REV}"
+          fi
           rm -rf /tmp/ubuntu-deb-src
           mkdir -p /tmp/ubuntu-deb-src
           cp -a dist/debian-src/* /tmp/ubuntu-deb-src/
@@ -217,7 +223,9 @@ jobs:
           echo "DEB_FULL_VER=${CL_VER}" >> "$GITHUB_ENV"
           echo "DEB_UPSTREAM_VER=${DEB_UPSTREAM_VER}" >> "$GITHUB_ENV"
           echo "DEB_REV=${DEB_REV}" >> "$GITHUB_ENV"
-          if git rev-parse -q --verify "refs/tags/v${DEB_UPSTREAM_VER%%+dfsg*}" >/dev/null 2>&1; then
+          TAG_SHA="$(git rev-parse -q --verify "refs/tags/v${DEB_UPSTREAM_VER%%+dfsg*}^{commit}" 2>/dev/null || true)"
+          HEAD_SHA="$(git rev-parse HEAD)"
+          if [ -n "${TAG_SHA}" ] && [ "${TAG_SHA}" = "${HEAD_SHA}" ]; then
             USE_LOCAL_TAG_ARCHIVE=1 SKIP_GPG_SIGN=1 ./scripts/build_debian_source_pkg.sh "${DEB_UPSTREAM_VER}" "${DEB_REV}"
           else
             ALLOW_UNRELEASED_LOCAL_ARCHIVE=1 SKIP_GPG_SIGN=1 ./scripts/build_debian_source_pkg.sh "${DEB_UPSTREAM_VER}" "${DEB_REV}"
