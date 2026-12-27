@@ -210,7 +210,6 @@ final class PeerIssueRegressionTests: XCTestCase {
         smartBilingual: Bool = true
     ) -> String {
         var screen: [UInt16] = []
-        let isVni = (session.inputMethod == .vni)
         let applyAction: (SessionAction, Character?) -> Void = { act, fallbackChar in
             switch act {
             case .replace(let bs, let text):
@@ -245,8 +244,7 @@ final class PeerIssueRegressionTests: XCTestCase {
                 }
                 continue
             }
-            let isWordChar = ch.isLetter || (isVni && ch.isASCII && ch.isNumber && session.isComposing)
-            if !isWordChar {
+            if session.isWordBoundary(ch) {
                 let act = session.commitWord(
                     smartBilingualEnabled: smartBilingual,
                     boundaryChar: ch
@@ -313,5 +311,94 @@ final class PeerIssueRegressionTests: XCTestCase {
         // VietTelex #226: WebKit-based browser `com.officecommun.search` must route as a browser app.
         XCTAssertTrue(ClientAdapter.isBrowserApp(bundleIdentifier: "com.officecommun.search"))
         XCTAssertTrue(ClientAdapter.isBrowserApp(bundleIdentifier: "COM.OFFICECOMMUN.SEARCH"))
+    }
+
+    func testUriSchemeEmailAndDotPrefixProtection() {
+        // fcitx5-lotus #775 + dot-prefix UTF-16 double-restore guard (`car.com` / `docs.com`).
+        // Scheme-prefixed URLs (`://`, `mailto:`) stay literal ASCII in BOTH Smart Bilingual ON & OFF,
+        // while Vietnamese address-bar searches, colons, slashes, and `@mentions` remain intact.
+        let bothModeCases: [(name: String, input: String, expected: String)] = [
+            ("https docs.google.com", "https://docs.google.com ", "https://docs.google.com "),
+            ("https moj.gov.vn", "https://moj.gov.vn ", "https://moj.gov.vn "),
+            ("https caram.vn/docs", "https://caram.vn/docs ", "https://caram.vn/docs "),
+            ("https deep path caram", "https://docs.google.com/home/caram/test ", "https://docs.google.com/home/caram/test "),
+            ("http vnexpress.net", "http://vnexpress.net ", "http://vnexpress.net "),
+            ("file:///home/caram/docs", "file:///home/caram/docs ", "file:///home/caram/docs "),
+            ("mailto caram@gmail.com", "mailto:caram@gmail.com ", "mailto:caram@gmail.com "),
+            ("backspace inside URI stays literal", "https://docs.googl<le.com ", "https://docs.google.com "),
+            ("backspace past :// exits URI mode", "https://<tooi ", "https:/tôi "),
+            ("Vietnamese search after URL", "https://docs.google.com thowif tieets haf nooij ", "https://docs.google.com thời tiết hà nội "),
+            ("Omnibox Vietnamese search", "thowif tieets haf nooij ", "thời tiết hà nội "),
+            ("Normal colon + space Vietnamese", "luwu ys: tieesng vieejt ", "lưu ý: tiếng việt "),
+            ("Normal slash Vietnamese pair", "nam/nuwx ", "nam/nữ "),
+            ("Social @mention stays Vietnamese", "nhawsn cho @tuaans ", "nhắn cho @tuấn "),
+        ]
+
+        for sb in [true, false] {
+            for tc in bothModeCases {
+                let session = InputSessionManager()
+                session.setGrammarProfile(.senFlex)
+                session.setInputMethod(.telex)
+                session.setSmartBilingualEnabled(sb)
+                session.inlineBilingualEnabled = true
+                let actual = Self.driveTextWithBackspace(session, input: tc.input, smartBilingual: sb)
+                XCTAssertEqual(actual, tc.expected, "Failed '\(tc.name)' (smartBilingual=\(sb))")
+            }
+        }
+
+        let bilingualDomainAndEmailCases: [(name: String, input: String, expected: String)] = [
+            ("bare moj.gov.vn", "moj.gov.vn ", "moj.gov.vn "),
+            ("bare caram.vn", "caram.vn ", "caram.vn "),
+            ("bare car.com no double-restore", "car.com ", "car.com "),
+            ("bare docs.com no double-restore", "docs.com ", "docs.com "),
+            ("email caram@gmail.com", "caram@gmail.com ", "caram@gmail.com "),
+            ("email moj@docs.google.com", "moj@docs.google.com ", "moj@docs.google.com "),
+            ("email nguyenvana@moj.gov.vn", "nguyenvana@moj.gov.vn ", "nguyenvana@moj.gov.vn "),
+        ]
+        for tc in bilingualDomainAndEmailCases {
+            let session = InputSessionManager()
+            session.setGrammarProfile(.senFlex)
+            session.setInputMethod(.telex)
+            session.setSmartBilingualEnabled(true)
+            session.inlineBilingualEnabled = true
+            let actual = Self.driveTextWithBackspace(session, input: tc.input, smartBilingual: true)
+            XCTAssertEqual(actual, tc.expected, "Failed bilingual domain/email case '\(tc.name)'")
+        }
+    }
+
+    func testPostSpaceBackspaceWordReshapingParity() {
+        // ngosen #1628: Space + Backspace re-arms the just-committed Vietnamese syllable
+        // for vowel reshaping (`ô->ơ`, `u->ư`, `â->ă`), tone replacement, and tone clearing
+        // in both Telex and VNI, with Smart Bilingual ON or OFF.
+        let cases: [(name: String, vni: Bool, input: String, expected: String)] = [
+            ("Telex cụng + BS + w -> cựng", false, "cungj <w ", "cựng "),
+            ("Telex cụng + BS + w + x -> cững", false, "cungj <wx ", "cững "),
+            ("Telex cộn + BS + w -> cợn", false, "coonj <w ", "cợn "),
+            ("Telex cộn + BS + w + x -> cỡn", false, "coonj <wx ", "cỡn "),
+            ("Telex côm + BS + w + s -> cớm", false, "coom <ws ", "cớm "),
+            ("Telex đột + BS + w -> đợt", false, "ddootj <w ", "đợt "),
+            ("Telex bần + BS + w -> bằn", false, "baanf <w ", "bằn "),
+            ("Telex cộng + BS + s -> cống", false, "coongj <s ", "cống "),
+            ("Telex cộng + BS + x -> cỗng", false, "coongj <x ", "cỗng "),
+            ("Telex cộng + BS + z -> công", false, "coongj <z ", "công "),
+            ("Telex tôi + BS + s -> tối", false, "tooi <s ", "tối "),
+            ("VNI cụng + BS + 7 -> cựng", true, "cung5 <7 ", "cựng "),
+            ("VNI cụng + BS + 7 + 4 -> cững", true, "cung5 <74 ", "cững "),
+            ("VNI cộn + BS + 7 + 4 -> cỡn", true, "con65 <74 ", "cỡn "),
+            ("VNI cộng + BS + 7 + 4 -> cỡng", true, "cong65 <74 ", "cỡng "),
+            ("VNI tôi + BS + 1 -> tối", true, "toi6 <1 ", "tối "),
+            ("VNI cộng + BS + 0 -> công", true, "cong65 <0 ", "công "),
+        ]
+        for sb in [true, false] {
+            for tc in cases {
+                let session = InputSessionManager()
+                session.setGrammarProfile(.senFlex)
+                session.setInputMethod(tc.vni ? .vni : .telex)
+                session.setSmartBilingualEnabled(sb)
+                session.inlineBilingualEnabled = true
+                let actual = Self.driveTextWithBackspace(session, input: tc.input, smartBilingual: sb)
+                XCTAssertEqual(actual, tc.expected, "Failed '\(tc.name)' (smartBilingual=\(sb))")
+            }
+        }
     }
 }

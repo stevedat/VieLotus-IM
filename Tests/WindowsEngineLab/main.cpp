@@ -5677,6 +5677,109 @@ int main(int argc, char **argv) {
         std::string d7 = runDirectSeq("down \bs ", false);
         checkP06("linux_direct:down_sp_bs_s", d7 == "downs ", "got='" + d7 + "'");
 
+        // ngosen #1628: post-Space Backspace vowel reshaping & tone replacement (Telex + VNI, SB ON/OFF)
+        auto runDirectSeqSb = [&](const std::string &seq, bool isVni, bool sb) -> std::string {
+            vielotus_session_t s = vielotus_create_session();
+            vielotus_set_smart_bilingual(s, sb);
+            vielotus_set_input_method(s, isVni ? VIELOTUS_INPUT_VNI : VIELOTUS_INPUT_TELEX);
+            vl_direct_core_t core;
+            vl_direct_core_init(&core, s);
+            core.is_vni = isVni;
+            DirectBuf buf;
+            for (unsigned char ch : seq) {
+                uint32_t ks = (ch == '\b') ? VL_KEY_BACKSPACE : static_cast<uint32_t>(ch);
+                uint32_t cp = (ch == '\b') ? 0u : static_cast<uint32_t>(ch);
+                bool consumed = vl_direct_core_process_key(&core, ks, cp, false, &sink, &buf, false);
+                if (!consumed) {
+                    if (ch == '\b') {
+                        if (!buf.doc.empty()) {
+                            while (!buf.doc.empty() && ((static_cast<unsigned char>(buf.doc.back()) & 0xC0) == 0x80)) {
+                                buf.doc.pop_back();
+                            }
+                            if (!buf.doc.empty()) buf.doc.pop_back();
+                        }
+                    } else {
+                        buf.doc.push_back(static_cast<char>(ch));
+                    }
+                }
+            }
+            vielotus_destroy_session(s);
+            return buf.doc;
+        };
+        for (int sbInt = 0; sbInt <= 1; ++sbInt) {
+            const bool sb = (sbInt == 1);
+            const std::string tag = sb ? "_sb1" : "_sb0";
+            std::string r1 = runDirectSeqSb("cungj \bw ", false, sb);
+            checkP06(("linux_direct:cungj_sp_bs_w" + tag).c_str(), r1 == "cựng ", "got='" + r1 + "'");
+            std::string r2 = runDirectSeqSb("cungj \bwx ", false, sb);
+            checkP06(("linux_direct:cungj_sp_bs_wx" + tag).c_str(), r2 == "cững ", "got='" + r2 + "'");
+            std::string r3 = runDirectSeqSb("coonj \bwx ", false, sb);
+            checkP06(("linux_direct:coonj_sp_bs_wx" + tag).c_str(), r3 == "cỡn ", "got='" + r3 + "'");
+            std::string r4 = runDirectSeqSb("coongj \bs ", false, sb);
+            checkP06(("linux_direct:coongj_sp_bs_s" + tag).c_str(), r4 == "cống ", "got='" + r4 + "'");
+            std::string r5 = runDirectSeqSb("coongj \bwx ", false, sb);
+            checkP06(("linux_direct:coongj_sp_bs_wx" + tag).c_str(), r5 == "cỡng ", "got='" + r5 + "'");
+            std::string r6 = runDirectSeqSb("cong65 \b74 ", true, sb);
+            checkP06(("linux_direct:vni_cong65_sp_bs_74" + tag).c_str(), r6 == "cỡng ", "got='" + r6 + "'");
+            std::string r7 = runDirectSeqSb("cung5 \b74 ", true, sb);
+            checkP06(("linux_direct:vni_cung5_sp_bs_74" + tag).c_str(), r7 == "cững ", "got='" + r7 + "'");
+            std::string r8 = runDirectSeqSb("tooi \bs ", false, sb);
+            checkP06(("linux_direct:tooi_sp_bs_s" + tag).c_str(), r8 == "tối ", "got='" + r8 + "'");
+
+            // fcitx5-lotus #775: URI schemes (`://`, `mailto:`) stay literal in BOTH SB ON & OFF,
+            // while Vietnamese address-bar searches, colons, slashes, and `@mentions` stay Vietnamese.
+            std::string u1 = runDirectSeqSb("https://docs.google.com ", false, sb);
+            checkP06(("linux_direct:url_https_docs" + tag).c_str(), u1 == "https://docs.google.com ", "got='" + u1 + "'");
+            std::string u2 = runDirectSeqSb("https://moj.gov.vn ", false, sb);
+            checkP06(("linux_direct:url_https_moj" + tag).c_str(), u2 == "https://moj.gov.vn ", "got='" + u2 + "'");
+            std::string u3 = runDirectSeqSb("file:///home/caram/docs ", false, sb);
+            checkP06(("linux_direct:url_file_caram" + tag).c_str(), u3 == "file:///home/caram/docs ", "got='" + u3 + "'");
+            std::string u4 = runDirectSeqSb("mailto:caram@gmail.com ", false, sb);
+            checkP06(("linux_direct:url_mailto_caram" + tag).c_str(), u4 == "mailto:caram@gmail.com ", "got='" + u4 + "'");
+            std::string u5 = runDirectSeqSb("https://docs.googl\ble.com ", false, sb);
+            checkP06(("linux_direct:url_bs_inside" + tag).c_str(), u5 == "https://docs.google.com ", "got='" + u5 + "'");
+            std::string u6 = runDirectSeqSb("https://\btooi ", false, sb);
+            checkP06(("linux_direct:url_bs_exit" + tag).c_str(), u6 == "https:/tôi ", "got='" + u6 + "'");
+            std::string u7 = runDirectSeqSb("https://docs.google.com thowif tieets haf nooij ", false, sb);
+            checkP06(("linux_direct:url_then_vn" + tag).c_str(), u7 == "https://docs.google.com thời tiết hà nội ", "got='" + u7 + "'");
+            std::string u8 = runDirectSeqSb("luwu ys: tieesng vieejt ", false, sb);
+            checkP06(("linux_direct:colon_vn" + tag).c_str(), u8 == "lưu ý: tiếng việt ", "got='" + u8 + "'");
+            std::string u9 = runDirectSeqSb("nam/nuwx ", false, sb);
+            checkP06(("linux_direct:slash_vn" + tag).c_str(), u9 == "nam/nữ ", "got='" + u9 + "'");
+            std::string u10 = runDirectSeqSb("nhawsn cho @tuaans ", false, sb);
+            checkP06(("linux_direct:mention_vn" + tag).c_str(), u10 == "nhắn cho @tuấn ", "got='" + u10 + "'");
+        }
+        // Smart Bilingual bare domains (`moj.gov.vn`, `caram.vn`, `car.com`) and emails (`caram@gmail.com`, `nguyenvana@moj.gov.vn`)
+        std::string b1 = runDirectSeqSb("moj.gov.vn ", false, true);
+        checkP06("linux_direct:bare_moj_gov_vn", b1 == "moj.gov.vn ", "got='" + b1 + "'");
+        std::string b2 = runDirectSeqSb("caram.vn ", false, true);
+        checkP06("linux_direct:bare_caram_vn", b2 == "caram.vn ", "got='" + b2 + "'");
+        std::string b3 = runDirectSeqSb("car.com ", false, true);
+        checkP06("linux_direct:bare_car_com", b3 == "car.com ", "got='" + b3 + "'");
+        std::string b4 = runDirectSeqSb("caram@gmail.com ", false, true);
+        checkP06("linux_direct:email_caram_gmail", b4 == "caram@gmail.com ", "got='" + b4 + "'");
+        std::string b5 = runDirectSeqSb("moj@docs.google.com ", false, true);
+        checkP06("linux_direct:email_moj_docs", b5 == "moj@docs.google.com ", "got='" + b5 + "'");
+        std::string b6 = runDirectSeqSb("nguyenvana@moj.gov.vn ", false, true);
+        checkP06("linux_direct:email_nguyenvana_moj", b6 == "nguyenvana@moj.gov.vn ", "got='" + b6 + "'");
+
+        // Surrounding-text URI scheme detection (`vielotus_sync_armed_word` before cursor inside URL)
+        {
+            vielotus_session_t s = vielotus_create_session();
+            vielotus_set_smart_bilingual(s, false);
+            vielotus_sync_armed_word(s, "file:///home/");
+            vl_direct_core_t core;
+            vl_direct_core_init(&core, s);
+            DirectBuf buf;
+            for (unsigned char ch : std::string("caram/docs ")) {
+                if (!vl_direct_core_process_key(&core, ch, ch, false, &sink, &buf, false)) {
+                    buf.doc.push_back(static_cast<char>(ch));
+                }
+            }
+            checkP06("linux_direct:sur_sync_uri_scheme", buf.doc == "caram/docs ", "got='" + buf.doc + "'");
+            vielotus_destroy_session(s);
+        }
+
         // Surrounding-text cache invalidation on passed-through Return/Delete/navigation (fcitx5-unikey PR #69)
         vl_sur_cache_t sc{};
         vl_sur_cache_set(&sc, "chao", 4, 4);

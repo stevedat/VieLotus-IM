@@ -1912,6 +1912,121 @@ struct NativeEngineState {
     wchar_t m_prevCollisionRaw[16]{};
     int m_prevCollisionRawLen{0};
 
+    // RFC 3986 `<scheme>://` and `mailto:` literal passthrough state
+    uint8_t m_uriSchemeStage{0};
+    bool m_inUriSchemeToken{false};
+    int m_uriTokenCharsAfterTrigger{0};
+
+    // Dot-TLD prefix restoration (parity with Swift `pendingDotPrefix`/`activeDotPrefix`)
+    wchar_t m_pendingDotDisplayed[32]{};
+    int m_pendingDotDisplayedLen{0};
+    wchar_t m_pendingDotRaw[32]{};
+    int m_pendingDotRawLen{0};
+    wchar_t m_activeDotDisplayed[32]{};
+    int m_activeDotDisplayedLen{0};
+    wchar_t m_activeDotRaw[32]{};
+    int m_activeDotRawLen{0};
+
+    static bool isWhitespaceBoundary(uint32_t cp) {
+        return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r';
+    }
+
+    static bool isAsciiUriSchemeToken(const wchar_t *s, int len) {
+        if (len < 2 || len > 16) return false;
+        const wchar_t first = s[0];
+        if (!((first >= L'A' && first <= L'Z') || (first >= L'a' && first <= L'z'))) return false;
+        for (int i = 1; i < len; ++i) {
+            const wchar_t c = s[i];
+            const bool ok = (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') ||
+                            (c >= L'0' && c <= L'9') || c == L'+' || c == L'-' || c == L'.';
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    static bool isMailtoScheme(const wchar_t *lower, int len) {
+        return len == 6 &&
+               lower[0] == L'm' && lower[1] == L'a' && lower[2] == L'i' &&
+               lower[3] == L'l' && lower[4] == L't' && lower[5] == L'o';
+    }
+
+    static bool isDotSuffixTLD(const wchar_t *lower, int len) {
+        if (len < 2 || len > 5) return false;
+        static constexpr const wchar_t *kTLDs[] = {
+            L"com", L"net", L"org", L"edu", L"gov", L"app", L"dev", L"info", L"tech",
+            L"vn", L"io", L"ai", L"co", L"me", L"uk", L"us", L"ca", L"au", L"de", L"fr", L"jp", L"kr", L"cn", L"sg",
+            L"pdf", L"txt", L"doc", L"docx", L"xls", L"xlsx", L"ppt", L"pptx",
+            L"png", L"jpg", L"jpeg", L"gif", L"webp", L"svg", L"mp3", L"mp4", L"mov",
+            L"zip", L"rar", L"tar", L"json", L"xml", L"yml", L"yaml", L"csv",
+            L"html", L"css", L"tsx", L"jsx", L"swift", L"php", L"sql", L"log", L"env", L"conf", L"toml",
+            L"js", L"ts", L"py", L"kt", L"rs", L"go", L"rb", L"sh", L"md", L"db", L"gz", L"ini", L"cfg"
+        };
+        for (const wchar_t *tld : kTLDs) {
+            int i = 0;
+            while (i < len && tld[i] != 0 && lower[i] == tld[i]) ++i;
+            if (i == len && tld[i] == 0) return true;
+        }
+        return false;
+    }
+
+    static bool tokenContainsUriScheme(const char *buf, int start, int end) {
+        const int tokLen = end - start;
+        if (tokLen >= 7) {
+            auto low = [](char c) -> char { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + 32) : c; };
+            if (low(buf[start]) == 'm' && low(buf[start + 1]) == 'a' && low(buf[start + 2]) == 'i' &&
+                low(buf[start + 3]) == 'l' && low(buf[start + 4]) == 't' && low(buf[start + 5]) == 'o' &&
+                buf[start + 6] == ':') {
+                return true;
+            }
+        }
+        for (int i = start + 2; i + 2 < end; ++i) {
+            if (buf[i] == ':' && buf[i + 1] == '/' && buf[i + 2] == '/') {
+                const int schemeLen = i - start;
+                if (schemeLen >= 2 && schemeLen <= 16) {
+                    const char f = buf[start];
+                    if ((f >= 'A' && f <= 'Z') || (f >= 'a' && f <= 'z')) {
+                        bool ok = true;
+                        for (int j = start + 1; j < i; ++j) {
+                            const char c = buf[j];
+                            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                                  (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.')) {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        if (ok) return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    void clearUriSchemeState() {
+        m_uriSchemeStage = 0;
+        m_inUriSchemeToken = false;
+        m_uriTokenCharsAfterTrigger = 0;
+    }
+
+    void clearPendingDotPrefix() {
+        m_pendingDotDisplayedLen = 0;
+        m_pendingDotDisplayed[0] = 0;
+        m_pendingDotRawLen = 0;
+        m_pendingDotRaw[0] = 0;
+    }
+
+    void clearActiveDotPrefix() {
+        m_activeDotDisplayedLen = 0;
+        m_activeDotDisplayed[0] = 0;
+        m_activeDotRawLen = 0;
+        m_activeDotRaw[0] = 0;
+    }
+
+    void clearDotPrefixState() {
+        clearPendingDotPrefix();
+        clearActiveDotPrefix();
+    }
+
     // Fixed-size state for non-Vietnamese Global Keyboard modes (EN/ES/PT/FR/DE/ID/IT).
     wchar_t m_latinToken[64]{};
     int m_latinTokenLen{0};
@@ -1944,6 +2059,8 @@ struct NativeEngineState {
     void resetAllState() {
         clearWordState();
         clearLatinWordState();
+        clearUriSchemeState();
+        clearDotPrefixState();
         m_latinInBacktick = false;
         m_latinTechSuppressed = false;
         m_latinPrecededByMacroDelimiter = false;
@@ -1952,6 +2069,8 @@ struct NativeEngineState {
     }
 
     void clearContextState() {
+        clearUriSchemeState();
+        clearDotPrefixState();
         m_inEnglishContext = false;
         m_inVietnameseContext = false;
         m_hadVietnameseInSentence = false;
@@ -2023,6 +2142,7 @@ struct NativeEngineState {
         m_vniPreReplaceTone = 0;
         m_vniPendingToneReplaceDigit = 0;
         m_vniNumericTailLocked = false;
+        clearActiveDotPrefix();
     }
 
     bool isComposing() const {
@@ -3615,6 +3735,12 @@ bool NativeEngineState::shouldRestoreRawEnglish() const {
         (m_pendingBoundaryCp == '\'' || m_pendingBoundaryCp == 0x2019) &&
         !m_classicOrVniEscape && !m_telexToneEscape &&
         isApostropheContractionStem(rawLower, m_rawLen)) {
+        return true;
+    }
+
+    if (m_inputMethod == InputMethod::Telex &&
+        m_pendingBoundaryCp == '@' &&
+        !m_classicOrVniEscape && !m_telexToneEscape) {
         return true;
     }
 
@@ -5228,6 +5354,22 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
     if (m_typingLanguage != TypingLanguage::Vietnamese) {
         return feedLatinChar(codepoint);
     }
+    if (m_inUriSchemeToken) {
+        if (isWhitespaceBoundary(codepoint)) {
+            clearUriSchemeState();
+            clearDotPrefixState();
+        } else {
+            ++m_uriTokenCharsAfterTrigger;
+            m_armedAfterSpace = false;
+            m_rearmAfterSpaceEligible = false;
+            m_rearmAfterSpacePendingIdleBs = false;
+            m_lastBackspaces = 0;
+            m_lastTextUtf8[0] = '\0';
+            m_lastCommitDiffBackspaces = 0;
+            m_lastCommitDiffTextUtf8[0] = '\0';
+            return static_cast<int32_t>(Action::PassThrough);
+        }
+    }
     const bool wasArmedAfterSpace = m_armedAfterSpace;
     const bool wasPendingIdleBs = m_rearmAfterSpacePendingIdleBs;
     if (m_armedAfterSpace) {
@@ -5278,6 +5420,22 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
         m_pendingBoundaryCp = 0;
         m_prevCollisionDisplayedLen = 0;
         m_prevCollisionRawLen = 0;
+        clearDotPrefixState();
+        if (isWhitespaceBoundary(codepoint)) {
+            clearUriSchemeState();
+        } else if (codepoint == '/') {
+            if (m_uriSchemeStage == 1) {
+                m_uriSchemeStage = 2;
+            } else if (m_uriSchemeStage == 2) {
+                m_inUriSchemeToken = true;
+                m_uriTokenCharsAfterTrigger = 0;
+                m_uriSchemeStage = 0;
+            } else {
+                m_uriSchemeStage = 0;
+            }
+        } else {
+            m_uriSchemeStage = 0;
+        }
         m_precededByLeadingSlash = (codepoint == '/');
         m_precededByMacroDelimiter = isMacroTechnicalDelimiter(codepoint);
         if (codepoint == '/' || codepoint == '\\' || codepoint == '_') {
@@ -5334,9 +5492,24 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
             }
             m_pendingBoundaryCp = 0;
         }
+        if (m_inputMethod == InputMethod::Telex && codepoint == '@' && m_displayedLen > 0 &&
+            m_smartBilingual && hasVietnameseTransformation()) {
+            m_pendingBoundaryCp = codepoint;
+            int32_t act = commitWord();
+            m_pendingBoundaryCp = 0;
+            m_afterDigit = false;
+            m_precededByMacroDelimiter = isMacroTechnicalDelimiter(codepoint);
+            m_precededByTechDelimiter = true;
+            m_precededByLeadingSlash = false;
+            clearUriSchemeState();
+            clearDotPrefixState();
+            return act;
+        }
         if (isComposing()) {
             clearWordState();
         }
+        clearUriSchemeState();
+        clearDotPrefixState();
         m_rearmAfterSpaceEligible = false;
         m_afterDigit = isAsciiDigit(codepoint);
         m_precededByMacroDelimiter = isMacroTechnicalDelimiter(codepoint);
@@ -5351,6 +5524,19 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
 
     if (wasArmedAfterSpace && m_displayedLen == 0 && m_undoTokenLen > 0) {
         m_rearmAfterSpaceEligible = true;
+    }
+
+    if (m_displayedLen == 0) {
+        m_uriSchemeStage = 0;
+        if (m_smartBilingual && m_pendingDotRawLen > 0 && isAsciiAlpha(codepoint)) {
+            m_activeDotDisplayedLen = m_pendingDotDisplayedLen;
+            for (int i = 0; i < m_activeDotDisplayedLen; ++i) m_activeDotDisplayed[i] = m_pendingDotDisplayed[i];
+            m_activeDotDisplayed[m_activeDotDisplayedLen] = 0;
+            m_activeDotRawLen = m_pendingDotRawLen;
+            for (int i = 0; i < m_activeDotRawLen; ++i) m_activeDotRaw[i] = m_pendingDotRaw[i];
+            m_activeDotRaw[m_activeDotRawLen] = 0;
+        }
+        clearPendingDotPrefix();
     }
 
     wchar_t priorDisplayed[kMaxWordTokens]{};
@@ -5715,7 +5901,20 @@ int32_t NativeEngineState::feedBackspace() {
     if (m_typingLanguage != TypingLanguage::Vietnamese) {
         return feedLatinBackspace();
     }
+    if (m_inUriSchemeToken) {
+        if (m_uriTokenCharsAfterTrigger > 0) {
+            --m_uriTokenCharsAfterTrigger;
+        } else {
+            m_inUriSchemeToken = false;
+        }
+        m_uriSchemeStage = 0;
+        m_lastBackspaces = 0;
+        m_lastTextUtf8[0] = '\0';
+        return static_cast<int32_t>(Action::PassThrough);
+    }
+    m_uriSchemeStage = 0;
     if (!isComposing()) {
+        clearDotPrefixState();
         m_afterDigit = false;
         m_precededByLeadingSlash = false;
         m_lastBackspaces = 0;
@@ -6101,6 +6300,53 @@ int32_t NativeEngineState::commitWord() {
         savedRaw[savedRawLen] = 0;
         for (int i = 0; i < savedLiteralTailLen; ++i) savedLiteralTail[i] = m_literalTail[i];
         savedLiteralTail[savedLiteralTailLen] = 0;
+    }
+
+    if (m_smartBilingual && m_activeDotRawLen > 0 && m_activeDotDisplayedLen > 0 &&
+        m_rawLen > 0 && isDotSuffixTLD(rawLower, m_rawLen)) {
+        wchar_t combined[kMaxWordTokens]{};
+        int cLen = 0;
+        for (int i = 0; i < m_activeDotRawLen && cLen < kMaxWordTokens - 2; ++i) {
+            combined[cLen++] = m_activeDotRaw[i];
+        }
+        combined[cLen++] = L'.';
+        for (int i = 0; i < m_rawLen && cLen < kMaxWordTokens - 1; ++i) {
+            combined[cLen++] = m_rawWord[i];
+        }
+        combined[cLen] = 0;
+        const int32_t retroBs = static_cast<int32_t>(m_activeDotDisplayedLen + 1 + m_displayedLen);
+        char utf8Retro[kMaxUtf8Bytes]{};
+        encodeWideToUtf8(combined, cLen, utf8Retro, kMaxUtf8Bytes);
+        clearDotPrefixState();
+        if (isWhitespaceBoundary(m_pendingBoundaryCp) || m_pendingBoundaryCp == 0) {
+            clearUriSchemeState();
+        } else {
+            m_uriSchemeStage = 0;
+        }
+        m_prevCollisionDisplayedLen = 0;
+        m_prevCollisionRawLen = 0;
+        m_prevTurnCanBecomeTun = false;
+        m_inEnglishContext = true;
+        m_inVietnameseContext = false;
+        m_lastWordWasEnglishAnchor = false;
+        m_lastWordWasSexLoanwordHead = false;
+        m_lastWordWasTunCollocationHead = false;
+        m_lastWordWasLotCompoundHead = false;
+        m_lastWordWasMotCompoundHead = false;
+        m_lastWordWasDonCompoundHead = false;
+        m_lastWordWasAsCollocationHead = false;
+        m_lastWordWasAllCapsVn = false;
+        m_lastWordWasHoa = false;
+        clearWordState();
+        m_lastBackspaces = retroBs;
+        m_lastCommitDiffBackspaces = retroBs;
+        m_lastIsOverride = true;
+        for (int i = 0; i < kMaxUtf8Bytes; ++i) {
+            m_lastTextUtf8[i] = utf8Retro[i];
+            m_lastCommitDiffTextUtf8[i] = utf8Retro[i];
+            if (utf8Retro[i] == '\0') break;
+        }
+        return static_cast<int32_t>(Action::Commit);
     }
 
     if (m_smartBilingual && m_prevCollisionRawLen > 0 && m_prevCollisionDisplayedLen > 0) {
@@ -6545,6 +6791,31 @@ int32_t NativeEngineState::commitWord() {
     char utf8Final[kMaxUtf8Bytes]{};
     encodeWideToUtf8(finalWord, finalLen, utf8Final, kMaxUtf8Bytes);
 
+    if (isWhitespaceBoundary(m_pendingBoundaryCp) || m_pendingBoundaryCp == 0) {
+        clearUriSchemeState();
+    } else if (m_pendingBoundaryCp == ':' && finalMatchesRaw && isAsciiUriSchemeToken(m_rawWord, m_rawLen)) {
+        if (isMailtoScheme(rawLower, m_rawLen)) {
+            m_inUriSchemeToken = true;
+            m_uriTokenCharsAfterTrigger = 0;
+            m_uriSchemeStage = 0;
+        } else {
+            m_uriSchemeStage = 1;
+        }
+    } else if (!m_inUriSchemeToken) {
+        m_uriSchemeStage = 0;
+    }
+
+    clearDotPrefixState();
+    if (m_smartBilingual && m_pendingBoundaryCp == '.' && !finalMatchesRaw &&
+        finalLen > 0 && finalLen < 31 && m_rawLen > 0 && m_rawLen < 31) {
+        for (int i = 0; i < finalLen; ++i) m_pendingDotDisplayed[i] = finalWord[i];
+        m_pendingDotDisplayed[finalLen] = 0;
+        m_pendingDotDisplayedLen = finalLen;
+        for (int i = 0; i < m_rawLen; ++i) m_pendingDotRaw[i] = m_rawWord[i];
+        m_pendingDotRaw[m_rawLen] = 0;
+        m_pendingDotRawLen = m_rawLen;
+    }
+
     clearWordState();
     if (canArmPostCommit) {
         m_armedAfterSpace = true;
@@ -6915,6 +7186,8 @@ void NativeEngineState::appendContextWord(const char *contextWord) {
         m_pendingBoundaryCp = 0;
         m_prevCollisionDisplayedLen = 0;
         m_prevCollisionRawLen = 0;
+        clearUriSchemeState();
+        clearDotPrefixState();
         return;
     }
     bool hasNonAscii = false;
@@ -7038,7 +7311,7 @@ void NativeEngineState::syncSurroundingContext(const char *beforeContextUtf8) {
         }
     }
 
-    // 2. Preserve immediate non-whitespace prefix state (digit-prefix "100W"/"4K60W", leading slash "/aws", tech delimiters)
+    // 2. Preserve immediate non-whitespace prefix state (URI schemes, digit-prefix "100W"/"4K60W", leading slash "/aws", tech delimiters)
     const unsigned char tailCh = static_cast<unsigned char>(beforeContextUtf8[rawEnd - 1]);
     if (tailCh != ' ' && tailCh != '\t' && tailCh != '\n' && tailCh != '\r') {
         int tokStart = rawEnd;
@@ -7047,6 +7320,16 @@ void NativeEngineState::syncSurroundingContext(const char *beforeContextUtf8) {
             if (c == ' ' || c == '\t' || c == '\n' || c == '\r') break;
             --tokStart;
         }
+        if (tokenContainsUriScheme(beforeContextUtf8, tokStart, rawEnd)) {
+            m_inUriSchemeToken = true;
+            m_uriSchemeStage = 0;
+            m_uriTokenCharsAfterTrigger = (rawEnd - tokStart);
+            clearDotPrefixState();
+            m_prevCollisionDisplayedLen = 0;
+            m_prevCollisionRawLen = 0;
+            return;
+        }
+        clearUriSchemeState();
         bool tokHasDigit = false;
         for (int i = tokStart; i < rawEnd; ++i) {
             if (beforeContextUtf8[i] >= '0' && beforeContextUtf8[i] <= '9') {
@@ -7078,6 +7361,8 @@ void NativeEngineState::syncSurroundingContext(const char *beforeContextUtf8) {
             m_prevCollisionRawLen = 0;
             return;
         }
+    } else {
+        clearUriSchemeState();
     }
 
     int endPos = rawEnd;
@@ -7531,6 +7816,12 @@ VIELOTUS_CAPI_EXPORT int32_t vielotus_feed_backspace(void *session) {
         return act;
     }
     if (s->impl.m_displayedLen == 0) {
+        if (s->impl.m_inUriSchemeToken) {
+            int32_t act = s->impl.feedBackspace();
+            s->lastAction = act;
+            s->syncStrings();
+            return act;
+        }
         if (s->impl.m_rearmAfterSpacePendingIdleBs) {
             s->impl.m_rearmAfterSpacePendingIdleBs = false;
             s->impl.m_afterDigit = false;

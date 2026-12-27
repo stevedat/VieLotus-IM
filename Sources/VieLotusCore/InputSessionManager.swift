@@ -99,7 +99,34 @@ public class InputSessionManager {
         }
     }
     public var precededByLeadingSlash: Bool = false
+    /// Tracks RFC 3986 `<scheme>://` and `mailto:` literal passthrough so URLs and
+    /// `file:///...` paths keep raw ASCII (including in Pure Vietnamese mode) until
+    /// whitespace or cursor reset without disabling Vietnamese in browser address bars.
+    private var uriSchemeStage: UInt8 = 0
+    private var inUriSchemeToken: Bool = false
+    private var uriTokenCharsAfterTrigger: Int = 0
     private let sessionLock = NSRecursiveLock()
+
+    private func resetUriSchemeStateUnlocked() {
+        uriSchemeStage = 0
+        inUriSchemeToken = false
+        uriTokenCharsAfterTrigger = 0
+    }
+
+    private static func isAsciiUriSchemeToken(_ s: String) -> Bool {
+        guard s.utf8.count >= 2, s.utf8.count <= 16, let first = s.utf8.first else {
+            return false
+        }
+        guard (first >= 65 && first <= 90) || (first >= 97 && first <= 122) else {
+            return false
+        }
+        for b in s.utf8 {
+            let ok = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) ||
+                     (b >= 48 && b <= 57) || b == 43 || b == 45 || b == 46
+            if !ok { return false }
+        }
+        return true
+    }
 
     private func updatePrecededByBoundaryUnlocked(_ char: Character?) {
         isInternalTechDelimiterUpdate = true
@@ -373,6 +400,7 @@ public class InputSessionManager {
         activeSpacePrefix = nil
         precededByTechnicalDelimiter = false
         precededByLeadingSlash = false
+        resetUriSchemeStateUnlocked()
         canRearmSpaceAfterEmptyBackspace = false
         editCaretBack = -1
         sessionGeneration &+= 1
@@ -396,6 +424,7 @@ public class InputSessionManager {
         activeSpacePrefix = nil
         precededByTechnicalDelimiter = false
         precededByLeadingSlash = false
+        resetUriSchemeStateUnlocked()
         if engine.isComposing {
             let engineOut = engine.currentOutput()
             let output = composingWord.isEmpty ? engineOut : composingWord
@@ -422,6 +451,7 @@ public class InputSessionManager {
         activeDotPrefix = nil
         precededByTechnicalDelimiter = false
         precededByLeadingSlash = false
+        resetUriSchemeStateUnlocked()
         if engine.isComposing {
             let engineOut = engine.currentOutput()
             let output = composingWord.isEmpty ? engineOut : composingWord
@@ -450,6 +480,7 @@ public class InputSessionManager {
         activeDotPrefix = nil
         precededByTechnicalDelimiter = false
         precededByLeadingSlash = false
+        resetUriSchemeStateUnlocked()
         editCaretBack = -1
     }
 
@@ -461,6 +492,7 @@ public class InputSessionManager {
         activeDotPrefix = nil
         precededByTechnicalDelimiter = false
         precededByLeadingSlash = false
+        resetUriSchemeStateUnlocked()
         explicitBilingualSelection = nil
         engine.setCompositionPrefix(text)
         composingWord = text
@@ -711,6 +743,8 @@ public class InputSessionManager {
         pendingSpacePrefix = nil
         activeSpacePrefix = nil
         precededByTechnicalDelimiter = false
+        precededByLeadingSlash = false
+        resetUriSchemeStateUnlocked()
         sessionGeneration &+= 1
     }
 
@@ -759,7 +793,7 @@ public class InputSessionManager {
         sessionLock.lock()
         defer { sessionLock.unlock() }
         let isBoundary: Bool
-        if char == " " || char.isNewline || ".,;:!?\"'()[]{}<>-%/".contains(char) || (!smartBilingualEnabled && char == "_") {
+        if char == " " || char.isNewline || ".,;:!?\"'()[]{}<>-%/@".contains(char) || (!smartBilingualEnabled && char == "_") {
             isBoundary = true
         } else if char.isNumber && (engine.inputMethod != .vni || (!engine.isComposing && (editCaretBack < 0 || engine.lastCommittedWord == nil))) {
             isBoundary = true
@@ -781,6 +815,22 @@ public class InputSessionManager {
     public func handleCharacter(_ char: Character) -> SessionAction {
         sessionLock.lock()
         defer { sessionLock.unlock() }
+        if inUriSchemeToken {
+            if char == " " || char == "\t" || char.isNewline {
+                resetUriSchemeStateUnlocked()
+            } else {
+                uriTokenCharsAfterTrigger += 1
+                pendingDotPrefix = nil
+                activeDotPrefix = nil
+                pendingSpacePrefix = nil
+                activeSpacePrefix = nil
+                canRearmSpaceAfterEmptyBackspace = false
+                editCaretBack = Self.caretDisarmed
+                return .passThrough
+            }
+        } else {
+            uriSchemeStage = 0
+        }
         let wasComposing = engine.isComposing
         if !wasComposing {
             sessionGeneration &+= 1
@@ -788,14 +838,16 @@ public class InputSessionManager {
         var dotRestorePrefix: (backspaces: Int, rawPrefix: String)? = nil
         if !wasComposing, let dotPrefix = pendingDotPrefix {
             pendingDotPrefix = nil
-            if char.isASCII && char.isLetter {
+            if smartBilingualEnabled && char.isASCII && char.isLetter {
                 if dotPrefix.raw != dotPrefix.rendered && SmartBilingualDetector.isKnownEnglishWord(dotPrefix.raw) {
                     dotRestorePrefix = (backspaces: dotPrefix.rendered.utf16.count + 1, rawPrefix: dotPrefix.raw + ".")
                     if !recentWords.isEmpty {
                         recentWords[recentWords.count - 1] = dotPrefix.raw
                         syncContextFromRecentWords()
                     }
-                    activeDotPrefix = dotPrefix
+                    // Prefix is already restored to raw ASCII on screen; record rendered == raw
+                    // so inline/commit dot-TLD rules never double-restore using stale UTF-16 length.
+                    activeDotPrefix = (raw: dotPrefix.raw, rendered: dotPrefix.raw)
                 } else {
                     activeDotPrefix = dotPrefix
                 }
@@ -1037,7 +1089,8 @@ public class InputSessionManager {
             targetComposingWord = resolved.selectedCandidate
             wasLiteralLockedStep = resolved.wasLiteralLockedStep
 
-            if let dotPrefix = activeDotPrefix,
+            if smartBilingualEnabled,
+               let dotPrefix = activeDotPrefix,
                Self.inlineDotSuffixTLDs.contains(rawWord.lowercased()) {
                 // Keep dot context through commit. The prefix is now literal on screen,
                 // so subsequent suffix keys must not restore its old rendered form again.
@@ -1540,6 +1593,9 @@ public class InputSessionManager {
             }
             if (boundaryChar == "'" || boundaryChar == "\u{2019}") &&
                SmartBilingualDetector.shouldRestoreRawBeforeApostropheBoundary(raw: rawWord, rendered: rendered) {
+                return true
+            }
+            if boundaryChar == "@" {
                 return true
             }
         }
@@ -2565,6 +2621,16 @@ public class InputSessionManager {
             sessionGeneration &+= 1
             return .reset
         } else {
+            if inUriSchemeToken {
+                if uriTokenCharsAfterTrigger > 0 {
+                    uriTokenCharsAfterTrigger -= 1
+                } else {
+                    inUriSchemeToken = false
+                }
+                uriSchemeStage = 0
+                return .passThrough
+            }
+            uriSchemeStage = 0
             canRearmSpaceAfterEmptyBackspace = false
             pendingDotPrefix = nil
             activeDotPrefix = nil
@@ -2633,6 +2699,27 @@ public class InputSessionManager {
             activeDotPrefix = nil
             pendingSpacePrefix = nil
             activeSpacePrefix = nil
+            if let b = boundaryChar {
+                if b == " " || b == "\t" || b.isNewline {
+                    resetUriSchemeStateUnlocked()
+                } else if inUriSchemeToken {
+                    uriTokenCharsAfterTrigger += 1
+                } else if b == "/" {
+                    if uriSchemeStage == 1 {
+                        uriSchemeStage = 2
+                    } else if uriSchemeStage == 2 {
+                        inUriSchemeToken = true
+                        uriTokenCharsAfterTrigger = 0
+                        uriSchemeStage = 0
+                    } else {
+                        uriSchemeStage = 0
+                    }
+                } else {
+                    uriSchemeStage = 0
+                }
+            } else {
+                resetUriSchemeStateUnlocked()
+            }
             updatePrecededByBoundaryUnlocked(boundaryChar)
             precededByLeadingSlash = (boundaryChar == "/")
             return .passThrough
@@ -2753,6 +2840,23 @@ public class InputSessionManager {
         }
 
         let savedRaw = rawWord.isEmpty ? output : rawWord
+        if let b = boundaryChar {
+            if b == " " || b == "\t" || b.isNewline {
+                resetUriSchemeStateUnlocked()
+            } else if b == ":" && finalWord == savedRaw && Self.isAsciiUriSchemeToken(savedRaw) {
+                if savedRaw.lowercased() == "mailto" {
+                    inUriSchemeToken = true
+                    uriTokenCharsAfterTrigger = 0
+                    uriSchemeStage = 0
+                } else {
+                    uriSchemeStage = 1
+                }
+            } else if !inUriSchemeToken {
+                uriSchemeStage = 0
+            }
+        } else {
+            resetUriSchemeStateUnlocked()
+        }
         updatePrecededByBoundaryUnlocked(boundaryChar)
         precededByLeadingSlash = (boundaryChar == "/" && wasPrecededByLeadingSlash && finalWord == savedRaw)
         let effectiveEngineOutput = rawEngineOutput.isEmpty ? output : rawEngineOutput
