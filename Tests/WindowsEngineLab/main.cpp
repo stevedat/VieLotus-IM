@@ -5276,6 +5276,67 @@ int main(int argc, char **argv) {
             {"vnk:sbon-queeuf", "queeuf", 0, true, true, "quều"},
             {"vnk:sbon-quyus", "quyus", 0, true, true, "quýu"},
             {"vnk:d9iec61", "d9iec61", 1, true, true, "điếc"},
+            // OpenKey #344 item 3: VNI valid Vietnamese stem + trailing unused digits parity (SB=ON & SB=OFF)
+            {"peer:vni-pho6i87-sb1", "pho6i87", 1, true, true, "phôi87"},
+            {"peer:vni-pho6i87-sb0", "pho6i87", 1, false, true, "phôi87"},
+            {"peer:vni-toi687-sb1", "toi687", 1, true, true, "tôi87"},
+            {"peer:vni-toi687-sb0", "toi687", 1, false, true, "tôi87"},
+            {"peer:vni-pho6i99-sb1", "pho6i99", 1, true, true, "phôi99"},
+            {"peer:vni-pho6i99-sb0", "pho6i99", 1, false, true, "phôi99"},
+            {"peer:vni-u78-sb1", "u78", 1, true, true, "ư8"},
+            {"peer:vni-u78-sb0", "u78", 1, false, true, "ư8"},
+            {"peer:vni-e67-sb1", "e67", 1, true, true, "ê7"},
+            {"peer:vni-e67-sb0", "e67", 1, false, true, "ê7"},
+            {"peer:vni-co6ng8-sb1", "co6ng8", 1, true, true, "công8"},
+            {"peer:vni-co6ng8-sb0", "co6ng8", 1, false, true, "công8"},
+            {"peer:vni-con68-sb1", "con68", 1, true, true, "côn8"},
+            {"peer:vni-con68-sb0", "con68", 1, false, true, "côn8"},
+            {"peer:vni-viet65123-sb1", "viet65123", 1, true, true, "việt123"},
+            {"peer:vni-viet65123-sb0", "viet65123", 1, false, true, "việt123"},
+            {"peer:vni-chao2123-sb1", "chao2123", 1, true, true, "chào123"},
+            {"peer:vni-chao2123-sb0", "chao2123", 1, false, true, "chào123"},
+            {"peer:vni-d9ot87-sb1", "d9ot87", 1, true, true, "đot87"},
+            {"peer:vni-d9ot87-sb0", "d9ot87", 1, false, true, "đot87"},
+            {"peer:vni-a8n76-sb1", "a8n76", 1, true, true, "ăn76"},
+            {"peer:vni-a8n76-sb0", "a8n76", 1, false, true, "ăn76"},
+            {"peer:vni-nguoi78-sb1", "nguoi78", 1, true, true, "ngươi8"},
+            {"peer:vni-nguoi78-sb0", "nguoi78", 1, false, true, "ngươi8"},
+            {"peer:vni-ba8n7-sb1", "ba8n7", 1, true, true, "băn7"},
+            {"peer:vni-ba8n7-sb0", "ba8n7", 1, false, true, "băn7"},
+            {"peer:vni-d9oi68-sb1", "d9oi68", 1, true, true, "đôi8"},
+            {"peer:vni-d9oi68-sb0", "d9oi68", 1, false, true, "đôi8"},
+            // OpenKey #344 item 3 negative controls: non-VN alphanumeric tokens stay literal ASCII in VNI SB=ON
+            {"peer:vni-ctrl-te2st123", "te2st123", 1, true, true, "te2st123"},
+            {"peer:vni-ctrl-viet123", "viet123", 1, true, true, "viet123"},
+            {"peer:vni-ctrl-mo6t8", "mo6t8", 1, true, true, "mo6t8"},
+            {"peer:vni-ctrl-Win11", "Win11", 1, true, true, "Win11"},
+            {"peer:vni-ctrl-Win7", "Win7", 1, true, true, "Win7"},
+            {"peer:vni-ctrl-iPhone16", "iPhone16", 1, true, true, "iPhone16"},
+            {"peer:vni-ctrl-iPhone6", "iPhone6", 1, true, true, "iPhone6"},
+            {"peer:vni-ctrl-iPad9", "iPad9", 1, true, true, "iPad9"},
+            {"peer:vni-ctrl-Java8", "Java8", 1, true, true, "Java8"},
+            {"peer:vni-ctrl-Chrome6", "Chrome6", 1, true, true, "Chrome6"},
+            {"peer:vni-ctrl-Pass123", "Pass123", 1, true, true, "Pass123"},
+            {"peer:vni-ctrl-Hello123", "Hello123", 1, true, true, "Hello123"},
+            {"peer:vni-ctrl-user123", "user123", 1, true, true, "user123"},
+            // fcitx5-lotus #774: doubled English words stay English in SB=ON
+            {"peer:lotus774-pass", "pass", 0, true, true, "pass"},
+            {"peer:lotus774-coffee", "coffee", 0, true, true, "coffee"},
+            {"peer:lotus774-office", "office", 0, true, true, "office"},
+            {"peer:lotus774-messenger", "messenger", 0, true, true, "messenger"},
+            // buttre #11: stroke-D abbreviations in VNI and Telex
+            {"peer:buttre11-D9T", "D9T", 1, true, true, "ĐT"},
+            {"peer:buttre11-d9t", "d9t", 1, true, true, "đt"},
+            {"peer:buttre11-DDT", "DDT", 0, true, true, "ĐT"},
+            // OpenKey #344 item 2: repeated trailing vowel/glide after toned syllable (SB=ON & SB=OFF)
+            {"peer:openkey344-ddufuu-sb1", "ddufuu", 0, true, true, "đùuu"},
+            {"peer:openkey344-ddufuu-sb0", "ddufuu", 0, false, true, "đùuu"},
+            {"peer:openkey344-mayfy-sb1", "mayfy", 0, true, true, "màyy"},
+            {"peer:openkey344-mayfy-sb0", "mayfy", 0, false, true, "màyy"},
+            {"peer:openkey344-gifii-sb1", "gifii", 0, true, true, "gìii"},
+            {"peer:openkey344-gifii-sb0", "gifii", 0, false, true, "gìii"},
+            // fcitx5-lotus #777: bare `boots` preserves Vietnamese `bốt`
+            {"peer:lotus777-bare-boots", "boots", 0, true, true, "bốt"},
         };
         for (const auto &c : cases) {
             std::string got = runVk(c.seq, c.method, c.sb, c.modern);
@@ -5762,6 +5823,22 @@ int main(int argc, char **argv) {
         checkP06("linux_direct:email_moj_docs", b5 == "moj@docs.google.com ", "got='" + b5 + "'");
         std::string b6 = runDirectSeqSb("nguyenvana@moj.gov.vn ", false, true);
         checkP06("linux_direct:email_nguyenvana_moj", b6 == "nguyenvana@moj.gov.vn ", "got='" + b6 + "'");
+
+        // Cross-repo peer audit multi-word & post-Space backspace checks
+        std::string p1 = runDirectSeqSb("TR_WA ", false, true);
+        checkP06("linux_direct:xkey342_TR_WA", p1 == "TR_WA ", "got='" + p1 + "'");
+        std::string p2 = runDirectSeqSb("tr_wa ", false, true);
+        checkP06("linux_direct:xkey342_tr_wa", p2 == "tr_wa ", "got='" + p2 + "'");
+        std::string p3 = runDirectSeqSb("he is boots ", false, true);
+        checkP06("linux_direct:lotus777_he_is_boots", p3 == "he is boots ", "got='" + p3 + "'");
+        std::string p4 = runDirectSeqSb("my boots ", false, true);
+        checkP06("linux_direct:lotus777_my_boots", p4 == "my boots ", "got='" + p4 + "'");
+        std::string p5 = runDirectSeqSb("in f\b\bfix ", false, true);
+        checkP06("linux_direct:postspace_in_f_bs2_fix", p5 == "infix ", "got='" + p5 + "'");
+        std::string p6 = runDirectSeqSb("an s\b\bs ", false, true);
+        checkP06("linux_direct:postspace_an_s_bs2_s", p6 == "ans ", "got='" + p6 + "'");
+        std::string p7 = runDirectSeqSb("side b\b\bbar ", false, true);
+        checkP06("linux_direct:funput818_side_b_bs2_bar", p7 == "sidebar ", "got='" + p7 + "'");
 
         // Surrounding-text URI scheme detection (`vielotus_sync_armed_word` before cursor inside URL)
         {

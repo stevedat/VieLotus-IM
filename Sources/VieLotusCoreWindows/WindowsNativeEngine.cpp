@@ -5711,18 +5711,41 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
         // lock the syllable stem and append ch to m_literalTail so the Vietnamese syllable is never reverted to raw ASCII!
         bool lockOverflowToTail = false;
         bool lockHornedDiphthongRepeat = false;
+        const bool isVniValidStemDigitOverflow =
+            (m_inputMethod == InputMethod::VNI &&
+             isAsciiDigit(codepoint) &&
+             m_tokenLen >= 1 &&
+             hasVietnameseTransformation());
         const bool isSingleModifiedVowelStem =
             (m_tokenLen == 1 && rawWordStartsNonW() &&
              (m_tokens[0].shape == 1 || m_tokens[0].shape == 3 ||
               (m_tokens[0].shape == 2 && m_tone != 0 && !(m_tokens[0].baseLower == L'u' && lowerCh == L'o'))) &&
              isAsciiBaseVowel(lowerCh));
-        if ((m_tokenLen >= 2 || isSingleModifiedVowelStem) && isValidVietnameseSyllable()) {
+        if ((m_tokenLen >= 2 || isSingleModifiedVowelStem || isVniValidStemDigitOverflow) && isValidVietnameseSyllable()) {
             int vStartNow = -1, vEndNow = -1;
             bool hasCodaNow = false;
             findVowelCluster(vStartNow, vEndNow, hasCodaNow);
 
+            bool isUntonedStopCodaWithoutStrokeD = false;
+            if (isVniValidStemDigitOverflow && hasCodaNow && m_tone == 0) {
+                bool hasStrokeD = false;
+                for (int i = 0; i < m_tokenLen; ++i) {
+                    if (m_tokens[i].shape == 4) {
+                        hasStrokeD = true;
+                        break;
+                    }
+                }
+                if (!hasStrokeD) {
+                    wchar_t codaBuf[16]{};
+                    int codaLen = 0;
+                    for (int i = vEndNow + 1; i < m_tokenLen && codaLen < 15; ++i) {
+                        codaBuf[codaLen++] = m_tokens[i].baseLower;
+                    }
+                    isUntonedStopCodaWithoutStrokeD = isStopCoda(codaBuf, codaLen);
+                }
+            }
             bool hasVnSpecific = m_shapeCancelledOnce || m_hasUndoSnapshot || isSingleModifiedVowelStem || m_relaxedCodaExpanded ||
-                                 (m_inputMethod == InputMethod::VNI && isAsciiDigit(codepoint) && m_tone != 0);
+                                 (isVniValidStemDigitOverflow && !isUntonedStopCodaWithoutStrokeD);
             for (int i = 0; i < m_tokenLen; ++i) {
                 if (m_tokens[i].shape == 2 || m_tokens[i].shape == 3 || m_tokens[i].shape == 4 ||
                     (m_tokens[i].shape == 1 && m_tone != 0)) {

@@ -80,6 +80,20 @@ final class PeerIssueRegressionTests: XCTestCase {
             ("Vim :wwq extW", false, true, ":wwq", ":wq"),
             // VietTelex #188: standalone w + Space must not leak quick-consonant state into next word
             ("w space an extW", false, true, "w an", "w an"),
+            // xkey #342: underscore technical identifiers stay literal ASCII (`TR_WA` / `tr_wa`)
+            ("xkey#342 TR_WA", false, false, "TR_WA", "TR_WA"),
+            ("xkey#342 tr_wa", false, false, "tr_wa", "tr_wa"),
+            // fcitx5-lotus #774: doubled English words must stay English in Smart Bilingual ON
+            ("lotus#774 pass coffee office messenger", false, false, "pass coffee office messenger", "pass coffee office messenger"),
+            // buttre #11: stroke-D abbreviations in VNI and Telex
+            ("buttre#11 VNI D9T d9t", true, false, "D9T d9t", "ĐT đt"),
+            ("buttre#11 Telex DDT", false, false, "DDT", "ĐT"),
+            // OpenKey #344 item 2: repeated trailing vowel/glide after toned syllable
+            ("OpenKey#344 ddufuu mayfy gifii", false, false, "ddufuu mayfy gifii", "đùuu màyy gìii"),
+            // fcitx5-lotus #777: 2-sided `boots` preservation (English in context, `bốt` bare)
+            ("lotus#777 he is boots", false, false, "he is boots", "he is boots"),
+            ("lotus#777 my boots", false, false, "my boots", "my boots"),
+            ("lotus#777 bare boots -> bốt", false, false, "boots", "bốt"),
         ]
 
         for tc in cases {
@@ -295,6 +309,18 @@ final class PeerIssueRegressionTests: XCTestCase {
             ("nhuw + Space + f + BS + BS + f -> nhừ", "nhuw f<<f ", "nhừ "),
             ("thaay + Space + sx + BS*3 + s -> thấy", "thaay sx<<<s ", "thấy "),
             ("3-char next word does not re-arm prior word", "thaay abc<<<<s ", "thâys "),
+            // Tighten ASCII post-Space re-arm: `in f<<fix` and `an s<<s` must not corrupt ASCII words
+            ("ASCII in + Space + f + BS*2 + fix -> infix", "in f<<fix ", "infix "),
+            ("ASCII an + Space + s + BS*2 + s -> ans", "an s<<s ", "ans "),
+            // Single-BS post-commit edit on untoned VN word still works
+            ("Single BS an + Space + BS + s -> án", "an <s ", "án "),
+            // Funput #818 & mixed post-Space backspace controls (SB=ON)
+            ("Funput#818 side b<<bar -> sidebar", "side b<<bar ", "sidebar "),
+            ("Funput#818 side b<<bar <r -> sidebarr", "side b<<bar <r ", "sidebarr "),
+            ("he b<<bar -> hebar", "he b<<bar ", "hebar "),
+            ("tooi d<<ddi -> tôiđi", "tooi d<<ddi ", "tôiđi "),
+            ("chaof b<<banj -> chàobạn", "chaof b<<banj ", "chàobạn "),
+            ("em a<<an -> eman", "em a<<an ", "eman "),
         ]
         for tc in cases {
             let session = InputSessionManager()
@@ -304,6 +330,86 @@ final class PeerIssueRegressionTests: XCTestCase {
             session.inlineBilingualEnabled = true
             let actual = Self.driveTextWithBackspace(session, input: tc.input, smartBilingual: true)
             XCTAssertEqual(actual, tc.expected, "Failed case '\(tc.name)'")
+        }
+
+        // Verify ASCII post-Space tightening holds in SB=OFF as well (and single BS `an <s` still edits):
+        // `in` is untouched (never corrupted to `ìn`/`ìnix`), while `fix` composes independently as `fĩ` in pure Telex.
+        let sbOffCases: [(name: String, input: String, expected: String)] = [
+            ("SB=OFF in f<<fix -> infĩ (in untouched, fix composed fresh)", "in f<<fix ", "infĩ "),
+            ("SB=OFF an s<<s -> ans", "an s<<s ", "ans "),
+            ("SB=OFF an <s -> án", "an <s ", "án "),
+        ]
+        for tc in sbOffCases {
+            let session = InputSessionManager()
+            session.setGrammarProfile(.senFlex)
+            session.setInputMethod(.telex)
+            session.setSmartBilingualEnabled(false)
+            session.inlineBilingualEnabled = true
+            let actual = Self.driveTextWithBackspace(session, input: tc.input, smartBilingual: false)
+            XCTAssertEqual(actual, tc.expected, "Failed SB=OFF case '\(tc.name)'")
+        }
+    }
+
+    func testVniTrailingDigitParityAndAlphanumericControls() {
+        // OpenKey #344 item 3: valid Vietnamese VNI stems with unused trailing digits must stay Vietnamese + digits
+        // in BOTH Smart Bilingual ON and OFF, while non-Vietnamese alphanumeric tokens stay raw ASCII in SB=ON.
+        let vnTrailingDigitCases: [(input: String, expected: String)] = [
+            ("pho6i87", "phôi87"),
+            ("toi687", "tôi87"),
+            ("pho6i99", "phôi99"),
+            ("u78", "ư8"),
+            ("e67", "ê7"),
+            ("co6ng8", "công8"),
+            ("con68", "côn8"),
+            ("viet65123", "việt123"),
+            ("chao2123", "chào123"),
+            ("d9ot87", "đot87"),
+            ("a8n76", "ăn76"),
+            ("nguoi78", "ngươi8"),
+            ("ba8n7", "băn7"),
+            ("d9oi68", "đôi8"),
+        ]
+        for sb in [true, false] {
+            for tc in vnTrailingDigitCases {
+                let session = InputSessionManager()
+                session.setGrammarProfile(.senFlex)
+                session.setInputMethod(.vni)
+                session.setSmartBilingualEnabled(sb)
+                session.inlineBilingualEnabled = true
+                let actual = Self.driveText(session, input: tc.input, smartBilingual: sb)
+                XCTAssertEqual(actual, tc.expected, "Failed VNI trailing-digit '\(tc.input)' (smartBilingual=\(sb))")
+            }
+        }
+
+        let alphanumericControls = [
+            "te2st123", "viet123", "mo6t8", "Win11", "Win7",
+            "iPhone16", "iPhone6", "iPad9", "Java8", "Chrome6",
+            "Pass123", "Hello123", "user123",
+        ]
+        for token in alphanumericControls {
+            let session = InputSessionManager()
+            session.setGrammarProfile(.senFlex)
+            session.setInputMethod(.vni)
+            session.setSmartBilingualEnabled(true)
+            session.inlineBilingualEnabled = true
+            let actual = Self.driveText(session, input: token, smartBilingual: true)
+            XCTAssertEqual(actual, token, "Alphanumeric control '\(token)' must remain literal ASCII in VNI SB=ON")
+        }
+
+        // OpenKey #344 item 2 also holds in Smart Bilingual OFF
+        let sbOffTelex: [(input: String, expected: String)] = [
+            ("ddufuu", "đùuu"),
+            ("mayfy", "màyy"),
+            ("gifii", "gìii"),
+        ]
+        for tc in sbOffTelex {
+            let session = InputSessionManager()
+            session.setGrammarProfile(.senFlex)
+            session.setInputMethod(.telex)
+            session.setSmartBilingualEnabled(false)
+            session.inlineBilingualEnabled = true
+            let actual = Self.driveText(session, input: tc.input, smartBilingual: false)
+            XCTAssertEqual(actual, tc.expected, "Failed OpenKey#344 SB=OFF '\(tc.input)'")
         }
     }
 

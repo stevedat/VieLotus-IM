@@ -150,6 +150,8 @@ public struct ClientAdapter {
            id.contains("electron") ||
            id.contains("slack") ||
            id.contains("discord") ||
+           id.contains("legcord") ||
+           id.contains("vesktop") ||
            id.contains("notion") ||
            id.contains("obsidian") ||
            id.contains("logseq") ||
@@ -174,8 +176,12 @@ public struct ClientAdapter {
            id.contains("trae") ||
            id.contains("genoffice") ||
            id.contains("nidooffice") ||
+           id.contains("lvoverseas") ||
+           id.contains("capcut") ||
            id.contains("postman") {
-            // Zalo, Telegram, Slack, VSCode, Orca, Cursor, GenOffice/NidoOffice, etc. use CEF/Electron/Chromium
+            // Zalo, Telegram, Slack, VSCode, Orca, Cursor, GenOffice/NidoOffice, Legcord/Vesktop (Electron Discord clients,
+            // phatMT97/VKey#245), and CapCut PC (`com.lemon.lvoverseas`, append-only text fields requiring markedText,
+            // codefastlabs/dau#26) route to `.chromium` (`.markedText` default on macOS; does not affect Windows TSF).
             return .chromium
         }
         

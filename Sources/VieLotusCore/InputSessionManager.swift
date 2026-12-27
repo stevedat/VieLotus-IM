@@ -868,15 +868,16 @@ public class InputSessionManager {
             activeSpacePrefix = nil
         }
         var isEditing = false
+        let priorCommittedWasASCII = (engine.lastCommittedWord?.allSatisfy(\.isASCII) ?? true)
         let startedAfterArmedSpace =
             !wasComposing &&
             editCaretBack == -1 &&
             dotRestorePrefix == nil &&
             !engine.literalOverrideEnabled &&
             engine.lastCommittedWord != nil &&
+            !priorCommittedWasASCII &&
             char.isASCII &&
             (char.isLetter || (engine.inputMethod == .vni && char.isNumber))
-        let priorCommittedWasASCII = (engine.lastCommittedWord?.allSatisfy(\.isASCII) ?? true)
         let priorCommittedWasRestoredValidVN = smartBilingualEnabled && engine.lastCommittedWasRestoredFromValidVietnamese
         var feedResult: (backspaces: Int, suffix: String)? = nil
 
