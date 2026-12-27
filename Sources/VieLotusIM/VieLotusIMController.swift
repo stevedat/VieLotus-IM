@@ -4094,6 +4094,14 @@ final class VieLotusIMController: IMKInputController {
 
         menu.addItem(.separator())
 
+        let guideItem = NSMenuItem(
+            title: L10n.tr("Hướng dẫn thiết lập...", "Setup Guide..."),
+            action: #selector(openOnboarding(_:)),
+            keyEquivalent: ""
+        )
+        guideItem.target = self
+        menu.addItem(guideItem)
+
         let settingsShortcut = Preferences.shared.settingsMenuShortcut
         let settingsItem = NSMenuItem(
             title: L10n.tr("Cài đặt SenBoard...", "SenBoard Settings..."),
@@ -4401,6 +4409,10 @@ final class VieLotusIMController: IMKInputController {
     @objc private func selectVNIInputMethod(_ sender: Any?) {
         Preferences.shared.inputMethod = .vni
         applyPreferences()
+    }
+
+    @objc private func openOnboarding(_ sender: Any?) {
+        OnboardingWindowManager.shared.show(resetToStart: true)
     }
 
     @objc private func openSettings(_ sender: Any?) {

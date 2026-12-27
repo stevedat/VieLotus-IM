@@ -9,8 +9,12 @@ final class VieLotusIMAppDelegate: NSObject, NSApplicationDelegate {
     private var server: IMKServer?
     private var memoryPressureSource: DispatchSourceMemoryPressure?
     private var workspaceObservers: [NSObjectProtocol] = []
+    private let explicitOnboardingLaunch: Bool
+    private let initialOnboardingStep: OnboardingStep
 
-    override init() {
+    init(explicitOnboardingLaunch: Bool = false, initialOnboardingStep: OnboardingStep = .welcome) {
+        self.explicitOnboardingLaunch = explicitOnboardingLaunch
+        self.initialOnboardingStep = initialOnboardingStep
         super.init()
 
         // 1. Inject macOS Spell Checker Provider immediately
@@ -28,6 +32,23 @@ final class VieLotusIMAppDelegate: NSObject, NSApplicationDelegate {
 
         // Pre-warm NaturalLanguage recognizer & bilingual lookup tables off the main thread
         SmartBilingualDetector.warmUpModelsAsync()
+
+        let prefs = Preferences.shared
+        let shouldShowOnboarding = OnboardingPracticeSpec.shouldAutoShowOnLaunch(
+            onboardingCompleted: prefs.onboardingCompleted,
+            hasPriorInstallPrefs: prefs.hadPriorInstallPrefsAtInit,
+            isAppBundle: Bundle.main.bundleURL.pathExtension.lowercased() == "app",
+            systemUptimeSeconds: ProcessInfo.processInfo.systemUptime,
+            suppressedByEnvironment: ProcessInfo.processInfo.environment["VIELOTUS_NO_ONBOARDING"] == "1",
+            explicitLaunchRequested: explicitOnboardingLaunch
+        )
+        if shouldShowOnboarding {
+            let delay: TimeInterval = explicitOnboardingLaunch ? 0.15 : 0.6
+            let targetStep = initialOnboardingStep
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                OnboardingWindowManager.shared.show(initialStep: targetStep)
+            }
+        }
 
         // Proactively release bilingual/NLP caches when macOS signals memory pressure
         let pressureSource = DispatchSource.makeMemoryPressureSource(
@@ -77,6 +98,17 @@ final class VieLotusIMAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            if !Preferences.shared.onboardingCompleted {
+                OnboardingWindowManager.shared.show()
+            } else {
+                SettingsWindowManager.shared.showSettingsWindow()
+            }
+        }
+        return true
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         NSLog("SenBoard (VieLotusIM): InputMethodKit server terminating")
         let wsCenter = NSWorkspace.shared.notificationCenter
@@ -118,8 +150,23 @@ private func runVieLotusIMMain() -> Never {
         exit(0)
     }
 
+    let explicitOnboarding = CommandLine.arguments.contains("--onboarding")
+        || UserDefaults.standard.bool(forKey: "showOnboarding")
+    let initialStep: OnboardingStep = {
+        if let idx = CommandLine.arguments.firstIndex(of: "--onboarding-step"),
+           idx + 1 < CommandLine.arguments.count,
+           let raw = Int(CommandLine.arguments[idx + 1]),
+           let parsed = OnboardingStep(rawValue: raw) {
+            return parsed
+        }
+        return .welcome
+    }()
+
     let app = NSApplication.shared
-    let delegate = VieLotusIMAppDelegate()
+    let delegate = VieLotusIMAppDelegate(
+        explicitOnboardingLaunch: explicitOnboarding,
+        initialOnboardingStep: initialStep
+    )
     app.delegate = delegate
     withExtendedLifetime(delegate) {
         app.run()

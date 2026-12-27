@@ -365,6 +365,7 @@ final class Preferences: ObservableObject {
         static let settingsMenuShortcut = "VieLotusIM.settingsMenuShortcut"
         static let rememberLanguagePerApp = "VieLotusIM.rememberLanguagePerApp"
         static let appLanguageMap = "VieLotusIM.appLanguageMap"
+        static let onboardingCompleted = "VieLotusIM.onboardingCompleted"
         static let uiLanguage = UILanguagePreference.userDefaultsKey
     }
     
@@ -782,6 +783,15 @@ final class Preferences: ObservableObject {
         appLanguageMap = [:]
     }
 
+    @Published var onboardingCompleted: Bool {
+        didSet {
+            guard !isReloading else { return }
+            writeAppPreference(onboardingCompleted, forKey: Key.onboardingCompleted)
+        }
+    }
+
+    let hadPriorInstallPrefsAtInit: Bool
+
     @Published var launchAtLogin: Bool {
         didSet {
             guard !isReloading else { return }
@@ -892,18 +902,39 @@ final class Preferences: ObservableObject {
             defaults: storageDefaults,
             usesStandardDefaults: usesStandardDefaults
         )
+        let hasPriorInstallPrefs =
+            storedSmartBilingual != nil ||
+            Self.readAppPreference(Key.grammarProfile, as: String.self, defaults: storageDefaults, usesStandardDefaults: usesStandardDefaults) != nil ||
+            Self.readAppPreference(Key.inputMethod, as: Int.self, defaults: storageDefaults, usesStandardDefaults: usesStandardDefaults) != nil ||
+            storageDefaults.object(forKey: Key.vietnameseEnabled) != nil
+        self.hadPriorInstallPrefsAtInit = hasPriorInstallPrefs
         if let storedSmartBilingual {
             self.smartBilingual = storedSmartBilingual
         } else {
-            let hasPriorInstallPrefs =
-                Self.readAppPreference(Key.grammarProfile, as: String.self, defaults: storageDefaults, usesStandardDefaults: usesStandardDefaults) != nil ||
-                Self.readAppPreference(Key.inputMethod, as: Int.self, defaults: storageDefaults, usesStandardDefaults: usesStandardDefaults) != nil ||
-                storageDefaults.object(forKey: Key.vietnameseEnabled) != nil
             self.smartBilingual = hasPriorInstallPrefs
             storageDefaults.set(hasPriorInstallPrefs, forKey: Key.smartBilingual)
             if usesStandardDefaults {
                 CFPreferencesSetAppValue(
                     Key.smartBilingual as CFString,
+                    (hasPriorInstallPrefs as CFBoolean),
+                    kCFPreferencesCurrentApplication
+                )
+            }
+        }
+        let storedOnboardingCompleted = Self.readAppPreference(
+            Key.onboardingCompleted,
+            as: Bool.self,
+            defaults: storageDefaults,
+            usesStandardDefaults: usesStandardDefaults
+        )
+        if let storedOnboardingCompleted {
+            self.onboardingCompleted = storedOnboardingCompleted
+        } else {
+            self.onboardingCompleted = hasPriorInstallPrefs
+            storageDefaults.set(hasPriorInstallPrefs, forKey: Key.onboardingCompleted)
+            if usesStandardDefaults {
+                CFPreferencesSetAppValue(
+                    Key.onboardingCompleted as CFString,
                     (hasPriorInstallPrefs as CFBoolean),
                     kCFPreferencesCurrentApplication
                 )
@@ -1042,6 +1073,10 @@ final class Preferences: ObservableObject {
         let resolvedSmartBilingual = readAppPreference(Key.smartBilingual, as: Bool.self) ?? false
         if self.smartBilingual != resolvedSmartBilingual {
             self.smartBilingual = resolvedSmartBilingual
+        }
+        if let resolvedOnboarding = readAppPreference(Key.onboardingCompleted, as: Bool.self),
+           self.onboardingCompleted != resolvedOnboarding {
+            self.onboardingCompleted = resolvedOnboarding
         }
         self.terminalDirectMode = defaults.object(forKey: Key.terminalDirectMode) as? Bool ?? true
         self.passthroughRemoteApps = defaults.object(forKey: Key.passthroughRemoteApps) as? Bool ?? true

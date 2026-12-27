@@ -11,6 +11,10 @@ final class SettingsWindowManager: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var languageObserver: NSObjectProtocol?
 
+    var isSettingsWindowVisible: Bool {
+        window?.isVisible == true
+    }
+
     func showFeedbackSheet() {
         showSettingsWindow()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
@@ -111,7 +115,9 @@ final class SettingsWindowManager: NSObject, NSWindowDelegate {
     }
     
     func windowWillClose(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        if !OnboardingWindowManager.shared.isOnboardingWindowVisible {
+            NSApp.setActivationPolicy(.accessory)
+        }
         guard let closedWindow = notification.object as? NSWindow,
               closedWindow === self.window else {
             return

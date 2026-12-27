@@ -310,6 +310,36 @@ struct SettingsView: View {
                 .help(prefs.tr("Ngôn ngữ giao diện", "Interface Language"))
 
                 Button {
+                    OnboardingWindowManager.shared.show(resetToStart: true)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "book")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(brandAccent)
+                        Text(prefs.tr("Hướng dẫn", "Setup Guide"))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 26)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(cardSurfaceColor)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(cardBorderColor, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .help(prefs.tr(
+                    "Mở lại hướng dẫn thiết lập và luyện gõ tiếng Việt",
+                    "Reopen the setup guide and interactive typing practice"
+                ))
+
+                Button {
                     showingFeedbackSheet = true
                 } label: {
                     HStack(spacing: 5) {
