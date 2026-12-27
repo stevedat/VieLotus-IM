@@ -944,20 +944,14 @@ ensure_fcitx5_session_ready() {
     fi
 
     # Persist environment.d Fcitx5 hints for non-GNOME sessions (without overriding custom user files).
-    # - KDE Plasma Wayland: NEVER set QT_IM_MODULE/GTK_IM_MODULE so native Wayland apps use KWin text-input-v3;
-    #   only XMODIFIERS=@im=fcitx is needed for XWayland.
+    # - Wayland (KDE Plasma, Sway, Hyprland, niri, COSMIC, etc.): NEVER force QT_IM_MODULE/GTK_IM_MODULE
+    #   globally so native Wayland GTK4/Qt6 clients use text-input-v3 directly; only XMODIFIERS=@im=fcitx
+    #   is needed for XWayland.
     # - X11 (XFCE, KDE X11, LXQt, Cinnamon, MATE, etc.): set GTK_IM_MODULE, QT_IM_MODULE, XMODIFIERS AND sync im-config.
-    # - Other Wayland compositors (Sway, Hyprland, COSMIC): set XMODIFIERS + QT_IM_MODULE.
     if [ "${ACTIVATE_NOW}" = "1" ] && ! is_gnome_desktop; then
         mkdir -p "${CONFIG_ROOT}/environment.d" 2>/dev/null || true
         ENVD_FILE="${CONFIG_ROOT}/environment.d/fcitx5-vielotus.conf"
-        if [ "${IS_KDE_WAYLAND}" = "1" ]; then
-            if [ -f "${ENVD_FILE}" ] && grep -Eq "^(QT_IM_MODULE|GTK_IM_MODULE)=fcitx" "${ENVD_FILE}" 2>/dev/null; then
-                printf 'XMODIFIERS=@im=fcitx\n' > "${ENVD_FILE}" 2>/dev/null || true
-            elif ! grep -rq "^XMODIFIERS=" "${CONFIG_ROOT}/environment.d" 2>/dev/null; then
-                printf 'XMODIFIERS=@im=fcitx\n' > "${ENVD_FILE}" 2>/dev/null || true
-            fi
-        elif is_x11_session; then
+        if is_x11_session; then
             if [ -f "${ENVD_FILE}" ] && ! grep -q "^GTK_IM_MODULE=" "${ENVD_FILE}" 2>/dev/null; then
                 cat <<'ENVD_X11_EOF' > "${ENVD_FILE}" 2>/dev/null || true
 GTK_IM_MODULE=fcitx
@@ -972,11 +966,10 @@ XMODIFIERS=@im=fcitx
 ENVD_X11_EOF
             fi
             sync_im_config_x11 "fcitx5" "${SWITCH_NOW}"
+        elif [ -f "${ENVD_FILE}" ] && grep -Eq "^(QT_IM_MODULE|GTK_IM_MODULE)=fcitx" "${ENVD_FILE}" 2>/dev/null; then
+            printf 'XMODIFIERS=@im=fcitx\n' > "${ENVD_FILE}" 2>/dev/null || true
         elif ! grep -rq "^XMODIFIERS=" "${CONFIG_ROOT}/environment.d" 2>/dev/null; then
-            cat <<'ENVD_EOF' > "${ENVD_FILE}" 2>/dev/null || true
-XMODIFIERS=@im=fcitx
-QT_IM_MODULE=fcitx
-ENVD_EOF
+            printf 'XMODIFIERS=@im=fcitx\n' > "${ENVD_FILE}" 2>/dev/null || true
         fi
 
         # Apply newly persisted environment.d vars to the active systemd/D-Bus user session
@@ -1827,9 +1820,12 @@ else:
     fcitx_pkg_hint = "sudo pacman -S fcitx5-im fcitx5-configtool"
     ibus_pkg_hint = "sudo pacman -S ibus"
 
-if is_kde and session_type == "wayland" and qt_im.strip().lower() == "fcitx":
+if session_type == "wayland" and (qt_im.strip().lower() == "fcitx" or gtk_im.strip().lower() == "fcitx"):
     warnings += 1
-    print("  ⚠ Lưu ý KDE Wayland: QT_IM_MODULE=fcitx đang bật; nên để trống để Qt6 dùng trực tiếp giao thức Wayland text-input-v3 của KWin.")
+    if is_kde:
+        print("  ⚠ Lưu ý KDE Wayland: QT_IM_MODULE/GTK_IM_MODULE=fcitx đang bật; nên để trống để app Qt6/GTK4 dùng trực tiếp giao thức Wayland text-input-v3 của KWin.")
+    else:
+        print("  ⚠ Lưu ý Wayland: QT_IM_MODULE/GTK_IM_MODULE=fcitx đang bật; nên chỉ giữ XMODIFIERS=@im=fcitx cho XWayland để app Qt6/GTK4 dùng trực tiếp text-input-v3.")
 
 ldd_bin = shutil.which("ldd")
 def inspect_elf_link(path):

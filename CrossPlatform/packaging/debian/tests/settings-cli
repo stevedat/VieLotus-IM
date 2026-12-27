@@ -949,6 +949,35 @@ def main():
             assert any(c[0] == "kwriteconfig5" and "VirtualKeyboardEnabled" in c for c in kw_calls), f"10f KDE5 missing VirtualKeyboardEnabled: {kw_calls}"
             assert any(c[0] == "dbus-send" and "org.kde.KWin.reconfigure" in c for c in kw_calls), f"10f KDE5 missing KWin reconfigure: {kw_calls}"
 
+            # 10f-6. Non-KDE Wayland (COSMIC / Hyprland / Sway / niri): must strip stale QT/GTK_IM_MODULE=fcitx on --set-default
+            cosmic_home = os.path.join(tmp_root, "cosmic-home")
+            cosmic_cfg = os.path.join(cosmic_home, ".config")
+            cosmic_envd_dir = os.path.join(cosmic_cfg, "environment.d")
+            os.makedirs(cosmic_envd_dir, exist_ok=True)
+            cosmic_envd_path = os.path.join(cosmic_envd_dir, "fcitx5-vielotus.conf")
+            with open(cosmic_envd_path, "w", encoding="utf-8") as ef:
+                ef.write("XMODIFIERS=@im=fcitx\nQT_IM_MODULE=fcitx\nGTK_IM_MODULE=fcitx\n")
+            cosmic_env = {
+                "PATH": fc_bin + ":" + de_mock_bin + ":" + env["PATH"],
+                "HOME": cosmic_home,
+                "XDG_CONFIG_HOME": cosmic_cfg,
+                "XDG_CURRENT_DESKTOP": "COSMIC",
+                "DESKTOP_SESSION": "cosmic",
+                "XDG_SESSION_TYPE": "wayland",
+                "WAYLAND_DISPLAY": "wayland-0",
+                "LC_ALL": "C.UTF-8",
+            }
+            run_settings(script, ["--activate"], cosmic_env)
+            envd_cosmic_plain = open(cosmic_envd_path, "r", encoding="utf-8").read().splitlines()
+            assert "QT_IM_MODULE=fcitx" in envd_cosmic_plain, (
+                f"10f-6 COSMIC plain --activate unexpectedly modified environment.d: {envd_cosmic_plain}"
+            )
+            run_settings(script, ["--activate", "--set-default"], cosmic_env)
+            envd_cosmic_default = open(cosmic_envd_path, "r", encoding="utf-8").read().splitlines()
+            assert envd_cosmic_default == ["XMODIFIERS=@im=fcitx"], (
+                f"10f-6 COSMIC Wayland --set-default must keep only XMODIFIERS=@im=fcitx: {envd_cosmic_default}"
+            )
+
         # 10g. Multi-layout XKB preservation (JP/DE preserved on fresh Fcitx5/GNOME; vn/ru safely fall back to us)
         jp_fc_home = os.path.join(tmp_root, "jp-fcitx-home")
         jp_fc_cfg = os.path.join(jp_fc_home, ".config")
