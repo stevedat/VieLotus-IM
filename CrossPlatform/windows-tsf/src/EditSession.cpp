@@ -108,9 +108,18 @@ void SafeReleaseStaleComposition(
     }
 }
 
-bool IsUrlOrSearchInputScope(ITfContext *pContext, TfEditCookie ec, ITfRange *pRange, int32_t *outFirstScope = nullptr) {
+bool IsUrlOrSearchInputScope(
+    ITfContext *pContext,
+    TfEditCookie ec,
+    ITfRange *pRange,
+    int32_t *outFirstScope = nullptr,
+    bool *outSensitiveScope = nullptr
+) {
     if (outFirstScope) {
         *outFirstScope = -1;
+    }
+    if (outSensitiveScope) {
+        *outSensitiveScope = false;
     }
     if (!pContext || !pRange) {
         return false;
@@ -136,9 +145,12 @@ bool IsUrlOrSearchInputScope(ITfContext *pContext, TfEditCookie ec, ITfRange *pR
                         *outFirstScope = static_cast<int32_t>(prgScopes[0]);
                     }
                     for (UINT i = 0; i < cScopes; ++i) {
-                        if (vielotus_tsf_guard::ShouldForceCompositionForInputScope(static_cast<int32_t>(prgScopes[i]))) {
+                        const int32_t scopeVal = static_cast<int32_t>(prgScopes[i]);
+                        if (vielotus_tsf_guard::ShouldForceCompositionForInputScope(scopeVal)) {
                             matched = true;
-                            break;
+                        }
+                        if (outSensitiveScope && vielotus_tsf_guard::IsSensitiveInputScope(scopeVal)) {
+                            *outSensitiveScope = true;
                         }
                     }
                     CoTaskMemFree(prgScopes);
@@ -502,8 +514,12 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
         }
     } else if (m_backspaces > 0 && !fWasEmpty) {
         int32_t preScope = -1;
-        const bool scopeForcesComp = IsUrlOrSearchInputScope(m_pContext, ec, pRange, &preScope);
+        bool preSensitive = false;
+        const bool scopeForcesComp = IsUrlOrSearchInputScope(m_pContext, ec, pRange, &preScope, &preSensitive);
         m_firstInputScope = preScope;
+        if (preSensitive) {
+            m_sensitiveInputScope = true;
+        }
         const bool preEffectiveKeepComp =
             m_ppComposition != nullptr &&
             (m_bKeepComposition || (m_bAutoGuardInputScope && scopeForcesComp));
@@ -843,5 +859,71 @@ STDMETHODIMP CEditSession::DoEditSession(TfEditCookie ec) {
         SafeReleaseStaleComposition(m_ppComposition, m_ppCompositionContext);
         m_hrSetText = E_FAIL;
         return E_FAIL;
+    }
+}
+
+CInputScopeProbeSession::CInputScopeProbeSession(
+    ITfContext *pContext,
+    const bool *pOwnerActive
+) : m_pContext(pContext),
+    m_pOwnerActive(pOwnerActive) {
+    DllAddRef();
+    if (m_pContext) {
+        m_pContext->AddRef();
+    }
+}
+
+CInputScopeProbeSession::~CInputScopeProbeSession() {
+    if (m_pContext) {
+        m_pContext->Release();
+        m_pContext = nullptr;
+    }
+    DllRelease();
+}
+
+STDMETHODIMP CInputScopeProbeSession::QueryInterface(REFIID riid, void **ppvObj) {
+    if (!ppvObj) return E_POINTER;
+    *ppvObj = nullptr;
+    if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_ITfEditSession)) {
+        *ppvObj = static_cast<ITfEditSession *>(this);
+        AddRef();
+        return S_OK;
+    }
+    return E_NOINTERFACE;
+}
+
+STDMETHODIMP_(ULONG) CInputScopeProbeSession::AddRef() {
+    return static_cast<ULONG>(m_cRef.fetch_add(1, std::memory_order_relaxed) + 1);
+}
+
+STDMETHODIMP_(ULONG) CInputScopeProbeSession::Release() {
+    LONG ref = m_cRef.fetch_sub(1, std::memory_order_acq_rel) - 1;
+    if (ref == 0) {
+        delete this;
+    }
+    return static_cast<ULONG>(ref);
+}
+
+STDMETHODIMP CInputScopeProbeSession::DoEditSession(TfEditCookie ec) {
+    if (!m_pContext || (m_pOwnerActive && !*m_pOwnerActive)) {
+        return S_OK;
+    }
+    try {
+        m_executed = true;
+        TF_SELECTION tfSel{};
+        ULONG cFetched = 0;
+        if (FAILED(m_pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &tfSel, &cFetched)) ||
+            cFetched == 0 ||
+            !tfSel.range) {
+            return S_OK;
+        }
+        bool sensitive = false;
+        IsUrlOrSearchInputScope(m_pContext, ec, tfSel.range, nullptr, &sensitive);
+        m_isSensitiveScope = sensitive;
+        tfSel.range->Release();
+        return S_OK;
+    } catch (...) {
+        m_isSensitiveScope = false;
+        return S_OK;
     }
 }

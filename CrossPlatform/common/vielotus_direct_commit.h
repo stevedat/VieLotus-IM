@@ -77,6 +77,7 @@ extern "C" {
 #define VL_KEY_LINEFEED 0xFF0Au
 #define VL_KEY_RETURN 0xFF0Du
 #define VL_KEY_ESCAPE 0xFF1Bu
+#define VL_KEY_MULTI_KEY 0xFF20u
 #define VL_KEY_HOME 0xFF50u
 #define VL_KEY_LEFT 0xFF51u
 #define VL_KEY_UP 0xFF52u
@@ -1036,7 +1037,7 @@ static inline VL_COMMON_UNUSED bool vl_direct_core_process_key(
         ch = norm_kv - 0x01000000u;
     }
     if (ch == 0 || ch < 0x20u || ch == 0x7Fu) {
-        if (vl_direct_key_is_dead_key(keysym)) {
+        if (vl_direct_key_is_dead_key(keysym) || keysym == VL_KEY_MULTI_KEY) {
             vl_direct_core_clear_post_commit(st);
             vl_direct_core_commit_active_diff(st, sink, sink_ctx);
             return false;

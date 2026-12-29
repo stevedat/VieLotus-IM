@@ -127,6 +127,7 @@ private:
     bool m_perAppLanguageMemory{false};
     uint32_t m_conflictPolicy{0};
     bool m_isBypassed{false};
+    bool m_isSensitiveInputScope{false};
     bool m_hasCompetingIme{false};
     bool m_autoYieldedForConflict{false};
     bool m_userPausedInProcess{false};
@@ -160,6 +161,8 @@ private:
     void UpdateLanguageBar(bool forceNotify = false, bool notifySink = true);
     void ReleaseCompositionRefs();
     void EndActiveComposition(ITfContext *pic);
+    void RefreshSensitiveInputScopeForContext(ITfContext *pic);
+    void RefreshSensitiveInputScopeForDocument(ITfDocumentMgr *pdim);
     void SyncWin32EditCaretBeforeKey();
     bool TryRehydrateWin32EditBeforeFeed(uint32_t codePoint);
     void ApplyVniMode(bool isVni, bool persistToRegistry);

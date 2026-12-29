@@ -3536,12 +3536,17 @@ int main(int argc, char **argv) {
         ok = ok && !deadConsumed && !vielotus_is_composing(linuxSess) && sinkState.doc == "việt";
 
         sinkState.doc.clear();
+        for (char c : std::string("vieetj")) runLinuxKey(core, static_cast<uint32_t>(c), static_cast<uint32_t>(c));
+        bool composeConsumed = runLinuxKey(core, 0xFF20u /* XK_Multi_key */, 0);
+        ok = ok && !composeConsumed && !vielotus_is_composing(linuxSess) && sinkState.doc == "việt";
+
+        sinkState.doc.clear();
         for (char c : std::string("ta")) runLinuxKey(core, static_cast<uint32_t>(c), static_cast<uint32_t>(c));
         bool azertyConsumed = runLinuxKey(core, 0x00E9u, 0x00E9u);
         ok = ok && !azertyConsumed && !vielotus_is_composing(linuxSess) && sinkState.doc == "taé";
 
         vielotus_destroy_session(linuxSess);
-        checkTsf(59, ok, "Linux X11 dead keys, EU AZERTY/DE letters, xkb:vn & CJK switch keysyms", ok ? "OK" : sinkState.doc);
+        checkTsf(59, ok, "Linux X11 dead keys, Compose (Multi_key), EU AZERTY/DE letters, xkb:vn & CJK switch keysyms", ok ? "OK" : sinkState.doc);
     }
 #endif
 
@@ -3609,6 +3614,33 @@ int main(int argc, char **argv) {
         ok = ok && (ResolveConflictingHookImeFromWindowW(L"VieLotusSettingsWndClass", L"UniKey") == nullptr);
         ok = ok && (ResolveConflictingHookImeFromWindowW(nullptr, nullptr) == nullptr);
         checkTsf(60, ok, "Competing-IME conflict policy, prefix recognizer & LangBar routing", ok ? "OK" : "MISMATCH");
+    }
+
+    // TSF 61: Windows sensitive-field bypass (IS_PASSWORD/PIN/EMAIL/NUMBER/TELEPHONE + ES_PASSWORD/EM_GETPASSWORDCHAR)
+    {
+        using namespace vielotus_tsf_guard;
+        bool ok = true;
+        // Sensitive InputScope enum values from Microsoft <inputscope.h>
+        const int32_t sensitiveScopes[] = { 4, 5, 28, 29, 31, 32, 33, 34, 35, 63, 64, 65 };
+        for (int32_t sc : sensitiveScopes) {
+            ok = ok && IsSensitiveInputScope(sc);
+            ok = ok && ShouldBypassSensitiveField(false, IsSensitiveInputScope(sc));
+        }
+        // Prose, URL, and Search scopes MUST remain active (matching Linux IBus/Fcitx5 parity)
+        const int32_t activeScopes[] = { -1, 0, 1, 2, 49, 50, 52, 57, 58, 62 };
+        for (int32_t sc : activeScopes) {
+            ok = ok && !IsSensitiveInputScope(sc);
+            ok = ok && !ShouldBypassSensitiveField(false, IsSensitiveInputScope(sc));
+        }
+        // Classic Win32 Edit ES_PASSWORD (0x0020) and EM_GETPASSWORDCHAR
+        ok = ok && !IsWin32EditPasswordStyle(0x0000u, 0u);
+        ok = ok && !IsWin32EditPasswordStyle(0x0800u /* ES_READONLY */, 0u);
+        ok = ok && IsWin32EditPasswordStyle(0x0020u /* ES_PASSWORD */, 0u);
+        ok = ok && IsWin32EditPasswordStyle(0x0000u, L'*');
+        ok = ok && IsWin32EditPasswordStyle(0x0020u, L'\u25CF');
+        ok = ok && ShouldBypassSensitiveField(true, false);
+        ok = ok && !ShouldBypassSensitiveField(false, false);
+        checkTsf(61, ok, "Windows TSF sensitive InputScope & Win32 Edit password bypass", ok ? "OK" : "MISMATCH");
     }
 
     // =========================================================================

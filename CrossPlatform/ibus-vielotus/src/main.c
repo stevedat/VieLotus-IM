@@ -2618,6 +2618,22 @@ static int run_self_test(void) {
         }
         g_string_free(sc.buf, TRUE);
     }
+    {
+        TestScreen sc = { .buf = g_string_new(NULL) };
+        const vl_direct_sink_t sink = { test_sink_commit, test_sink_delete_and_commit };
+        vl_direct_core_reset(&st);
+        for (const char *p = "vieetj"; *p; p++) {
+            if (!vl_direct_core_process_key(&st, (uint32_t)(unsigned char)*p, (uint32_t)(unsigned char)*p, false, &sink, &sc, false)) {
+                g_string_append_c(sc.buf, *p);
+            }
+        }
+        bool compose_consumed = vl_direct_core_process_key(&st, VL_KEY_MULTI_KEY, 0, false, &sink, &sc, false);
+        if (compose_consumed || vielotus_is_composing(st.session) || strcmp(sc.buf->str, "việt") != 0) {
+            fprintf(stderr, "[FAIL] X11 Compose (Multi_key) commit passthrough failed: got \"%s\"\n", sc.buf->str);
+            ok = false;
+        }
+        g_string_free(sc.buf, TRUE);
+    }
 
     if (!ibus_vielotus_purpose_is_sensitive(IBUS_INPUT_PURPOSE_EMAIL, 0)) {
         fprintf(stderr, "[FAIL] IBUS_INPUT_PURPOSE_EMAIL must bypass Vietnamese transforms\n");

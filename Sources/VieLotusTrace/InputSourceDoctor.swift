@@ -318,11 +318,20 @@ public enum InputSourceDoctor {
         var matchedIDs: [String] = []
         var enabledAppleNames: [String] = []
 
+        let visibleEnabledIDs = visibleEnabledInputSourceIDs()
+
         if let rawList = TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource] {
             for source in rawList {
                 let srcBundleID = stringProperty(source, key: kTISPropertyBundleID)
                 let srcID = stringProperty(source, key: kTISPropertyInputSourceID)
-                let sourceEnabled = boolProperty(source, key: kTISPropertyInputSourceIsEnabled)
+                let propEnabled = boolProperty(source, key: kTISPropertyInputSourceIsEnabled)
+                let sourceEnabled = srcID.map {
+                    isSourceEnabledInVisibleList(
+                        sourceID: $0,
+                        visibleEnabledIDs: visibleEnabledIDs,
+                        fallbackProperty: propEnabled
+                    )
+                } ?? propEnabled
 
                 if sourceEnabled && InputSourceStatus.isAppleBuiltInVietnameseInputSource(id: srcID) {
                     let appleName = stringProperty(source, key: kTISPropertyLocalizedName) ?? srcID ?? "Tiếng Việt Apple"
@@ -661,6 +670,35 @@ public enum InputSourceDoctor {
         return InputSourceRegistrationPlan(primarySourceID: primaryID, duplicateSourceIDsToDisable: duplicates)
     }
 
+    /// Determines whether an input source is truly enabled in the user's visible input-source
+    /// list (`TISCreateInputSourceList(nil, false)`). On macOS 14–26, `kTISPropertyInputSourceIsEnabled`
+    /// can misreport `true` for newly registered bundles before they enter the user's enabled list,
+    /// so membership in the non-`includeAllInstalled` TIS list takes precedence whenever available.
+    public static func isSourceEnabledInVisibleList(
+        sourceID: String,
+        visibleEnabledIDs: Set<String>?,
+        fallbackProperty: Bool
+    ) -> Bool {
+        if let visibleEnabledIDs {
+            return visibleEnabledIDs.contains(sourceID)
+        }
+        return fallbackProperty
+    }
+
+    private static func visibleEnabledInputSourceIDs() -> Set<String>? {
+        guard let visible = TISCreateInputSourceList(nil, false)?.takeRetainedValue() as? [TISInputSource] else {
+            return nil
+        }
+        var ids = Set<String>()
+        ids.reserveCapacity(visible.count)
+        for src in visible {
+            if let srcID = stringProperty(src, key: kTISPropertyInputSourceID) {
+                ids.insert(srcID)
+            }
+        }
+        return ids
+    }
+
     /// Registers, enables, and selects the signed `VieLotusIM.app` bundle using strictly public
     /// Apple `Carbon.HIToolbox` (`TIS*`) APIs on the main thread.
     /// Never writes directly to `com.apple.HIToolbox` preferences (`CFPreferencesSetValue`) and
@@ -669,14 +707,16 @@ public enum InputSourceDoctor {
         appPath: String,
         bundleID: String = InputSourceStatus.defaultBundleID,
         maxAttempts: Int = 10,
-        retryDelayMicroseconds: useconds_t = 200_000
+        retryDelayMicroseconds: useconds_t = 200_000,
+        enableVisibilityPollAttempts: Int = 15
     ) -> InputSourceRegistrationResult {
         if Thread.isMainThread {
             return registerInputSourceOnMainThread(
                 appPath: appPath,
                 bundleID: bundleID,
                 maxAttempts: maxAttempts,
-                retryDelayMicroseconds: retryDelayMicroseconds
+                retryDelayMicroseconds: retryDelayMicroseconds,
+                enableVisibilityPollAttempts: enableVisibilityPollAttempts
             )
         }
         return DispatchQueue.main.sync {
@@ -684,7 +724,8 @@ public enum InputSourceDoctor {
                 appPath: appPath,
                 bundleID: bundleID,
                 maxAttempts: maxAttempts,
-                retryDelayMicroseconds: retryDelayMicroseconds
+                retryDelayMicroseconds: retryDelayMicroseconds,
+                enableVisibilityPollAttempts: enableVisibilityPollAttempts
             )
         }
     }
@@ -693,7 +734,8 @@ public enum InputSourceDoctor {
         appPath: String,
         bundleID: String,
         maxAttempts: Int,
-        retryDelayMicroseconds: useconds_t
+        retryDelayMicroseconds: useconds_t,
+        enableVisibilityPollAttempts: Int
     ) -> InputSourceRegistrationResult {
         guard FileManager.default.fileExists(atPath: appPath) else {
             return InputSourceRegistrationResult(
@@ -765,14 +807,37 @@ public enum InputSourceDoctor {
             )
         }
 
-        let alreadyEnabled = boolProperty(primarySource, key: kTISPropertyInputSourceIsEnabled)
-        let enableStatus: OSStatus = alreadyEnabled ? noErr : TISEnableInputSource(primarySource)
-        FileHandle.standardError.write(Data("enable \(primaryID) -> \(enableStatus)\n".utf8))
+        // Check actual membership in the user's visible enabled list rather than trusting
+        // `kTISPropertyInputSourceIsEnabled` alone (avoids macOS 14–26 silent enable skip).
+        let alreadyVisible = isSourceEnabledInVisibleList(
+            sourceID: primaryID,
+            visibleEnabledIDs: visibleEnabledInputSourceIDs(),
+            fallbackProperty: false
+        )
+        let enableStatus: OSStatus = alreadyVisible ? noErr : TISEnableInputSource(primarySource)
+        FileHandle.standardError.write(Data("enable \(primaryID) (alreadyVisible=\(alreadyVisible)) -> \(enableStatus)\n".utf8))
         let isEnabled = (enableStatus == noErr)
+
+        // Allow bounded cfprefsd persistence time (default <= 3.0s) for the newly enabled source
+        // to appear in the visible TIS list before calling TISSelectInputSource.
+        if isEnabled && !alreadyVisible && enableVisibilityPollAttempts > 0 {
+            for pollAttempt in 0..<enableVisibilityPollAttempts {
+                if visibleEnabledInputSourceIDs()?.contains(primaryID) == true {
+                    break
+                }
+                if pollAttempt + 1 < enableVisibilityPollAttempts {
+                    usleep(retryDelayMicroseconds)
+                }
+            }
+        }
 
         var isSelected = false
         if isEnabled {
-            let selectStatus = TISSelectInputSource(primarySource)
+            var selectStatus = TISSelectInputSource(primarySource)
+            if selectStatus != noErr && !alreadyVisible {
+                usleep(retryDelayMicroseconds)
+                selectStatus = TISSelectInputSource(primarySource)
+            }
             FileHandle.standardError.write(Data("select \(primaryID) -> \(selectStatus)\n".utf8))
             isSelected = (selectStatus == noErr)
         }

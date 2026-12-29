@@ -7,6 +7,11 @@ import VieLotusTrace
 
 final class VieLotusIMAppDelegate: NSObject, NSApplicationDelegate {
     private var server: IMKServer?
+    private var checkinGate = IMKServerCheckinGate(maxWaitSeconds: 1.0)
+    private var launchGateStartTime: TimeInterval = 0
+    private var retainedRunningApp: NSRunningApplication?
+    private var launchObserver: NSKeyValueObservation?
+    private var checkinTimer: Timer?
     private var memoryPressureSource: DispatchSourceMemoryPressure?
     private var workspaceObservers: [NSObjectProtocol] = []
     private let explicitOnboardingLaunch: Bool
@@ -19,15 +24,56 @@ final class VieLotusIMAppDelegate: NSObject, NSApplicationDelegate {
 
         // 1. Inject macOS Spell Checker Provider immediately
         SmartBilingualDetector.spellCheckerProvider = MacSpellChecker()
+    }
 
-        // 2. Register IMKServer synchronously before runloop starts to prevent cold-start IPC drop
+    private func startIMKServerIfReady(runningApp: NSRunningApplication) {
+        let elapsed = max(0, ProcessInfo.processInfo.systemUptime - launchGateStartTime)
+        let action = checkinGate.evaluate(
+            isFinishedLaunching: runningApp.isFinishedLaunching,
+            elapsedSeconds: elapsed
+        )
+        guard action == .startNow else { return }
+
+        launchObserver?.invalidate()
+        launchObserver = nil
+        checkinTimer?.invalidate()
+        checkinTimer = nil
+        retainedRunningApp = nil
+
         let connectionName = Bundle.main.infoDictionary?["InputMethodConnectionName"] as? String ?? "org.vielotus.inputmethod.VieLotusIM_Connection"
         let bundleID = Bundle.main.bundleIdentifier ?? "org.vielotus.inputmethod.VieLotusIM"
         server = IMKServer(name: connectionName, bundleIdentifier: bundleID)
-        NSLog("SenBoard (VieLotusIM): InputMethodKit server started synchronously with connection: \(connectionName), bundleID: \(bundleID)")
+        NSLog("SenBoard (VieLotusIM): InputMethodKit server started (isFinishedLaunching=\(runningApp.isFinishedLaunching), elapsed=\(String(format: "%.3f", elapsed))s, connection=\(connectionName), bundleID=\(bundleID))")
+    }
+
+    /// Defers `IMKServer` creation until `NSRunningApplication.current.isFinishedLaunching` is
+    /// `true` so Apple's `_IMKServerModern` 10 ms one-shot check-in timer cannot miss
+    /// `NSApplicationDidFinishLaunchingNotification` when `launchservicesd` lags during login.
+    /// On normal launches (`isFinishedLaunching == true`), creates `IMKServer` immediately with 0 ms delay.
+    private func armIMKServerCheckin() {
+        let currentApp = NSRunningApplication.current
+        launchGateStartTime = ProcessInfo.processInfo.systemUptime
+
+        startIMKServerIfReady(runningApp: currentApp)
+        guard !checkinGate.hasStarted else { return }
+
+        retainedRunningApp = currentApp
+        launchObserver = currentApp.observe(\.isFinishedLaunching, options: [.initial, .new]) { [weak self] app, _ in
+            DispatchQueue.main.async {
+                self?.startIMKServerIfReady(runningApp: app)
+            }
+        }
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.startIMKServerIfReady(runningApp: self.retainedRunningApp ?? NSRunningApplication.current)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        checkinTimer = timer
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Register IMKServer immediately once LaunchServices reports isFinishedLaunching == true
+        armIMKServerCheckin()
         NSLog("SenBoard (VieLotusIM): Application finished launching and ready for input")
 
         // Pre-warm NaturalLanguage recognizer & bilingual lookup tables off the main thread
@@ -111,6 +157,11 @@ final class VieLotusIMAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         NSLog("SenBoard (VieLotusIM): InputMethodKit server terminating")
+        launchObserver?.invalidate()
+        launchObserver = nil
+        checkinTimer?.invalidate()
+        checkinTimer = nil
+        retainedRunningApp = nil
         let wsCenter = NSWorkspace.shared.notificationCenter
         for obs in workspaceObservers {
             wsCenter.removeObserver(obs)

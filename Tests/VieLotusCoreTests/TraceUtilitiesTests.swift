@@ -292,7 +292,135 @@ final class TraceUtilitiesTests: XCTestCase {
         XCTAssertNil(missing.primarySourceID)
         XCTAssertTrue(missing.duplicateSourceIDsToDisable.isEmpty)
     }
+
+    func testVisibleEnabledListOverridesFalsePositiveTISProperty() {
+        let sourceID = InputSourceStatus.defaultBundleID
+        // macOS 14–26 Squirrel#1212 scenario: kTISPropertyInputSourceIsEnabled reports true
+        // even though the source is NOT present in TISCreateInputSourceList(nil, false).
+        let visibleWithoutApp: Set<String> = ["com.apple.keylayout.ABC"]
+        XCTAssertFalse(
+            InputSourceDoctor.isSourceEnabledInVisibleList(
+                sourceID: sourceID,
+                visibleEnabledIDs: visibleWithoutApp,
+                fallbackProperty: true
+            )
+        )
+
+        let visibleWithApp: Set<String> = ["com.apple.keylayout.ABC", sourceID]
+        XCTAssertTrue(
+            InputSourceDoctor.isSourceEnabledInVisibleList(
+                sourceID: sourceID,
+                visibleEnabledIDs: visibleWithApp,
+                fallbackProperty: false
+            )
+        )
+
+        // When TISCreateInputSourceList(nil, false) returns nil, honor fallbackProperty cleanly.
+        XCTAssertTrue(
+            InputSourceDoctor.isSourceEnabledInVisibleList(
+                sourceID: sourceID,
+                visibleEnabledIDs: nil,
+                fallbackProperty: true
+            )
+        )
+        XCTAssertFalse(
+            InputSourceDoctor.isSourceEnabledInVisibleList(
+                sourceID: sourceID,
+                visibleEnabledIDs: nil,
+                fallbackProperty: false
+            )
+        )
+    }
     #endif
+
+    func testPkgSignatureVerifierEnforcesDeveloperIDAndTeamMatch() {
+        let validOutput = """
+        Package "VieLotusIM.pkg":
+           Status: signed by a developer certificate issued by Apple for distribution
+           Notarization: trusted by the Apple notary service
+           Certificate Chain:
+            1. Developer ID Installer: Tran Phat Dat (ABCDE12345)
+            2. Developer ID Certification Authority
+            3. Apple Root CA
+        """
+        let validReport = PkgSignatureVerifier.parsePkgutilOutput(validOutput, exitStatus: 0)
+        XCTAssertTrue(validReport.isSigned)
+        XCTAssertTrue(validReport.isDeveloperIDInstaller)
+        XCTAssertTrue(validReport.isAppleTrustedDistribution)
+        XCTAssertEqual(validReport.teamIdentifier, "ABCDE12345")
+        XCTAssertEqual(validReport.summary, "Developer ID Installer (ABCDE12345)")
+
+        // Signed release host matches exact Team ID -> allowed
+        XCTAssertEqual(
+            PkgSignatureVerifier.evaluatePolicy(pkgReport: validReport, runningBundleTeamID: "ABCDE12345"),
+            .allowed(summary: "Developer ID Installer (ABCDE12345)")
+        )
+
+        // Signed release host rejects attacker package signed by a DIFFERENT Apple Team ID
+        XCTAssertEqual(
+            PkgSignatureVerifier.evaluatePolicy(pkgReport: validReport, runningBundleTeamID: "ZZZZZ99999"),
+            .rejected(reason: "team_identifier_mismatch")
+        )
+
+        // Signed release host rejects unsigned package
+        let unsignedReport = PkgSignatureVerifier.parsePkgutilOutput(
+            "Package \"VieLotusIM.pkg\":\n   Status: unsigned\n",
+            exitStatus: 1
+        )
+        XCTAssertFalse(unsignedReport.isSigned)
+        XCTAssertEqual(
+            PkgSignatureVerifier.evaluatePolicy(pkgReport: unsignedReport, runningBundleTeamID: "ABCDE12345"),
+            .rejected(reason: "missing_developer_id_installer_signature")
+        )
+
+        // Signed release host rejects self-signed / untrusted cert spoofing Developer ID Installer name
+        let spoofedOutput = """
+        Package "VieLotusIM.pkg":
+           Status: signed by an untrusted certificate
+           Certificate Chain:
+            1. Developer ID Installer: Spoofed (ABCDE12345)
+        """
+        let spoofedReport = PkgSignatureVerifier.parsePkgutilOutput(spoofedOutput, exitStatus: 0)
+        XCTAssertFalse(spoofedReport.isSigned)
+        XCTAssertFalse(spoofedReport.isAppleTrustedDistribution)
+        XCTAssertEqual(
+            PkgSignatureVerifier.evaluatePolicy(pkgReport: spoofedReport, runningBundleTeamID: "ABCDE12345"),
+            .rejected(reason: "missing_developer_id_installer_signature")
+        )
+
+        // Ad-hoc / unsigned local dev host (runningBundleTeamID == nil) stays informational
+        XCTAssertEqual(
+            PkgSignatureVerifier.evaluatePolicy(pkgReport: unsignedReport, runningBundleTeamID: nil),
+            .allowed(summary: nil)
+        )
+        XCTAssertEqual(
+            PkgSignatureVerifier.evaluatePolicy(pkgReport: validReport, runningBundleTeamID: nil),
+            .allowed(summary: "Developer ID Installer (ABCDE12345)")
+        )
+    }
+
+    func testIMKServerCheckinGateDefersUntilFinishedLaunchingOrCeiling() {
+        // Fast normal launch: isFinishedLaunching is already true -> starts immediately (0 ms delay)
+        var fastGate = IMKServerCheckinGate(maxWaitSeconds: 1.0)
+        XCTAssertEqual(fastGate.evaluate(isFinishedLaunching: true, elapsedSeconds: 0.0), .startNow)
+        XCTAssertTrue(fastGate.hasStarted)
+        XCTAssertEqual(fastGate.evaluate(isFinishedLaunching: true, elapsedSeconds: 0.05), .alreadyStarted)
+
+        // Slow login/boot launchservicesd lag: waits until isFinishedLaunching flips true
+        var slowGate = IMKServerCheckinGate(maxWaitSeconds: 1.0)
+        XCTAssertEqual(slowGate.evaluate(isFinishedLaunching: false, elapsedSeconds: 0.0), .wait)
+        XCTAssertEqual(slowGate.evaluate(isFinishedLaunching: false, elapsedSeconds: 0.25), .wait)
+        XCTAssertFalse(slowGate.hasStarted)
+        XCTAssertEqual(slowGate.evaluate(isFinishedLaunching: true, elapsedSeconds: 0.30), .startNow)
+        XCTAssertTrue(slowGate.hasStarted)
+        XCTAssertEqual(slowGate.evaluate(isFinishedLaunching: true, elapsedSeconds: 0.35), .alreadyStarted)
+
+        // Hard ceiling prevents indefinite wait if launchservicesd never updates
+        var ceilingGate = IMKServerCheckinGate(maxWaitSeconds: 1.0)
+        XCTAssertEqual(ceilingGate.evaluate(isFinishedLaunching: false, elapsedSeconds: 0.95), .wait)
+        XCTAssertEqual(ceilingGate.evaluate(isFinishedLaunching: false, elapsedSeconds: 1.00), .startNow)
+        XCTAssertEqual(ceilingGate.evaluate(isFinishedLaunching: false, elapsedSeconds: 1.50), .alreadyStarted)
+    }
 
     func testMultiLayoutOverrideAndShortcutClassification() {
         // Non-VN layouts (JIS, German, French, UK, Dvorak, Colemak, ABC) must be preserved by default

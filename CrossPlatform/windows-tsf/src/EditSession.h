@@ -40,6 +40,7 @@ public:
     bool WasExecuted() const { return m_executed; }
     bool WasDeleteRefused() const { return m_deleteRefused; }
     bool WasInputScopeMatched() const { return m_inputScopeMatched; }
+    bool WasSensitiveInputScope() const { return m_sensitiveInputScope; }
     int32_t GetFirstInputScope() const { return m_firstInputScope; }
     bool GetEffectiveKeepComposition() const { return m_effectiveKeepComposition; }
     bool WasWin32EditPath() const { return m_usedWin32EditPath; }
@@ -70,6 +71,7 @@ private:
     bool m_executed{false};
     bool m_deleteRefused{false};
     bool m_inputScopeMatched{false};
+    bool m_sensitiveInputScope{false};
     int32_t m_firstInputScope{-1};
     bool m_effectiveKeepComposition{false};
     bool m_usedWin32EditPath{false};
@@ -78,4 +80,31 @@ private:
     bool m_displayAttrApplied{false};
     HRESULT m_hrDisplayAttr{S_OK};
     bool m_clearedSelectionPendingRetry{false};
+};
+
+// Lightweight read-only TSF edit session invoked once per focus/context transition
+// (never on the keystroke hot path) to probe GUID_PROP_INPUTSCOPE for sensitive fields
+// such as password, PIN, email, numeric, or telephone inputs.
+class CInputScopeProbeSession : public ITfEditSession {
+public:
+    CInputScopeProbeSession(ITfContext *pContext, const bool *pOwnerActive);
+    virtual ~CInputScopeProbeSession();
+
+    // IUnknown
+    STDMETHODIMP QueryInterface(REFIID riid, void **ppvObj) override;
+    STDMETHODIMP_(ULONG) AddRef() override;
+    STDMETHODIMP_(ULONG) Release() override;
+
+    // ITfEditSession
+    STDMETHODIMP DoEditSession(TfEditCookie ec) override;
+
+    bool WasExecuted() const { return m_executed; }
+    bool IsSensitiveScope() const { return m_isSensitiveScope; }
+
+private:
+    std::atomic<LONG> m_cRef{1};
+    ITfContext *m_pContext{nullptr};
+    const bool *m_pOwnerActive{nullptr};
+    bool m_executed{false};
+    bool m_isSensitiveScope{false};
 };

@@ -1025,6 +1025,16 @@ bool IsTargetContextReadOnly(ITfContext *pic) {
     return false;
 }
 
+bool IsWin32EditPasswordFocused() {
+    HWND hFocus = GetFocus();
+    if (!IsClassicWin32EditControl(hFocus)) {
+        return false;
+    }
+    const uint32_t style = static_cast<uint32_t>(GetWindowLongW(hFocus, GWL_STYLE));
+    const uint32_t pwChar = static_cast<uint32_t>(SendMessageW(hFocus, EM_GETPASSWORDCHAR, 0, 0));
+    return vielotus_tsf_guard::IsWin32EditPasswordStyle(style, pwChar);
+}
+
 
 } // namespace
 
@@ -1321,9 +1331,14 @@ vielotus_tsf_guard::TsfEditOutcome CVieLotusTIP::ExecuteEditSession(
     }
     const bool wasExecuted = pEdit->WasExecuted();
     const bool deleteRefused = pEdit->WasDeleteRefused();
+    const bool detectedSensitiveScope = pEdit->WasSensitiveInputScope();
     const HRESULT hrSetText = pEdit->GetSetTextHr();
     const LONG actualShifted = pEdit->GetActualShifted();
     pEdit->Release();
+
+    if (wasExecuted && detectedSensitiveScope) {
+        m_isSensitiveInputScope = true;
+    }
 
     const TsfEditOutcome outcome = vielotus_tsf_guard::ClassifyRequestEditSessionResult(
         true,
@@ -2110,6 +2125,7 @@ STDMETHODIMP CVieLotusTIP::Deactivate() {
     }
 
     CleanSession();
+    m_isSensitiveInputScope = false;
 
     m_pThreadMgr->Release();
     m_pThreadMgr = nullptr;
@@ -2135,6 +2151,17 @@ STDMETHODIMP CVieLotusTIP::OnSetFocus(BOOL fForeground) {
         RefreshCompetingImeStatus(false);
         SyncActiveLanguageProfile();
         UpdateLanguageBar(true);
+        if (m_pThreadMgr) {
+            ITfDocumentMgr *pFocusDim = nullptr;
+            if (SUCCEEDED(m_pThreadMgr->GetFocus(&pFocusDim)) && pFocusDim) {
+                RefreshSensitiveInputScopeForDocument(pFocusDim);
+                pFocusDim->Release();
+            } else {
+                m_isSensitiveInputScope = false;
+            }
+        }
+    } else {
+        m_isSensitiveInputScope = false;
     }
     ReleaseCompositionRefs();
     ResetComposingSession();
@@ -2180,7 +2207,11 @@ STDMETHODIMP CVieLotusTIP::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARAM 
 
     if (m_isBypassed) return S_OK;
 
-    if (contextReadOnly) {
+    const bool contextSensitive = vielotus_tsf_guard::ShouldBypassSensitiveField(
+        IsWin32EditPasswordFocused(),
+        m_isSensitiveInputScope
+    );
+    if (contextReadOnly || contextSensitive) {
         if (IsComposingSession() || HasActiveWordSession()) {
             ResetComposingSession();
             ReleaseCompositionRefs();
@@ -2414,6 +2445,25 @@ STDMETHODIMP CVieLotusTIP::OnKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lPar
         return S_OK;
     }
 
+    const bool contextSensitive = vielotus_tsf_guard::ShouldBypassSensitiveField(
+        IsWin32EditPasswordFocused(),
+        m_isSensitiveInputScope
+    );
+    if (contextSensitive) {
+        if (IsComposingSession() || HasActiveWordSession()) {
+            ResetComposingSession();
+            ReleaseCompositionRefs();
+        }
+        if (m_pComposition) {
+            if (pic) {
+                EndActiveComposition(pic);
+            } else {
+                ReleaseCompositionRefs();
+            }
+        }
+        return S_OK;
+    }
+
     if (m_typingLanguage != 0u) {
         if (contextReadOnly || !pic || IsBareModifierOrToggleKey(wParam) || hasCtrl || hasAlt || hasWin) {
             return S_OK;
@@ -2603,6 +2653,40 @@ STDMETHODIMP CVieLotusTIP::OnUninitDocumentMgr(ITfDocumentMgr *pdim) {
     return S_OK;
 }
 
+void CVieLotusTIP::RefreshSensitiveInputScopeForContext(ITfContext *pic) {
+    m_isSensitiveInputScope = false;
+    if (!pic || !m_isActive || m_tfClientId == TF_CLIENTID_NULL) {
+        return;
+    }
+    CInputScopeProbeSession *pProbe = new (std::nothrow) CInputScopeProbeSession(pic, &m_isActive);
+    if (!pProbe) {
+        return;
+    }
+    HRESULT hrSession = S_OK;
+    HRESULT hrReq = pic->RequestEditSession(
+        m_tfClientId,
+        pProbe,
+        TF_ES_SYNC | TF_ES_READ,
+        &hrSession
+    );
+    if (SUCCEEDED(hrReq) && SUCCEEDED(hrSession) && pProbe->WasExecuted()) {
+        m_isSensitiveInputScope = pProbe->IsSensitiveScope();
+    }
+    pProbe->Release();
+}
+
+void CVieLotusTIP::RefreshSensitiveInputScopeForDocument(ITfDocumentMgr *pdim) {
+    m_isSensitiveInputScope = false;
+    if (!pdim) {
+        return;
+    }
+    ITfContext *pTop = nullptr;
+    if (SUCCEEDED(pdim->GetTop(&pTop)) && pTop) {
+        RefreshSensitiveInputScopeForContext(pTop);
+        pTop->Release();
+    }
+}
+
 STDMETHODIMP CVieLotusTIP::OnSetFocus(ITfDocumentMgr *pdimFocus, ITfDocumentMgr *pdimPrevFocus) {
     TipRefGuard refGuard(this);
     try {
@@ -2610,6 +2694,7 @@ STDMETHODIMP CVieLotusTIP::OnSetFocus(ITfDocumentMgr *pdimFocus, ITfDocumentMgr 
         if (SyncPreferencesIfStale(true, true)) {
             SyncActiveLanguageProfile();
         }
+        RefreshSensitiveInputScopeForDocument(pdimFocus);
         return S_OK;
     }
     if (pdimFocus != nullptr) {
@@ -2618,11 +2703,15 @@ STDMETHODIMP CVieLotusTIP::OnSetFocus(ITfDocumentMgr *pdimFocus, ITfDocumentMgr 
         }
         RefreshCompetingImeStatus(false);
         UpdateLanguageBar(false);
+        RefreshSensitiveInputScopeForDocument(pdimFocus);
+    } else {
+        m_isSensitiveInputScope = false;
     }
     ReleaseCompositionRefs();
     ResetComposingSession();
     return S_OK;
     } catch (...) {
+        m_isSensitiveInputScope = false;
         ReleaseCompositionRefs();
         ResetComposingSession();
         return S_OK;
@@ -2640,14 +2729,18 @@ STDMETHODIMP CVieLotusTIP::OnPushContext(ITfContext *pic) {
             pFocusDim->Release();
         }
     }
+    const bool isFocusedTop = (pFocusTop != nullptr && pic == pFocusTop);
     const bool shouldReset = vielotus_tsf_guard::ShouldResetCompositionOnPushContext(
         m_pCompositionContext != nullptr,
         (m_pCompositionContext != nullptr && pFocusTop == m_pCompositionContext),
         pFocusTop != nullptr,
-        (pFocusTop != nullptr && pic == pFocusTop)
+        isFocusedTop
     );
     if (pFocusTop) {
         pFocusTop->Release();
+    }
+    if (isFocusedTop) {
+        RefreshSensitiveInputScopeForContext(pic);
     }
     if (shouldReset) {
         ReleaseCompositionRefs();
@@ -2672,12 +2765,18 @@ STDMETHODIMP CVieLotusTIP::OnPopContext(ITfContext *pic) {
             pFocusDim->Release();
         }
     }
+    const bool poppingFocusedTop = (pFocusTop != nullptr && pic == pFocusTop);
     const bool shouldReset = vielotus_tsf_guard::ShouldResetCompositionOnPopContext(
         m_pCompositionContext != nullptr,
         (m_pCompositionContext != nullptr && pic == m_pCompositionContext),
         pFocusTop != nullptr,
-        (pFocusTop != nullptr && pic == pFocusTop)
+        poppingFocusedTop
     );
+    if (pFocusTop && !poppingFocusedTop) {
+        RefreshSensitiveInputScopeForContext(pFocusTop);
+    } else {
+        m_isSensitiveInputScope = false;
+    }
     if (pFocusTop) {
         pFocusTop->Release();
     }

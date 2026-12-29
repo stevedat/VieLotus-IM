@@ -31,6 +31,7 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("Carbon", .when(platforms: [.macOS])),
                 .linkedFramework("AppKit", .when(platforms: [.macOS])),
+                .linkedFramework("Security", .when(platforms: [.macOS])),
             ]
         ),
         .executableTarget(

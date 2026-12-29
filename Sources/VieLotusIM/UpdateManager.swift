@@ -4,6 +4,7 @@ import AppKit
 import CryptoKit
 import Foundation
 import VieLotusCore
+import VieLotusTrace
 
 /// Cấu trúc thông tin bản phát hành mới cho SenBoard (`stevedat/VieLotus-IM`)
 public struct ReleaseManifest: Codable, Sendable, Equatable {
@@ -238,8 +239,20 @@ public final class UpdateManager: ObservableObject {
                 return
             }
 
-            // 4. Inspect macOS pkg signature (informational/audit alongside mandatory SHA-256)
-            lastSignatureSummary = await Self.inspectPkgSignature(at: targetPkgURL)
+            // 4. Verify macOS pkg signature (mandatory Developer ID Installer + Team ID match on signed releases)
+            let sigReport = await Self.inspectPkgSignatureReport(at: targetPkgURL)
+            let runningTeamID = PkgSignatureVerifier.currentBundleDeveloperTeamID()
+            switch PkgSignatureVerifier.evaluatePolicy(pkgReport: sigReport, runningBundleTeamID: runningTeamID) {
+            case .allowed(let summary):
+                lastSignatureSummary = summary
+            case .rejected:
+                try? fm.removeItem(at: tempDir)
+                status = .error(message: L10n.tr(
+                    "Chữ ký Developer ID Installer của gói cập nhật không hợp lệ. Đã huỷ cài đặt để bảo vệ an toàn.",
+                    "Update package Developer ID Installer signature check failed. Installation cancelled for safety."
+                ))
+                return
+            }
 
             status = .downloading(progress: 1.0)
             status = .installing
@@ -692,7 +705,7 @@ public final class UpdateManager: ObservableObject {
         return ""
     }
 
-    private static func inspectPkgSignature(at pkgURL: URL) async -> String? {
+    private static func inspectPkgSignatureReport(at pkgURL: URL) async -> PkgSignatureReport {
         await Task.detached(priority: .utility) {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: "/usr/sbin/pkgutil")
@@ -703,15 +716,17 @@ public final class UpdateManager: ObservableObject {
             do {
                 try proc.run()
                 proc.waitUntilExit()
-                guard proc.terminationStatus == 0 else { return nil }
                 let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
                 let text = String(data: outData, encoding: .utf8) ?? ""
-                if text.contains("Developer ID Installer") {
-                    return "Developer ID Installer"
-                }
-                return "Signed Package"
+                return PkgSignatureVerifier.parsePkgutilOutput(text, exitStatus: proc.terminationStatus)
             } catch {
-                return nil
+                return PkgSignatureReport(
+                    isSigned: false,
+                    isDeveloperIDInstaller: false,
+                    isAppleTrustedDistribution: false,
+                    teamIdentifier: nil,
+                    summary: nil
+                )
             }
         }.value
     }

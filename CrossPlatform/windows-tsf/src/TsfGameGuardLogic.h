@@ -1030,6 +1030,38 @@ inline bool IsInlineAutocompleteInputScope(int32_t inputScope) {
     return inputScope == 1 || inputScope == 50 || inputScope == 52;
 }
 
+// Windows <inputscope.h> InputScope values for sensitive / structured non-prose fields
+// (Password, PIN, Email, Digits, Number, Telephone). Mirrors Linux IBus/Fcitx5 content-purpose
+// bypass while intentionally keeping IS_URL (1) and IS_SEARCH (50/52) active for address-bar searches.
+inline bool IsSensitiveInputScope(int32_t inputScope) {
+    switch (inputScope) {
+    case 4:  // IS_EMAIL_USERNAME
+    case 5:  // IS_EMAIL_SMTPEMAILADDRESS
+    case 28: // IS_DIGITS
+    case 29: // IS_NUMBER
+    case 31: // IS_PASSWORD
+    case 32: // IS_TELEPHONE_FULLTELEPHONENUMBER
+    case 33: // IS_TELEPHONE_COUNTRYCODE
+    case 34: // IS_TELEPHONE_AREACODE
+    case 35: // IS_TELEPHONE_LOCALNUMBER
+    case 63: // IS_NUMERIC_PASSWORD
+    case 64: // IS_NUMERIC_PIN
+    case 65: // IS_ALPHANUMERIC_PIN
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Win32 classic Edit control password detection (ES_PASSWORD = 0x0020 or non-zero EM_GETPASSWORDCHAR).
+inline bool IsWin32EditPasswordStyle(uint32_t windowStyle, uint32_t passwordChar) {
+    return ((windowStyle & 0x0020u) != 0u) || (passwordChar != 0u);
+}
+
+inline bool ShouldBypassSensitiveField(bool isPasswordWin32Edit, bool isSensitiveInputScope) {
+    return isPasswordWin32Edit || isSensitiveInputScope;
+}
+
 // Chromium's OmniboxViewViews sets a reversed inline autocomplete selection {end, start} when
 // no ITfComposition is active. Calling ShiftStart(-bs) + SetText(out) in one edit session causes
 // TSFTextStore::CommitTextAndEndCompositionIfAny -> Textfield::ExtendSelectionAndDelete(bs, 0)

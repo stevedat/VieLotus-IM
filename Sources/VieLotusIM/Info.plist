@@ -42,7 +42,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright © 2026 Trần Phát Đạt (Steve Dat). Mã nguồn mở theo giấy phép MIT.</string>
+	<string>Copyright © 2026 Trần Phát Đạt (Steve Dat). Giấy phép kép GPL-3.0-only hoặc Thương mại.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSSupportsSuddenTermination</key>
