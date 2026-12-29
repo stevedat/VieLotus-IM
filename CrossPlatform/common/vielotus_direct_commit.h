@@ -152,6 +152,71 @@ static inline VL_COMMON_UNUSED int64_t vl_monotonic_us(void) {
     return (int64_t)ts.tv_sec * 1000000LL + (int64_t)(ts.tv_nsec / 1000LL);
 }
 
+#define VL_SUSPEND_JUMP_THRESHOLD_US 1000000LL /* >= 1s jump in (CLOCK_BOOTTIME - CLOCK_MONOTONIC) */
+#define VL_STALE_BARRIER_TIMEOUT_US  2000000LL /* >= 2s idle => missed KeyRelease / stuck synthetic barrier */
+
+typedef struct {
+    bool initialized;
+    int64_t last_suspend_offset_us; /* CLOCK_BOOTTIME - CLOCK_MONOTONIC */
+    uint64_t wake_generation;       /* incremented each time a suspend/hibernate resume is observed */
+} vl_suspend_tracker_t;
+
+static inline VL_COMMON_UNUSED void vl_suspend_tracker_init(vl_suspend_tracker_t *tr) {
+    if (!tr) return;
+    tr->initialized = false;
+    tr->last_suspend_offset_us = 0;
+    tr->wake_generation = 0;
+}
+
+/*
+ * Pure deterministic suspend/hibernate detector:
+ * On Linux, CLOCK_BOOTTIME advances while suspended/hibernated whereas CLOCK_MONOTONIC pauses.
+ * A jump >= 1s in (boottime_us - monotonic_us) reliably detects S3/s2idle/S4 resume across
+ * every distro and init system (systemd, OpenRC, runit, Wayland, X11) without DBus or threads.
+ */
+static inline VL_COMMON_UNUSED bool vl_suspend_tracker_observe_clocks(
+    vl_suspend_tracker_t *tr,
+    int64_t boottime_us,
+    int64_t monotonic_us
+) {
+    if (!tr) return false;
+    int64_t offset_us = boottime_us - monotonic_us;
+    if (!tr->initialized) {
+        tr->initialized = true;
+        tr->last_suspend_offset_us = offset_us;
+        return false;
+    }
+    int64_t delta_us = offset_us - tr->last_suspend_offset_us;
+    if (delta_us >= VL_SUSPEND_JUMP_THRESHOLD_US || delta_us <= -VL_SUSPEND_JUMP_THRESHOLD_US) {
+        tr->last_suspend_offset_us = offset_us;
+        tr->wake_generation++;
+        return true;
+    }
+    return false;
+}
+
+static inline VL_COMMON_UNUSED bool vl_suspend_tracker_check(vl_suspend_tracker_t *tr) {
+    if (!tr) return false;
+#if defined(CLOCK_BOOTTIME) && defined(CLOCK_MONOTONIC)
+    struct timespec ts_boot, ts_mono;
+    if (clock_gettime(CLOCK_BOOTTIME, &ts_boot) == 0 &&
+        clock_gettime(CLOCK_MONOTONIC, &ts_mono) == 0) {
+        int64_t boot_us = (int64_t)ts_boot.tv_sec * 1000000LL + (int64_t)(ts_boot.tv_nsec / 1000LL);
+        int64_t mono_us = (int64_t)ts_mono.tv_sec * 1000000LL + (int64_t)(ts_mono.tv_nsec / 1000LL);
+        return vl_suspend_tracker_observe_clocks(tr, boot_us, mono_us);
+    }
+#endif
+    return false;
+}
+
+static inline VL_COMMON_UNUSED bool vl_barrier_is_stale(
+    int64_t last_activity_us,
+    int64_t now_us
+) {
+    return last_activity_us > 0 && now_us > last_activity_us &&
+           (now_us - last_activity_us) >= VL_STALE_BARRIER_TIMEOUT_US;
+}
+
 static inline VL_COMMON_UNUSED void vl_safe_strcpy(char *dst, size_t cap, const char *src) {
     if (!dst || cap == 0) return;
     if (!src) {

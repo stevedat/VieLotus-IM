@@ -5956,6 +5956,26 @@ int main(int argc, char **argv) {
                      "got='" + buf.doc + "'");
             vielotus_destroy_session(s);
         }
+
+        // Linux suspend/resume clock-jump detector & stale-barrier auto-heal
+        {
+            vl_suspend_tracker_t tr{};
+            vl_suspend_tracker_init(&tr);
+            bool s0 = vl_suspend_tracker_observe_clocks(&tr, 10000000LL, 10000000LL);
+            bool s1 = vl_suspend_tracker_observe_clocks(&tr, 12000000LL, 12000000LL);
+            bool s2 = vl_suspend_tracker_observe_clocks(&tr, 12400000LL, 12000000LL); /* 400ms < 1s -> no wake */
+            bool s3 = vl_suspend_tracker_observe_clocks(&tr, 14500000LL, 13000000LL); /* +1.5s suspend -> wake 1 */
+            bool s4 = vl_suspend_tracker_observe_clocks(&tr, 16500000LL, 15000000LL); /* steady -> no wake */
+            bool s5 = vl_suspend_tracker_observe_clocks(&tr, 45000000LL, 16000000LL); /* +27.5s suspend -> wake 2 */
+            bool stale0 = vl_barrier_is_stale(0, 5000000LL);
+            bool staleShort = vl_barrier_is_stale(10000000LL, 11999999LL);
+            bool staleExact = vl_barrier_is_stale(10000000LL, 12000000LL);
+            bool staleLong  = vl_barrier_is_stale(10000000LL, 70000000LL);
+            checkP06("linux_direct:suspend_wake_and_stale_barrier",
+                     !s0 && !s1 && !s2 && s3 && !s4 && s5 && tr.wake_generation == 2u &&
+                     !stale0 && !staleShort && staleExact && staleLong,
+                     "suspend/stale barrier mismatch");
+        }
     }
 #endif
 

@@ -32,6 +32,7 @@ static const char *const kSystemTypingModesPath =
     "/usr/share/ibus-vielotus/typing-modes.yml";
 
 static vl_uinput_t g_uinput = { .fd = -1 };
+static vl_suspend_tracker_t g_suspend_tracker = { 0 };
 static struct _IBusVieLotusEngine *g_engine_list = NULL;
 static guint g_uinput_close_timer_id = 0;
 static GDBusConnection *g_notify_bus = NULL;
@@ -76,7 +77,9 @@ struct _IBusVieLotusEngine {
     int64_t expected_uinput_fwd_until_us;
     guint lang_hotkey_held_keyval;
     int64_t last_commit_text_us;
+    int64_t last_key_event_us;
     int64_t synthetic_bs_guard_until_us;
+    uint64_t seen_wake_gen;
     vl_key_queue_t queue;
 
     vl_sur_cache_t sur_cache;
@@ -1224,6 +1227,50 @@ static void ibus_vielotus_engine_set_surrounding_text(
     }
 }
 
+static bool ibus_vielotus_handle_suspend_or_stale_state(
+    IBusVieLotusEngine *self,
+    int64_t now_us
+) {
+    if (!self) return false;
+    if (vl_suspend_tracker_check(&g_suspend_tracker)) {
+        if (g_uinput.initialized) {
+            vl_uinput_close(&g_uinput);
+        }
+    }
+    if (self->seen_wake_gen != g_suspend_tracker.wake_generation) {
+        self->seen_wake_gen = g_suspend_tracker.wake_generation;
+        self->synthetic_bs_guard_until_us = 0;
+        self->lang_hotkey_held_keyval = 0;
+        flush_pending_now(self, false);
+        vl_key_queue_clear(&self->queue);
+        vl_direct_core_reset(&self->core);
+        if (self->core.session) {
+            vielotus_append_context(self->core.session, "");
+        }
+        vl_sur_cache_clear(&self->sur_cache);
+        vl_sur_guard_clear(&self->sur_guard);
+        vl_tier1_probe_clear(&self->tier1_probe);
+        vl_tier2_verifier_clear(&self->tier2_verifier);
+        ibus_vielotus_reload_config_if_changed(self);
+        ibus_vielotus_reload_auxiliary_data(self);
+        self->last_key_event_us = now_us;
+        return true;
+    }
+    if (vl_barrier_is_stale(self->last_key_event_us, now_us)) {
+        self->lang_hotkey_held_keyval = 0;
+        if (self->expected_uinput_bs_press > 0 ||
+            self->expected_uinput_bs_release > 0 ||
+            self->expected_uinput_fwd_keyval != 0 ||
+            self->pending_commit != NULL) {
+            self->synthetic_bs_guard_until_us = 0;
+            flush_pending_now(self, false);
+            vl_key_queue_clear(&self->queue);
+            vl_direct_core_reset(&self->core);
+        }
+    }
+    return false;
+}
+
 static gboolean ibus_vielotus_engine_process_key_event(
     IBusEngine *engine,
     guint keyval,
@@ -1231,6 +1278,9 @@ static gboolean ibus_vielotus_engine_process_key_event(
     guint state
 ) {
     IBusVieLotusEngine *self = (IBusVieLotusEngine *)engine;
+    int64_t event_now_us = vl_monotonic_us();
+    (void)ibus_vielotus_handle_suspend_or_stale_state(self, event_now_us);
+    self->last_key_event_us = event_now_us;
 
     /* 1. Handle synthetic /dev/uinput BackSpace echoes (press + release barrier) */
     if (keyval == IBUS_KEY_BackSpace) {
@@ -1488,10 +1538,12 @@ static gboolean ibus_vielotus_engine_process_key_event(
 static void ibus_vielotus_handle_focus_in_common(IBusEngine *engine, const gchar *client_id) {
     IBusVieLotusEngine *self = (IBusVieLotusEngine *)engine;
     int64_t now_us = vl_monotonic_us();
+    bool woke_from_suspend = ibus_vielotus_handle_suspend_or_stale_state(self, now_us);
     /* Chromium/Chrome on Wayland can emit transient zwp_text_input_v3 disable/enable
      * cycles during synthetic Backspace edits inside rich DOM editors (e.g. Froala).
      * Preserve in-flight pending commit & queued keystrokes across that millisecond flicker. */
-    if (vl_should_ignore_engine_reset(
+    if (!woke_from_suspend &&
+        vl_should_ignore_engine_reset(
             self->pending_commit != NULL,
             self->synthetic_bs_guard_until_us,
             now_us)) {
@@ -1699,6 +1751,7 @@ static void ibus_vielotus_engine_reset(IBusEngine *engine) {
 
 static void ibus_vielotus_engine_enable(IBusEngine *engine) {
     IBusVieLotusEngine *self = (IBusVieLotusEngine *)engine;
+    (void)ibus_vielotus_handle_suspend_or_stale_state(self, vl_monotonic_us());
     self->engine_enabled = true;
     ibus_vielotus_load_user_config(self, true);
     ibus_vielotus_reload_auxiliary_data(self);
@@ -1918,7 +1971,10 @@ static void ibus_vielotus_engine_init(IBusVieLotusEngine *self) {
     self->expected_uinput_fwd_until_us = 0;
     self->lang_hotkey_held_keyval = 0;
     self->last_commit_text_us = 0;
+    self->last_key_event_us = 0;
     self->synthetic_bs_guard_until_us = 0;
+    (void)vl_suspend_tracker_check(&g_suspend_tracker);
+    self->seen_wake_gen = g_suspend_tracker.wake_generation;
     vl_presentation_rules_init(&self->presentation_rules);
     vl_app_lang_map_init(&self->app_lang_map);
     vl_env_config_init_defaults(&self->env_cfg);
@@ -2708,6 +2764,24 @@ static int run_self_test(void) {
         }
         g_string_free(sc.buf, TRUE);
         apply_test_env_cfg(&st, &cfg);
+    }
+
+    /* Linux suspend/resume clock-jump detector & stale barrier auto-heal */
+    {
+        vl_suspend_tracker_t tr;
+        vl_suspend_tracker_init(&tr);
+        bool s0 = vl_suspend_tracker_observe_clocks(&tr, 10000000LL, 10000000LL);
+        bool s1 = vl_suspend_tracker_observe_clocks(&tr, 15000000LL, 15000000LL);
+        bool s2 = vl_suspend_tracker_observe_clocks(&tr, 17500000LL, 16000000LL); /* +1.5s suspend */
+        bool s3 = vl_suspend_tracker_observe_clocks(&tr, 19500000LL, 18000000LL); /* awake */
+        bool s4 = vl_suspend_tracker_observe_clocks(&tr, 50000000LL, 20000000LL); /* +28.5s suspend */
+        bool stale_short = vl_barrier_is_stale(10000000LL, 11500000LL);
+        bool stale_long  = vl_barrier_is_stale(10000000LL, 12500000LL);
+        if (s0 || s1 || !s2 || s3 || !s4 || tr.wake_generation != 2u || stale_short || !stale_long) {
+            fprintf(stderr, "[FAIL] Linux suspend/stale-barrier check failed (gen=%llu)\n",
+                    (unsigned long long)tr.wake_generation);
+            ok = false;
+        }
     }
 
     if (has_global_latin) {

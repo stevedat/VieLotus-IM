@@ -173,6 +173,7 @@ VieLotusState::VieLotusState(VieLotusEngine *engine, InputContext *ic)
     std::memset(&queue_, 0, sizeof(queue_));
 
     vl_direct_core_init(&core_, vielotus_create_session());
+    seenWakeGen_ = engine_ ? engine_->currentWakeGeneration() : 0;
     applyConfig(false, false);
 }
 
@@ -791,6 +792,33 @@ void VieLotusState::clearTransientState(bool flushPendingCommit) {
     vl_tier2_verifier_cancel_pending(&tier2Verifier_);
 }
 
+bool VieLotusState::handleSuspendOrStaleBarriers(int64_t nowUs) {
+    if (!engine_) {
+        return false;
+    }
+    const uint64_t wakeGen = engine_->checkSuspendWakeGeneration();
+    if (seenWakeGen_ != wakeGen) {
+        seenWakeGen_ = wakeGen;
+        syntheticBsGuardUntilUs_ = 0;
+        langHotkeyHeldSym_ = 0;
+        clearTransientState(false);
+        vl_tier2_verifier_clear(&tier2Verifier_);
+        lastKeyEventUs_ = nowUs;
+        return true;
+    }
+    if (vl_barrier_is_stale(lastKeyEventUs_, nowUs)) {
+        langHotkeyHeldSym_ = 0;
+        if (expectedUinputBsPress_ > 0 ||
+            expectedUinputBsRelease_ > 0 ||
+            expectedUinputFwdKeyval_ != 0 ||
+            hasPendingCommit_) {
+            syntheticBsGuardUntilUs_ = 0;
+            clearTransientState(false);
+        }
+    }
+    return false;
+}
+
 void VieLotusState::onSurroundingTextUpdated() {
     if (!ic_) {
         return;
@@ -846,6 +874,10 @@ void VieLotusState::onKeyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent
     if (!ic_) {
         return;
     }
+
+    const int64_t eventNowUs = vl_monotonic_us();
+    (void)handleSuspendOrStaleBarriers(eventNowUs);
+    lastKeyEventUs_ = eventNowUs;
 
     const uint32_t keyval = static_cast<uint32_t>(keyEvent.rawKey().sym());
     const uint16_t evdevCode = rawCodeToEvdev(keyEvent.rawKey().code());
@@ -1137,6 +1169,7 @@ void VieLotusState::onKeyEvent(const InputMethodEntry &entry, KeyEvent &keyEvent
 }
 
 void VieLotusState::onActivate(const InputMethodEntry &entry, InputContextEvent &) {
+    (void)handleSuspendOrStaleBarriers(vl_monotonic_us());
     if (engine_->reloadIfChanged()) {
         // Already loaded fresh engine config
     }
@@ -1193,9 +1226,11 @@ void VieLotusState::onReset(const InputMethodEntry &, InputContextEvent &) {
 
 void VieLotusState::onFocusIn(InputContextEvent &) {
     const int64_t nowUs = vl_monotonic_us();
+    const bool wokeFromSuspend = handleSuspendOrStaleBarriers(nowUs);
     /* Preserve in-flight synthetic Backspace / pending commit across Chromium Wayland
      * transient zwp_text_input_v3 disable/enable focus churn on the same InputContext. */
-    if (vl_should_ignore_engine_reset(
+    if (!wokeFromSuspend &&
+        vl_should_ignore_engine_reset(
             hasPendingCommit_,
             syntheticBsGuardUntilUs_,
             nowUs)) {
@@ -1254,6 +1289,8 @@ VieLotusEngine::VieLotusEngine(Instance *instance)
     : instance_(instance),
       factory_([this](InputContext &ic) { return new VieLotusState(this, &ic); }) {
     uinput_.fd = -1;
+    vl_suspend_tracker_init(&suspendTracker_);
+    (void)vl_suspend_tracker_check(&suspendTracker_);
     vl_env_config_init_defaults(&envCfg_);
     vl_presentation_rules_init(&presentationRules_);
     vl_app_lang_map_init(&appLangMap_);
@@ -1809,6 +1846,16 @@ void VieLotusEngine::cycleTypingLanguage(InputContext *ic) {
             ic->updateUserInterface(UserInterfaceComponent::StatusArea);
         }
     }
+}
+
+uint64_t VieLotusEngine::checkSuspendWakeGeneration() {
+    if (vl_suspend_tracker_check(&suspendTracker_)) {
+        if (uinput_.initialized) {
+            vl_uinput_close(&uinput_);
+        }
+        reloadIfChanged();
+    }
+    return suspendTracker_.wake_generation;
 }
 
 void VieLotusEngine::ensureUinputReadyIfConfigured() {

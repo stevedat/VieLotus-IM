@@ -153,6 +153,7 @@ private:
     );
     void syncSurroundingSnapshot(bool seedArmedWord);
     void clearTransientState(bool flushPendingCommit);
+    bool handleSuspendOrStaleBarriers(int64_t nowUs);
     void syncConfigAndStatusIfStale(bool isVni, bool updatePresentationMode);
 
     VieLotusEngine *engine_;
@@ -179,7 +180,9 @@ private:
 
     int64_t syntheticBsGuardUntilUs_ = 0;
     int64_t lastCommitTextUs_ = 0;
+    int64_t lastKeyEventUs_ = 0;
     int64_t lastCfgPollUs_ = 0;
+    uint64_t seenWakeGen_ = 0;
     bool initialized_ = false;
     bool lastAppliedSmartBilingual_ = false;
     vl_bs_backend_t lastAppliedBackend_ = VL_BS_FORWARD;
@@ -220,6 +223,8 @@ public:
     int resolveTypingLanguageForIc(InputContext *ic) const;
     void ensureUinputReadyIfConfigured();
     void cycleTypingLanguage(InputContext *ic);
+    uint64_t currentWakeGeneration() const { return suspendTracker_.wake_generation; }
+    uint64_t checkSuspendWakeGeneration();
 
 private:
     void initAuxiliaryPaths();
@@ -237,6 +242,7 @@ private:
     VieLotusConfig config_;
     FactoryFor<VieLotusState> factory_;
     vl_uinput_t uinput_{};
+    vl_suspend_tracker_t suspendTracker_{};
     vl_env_config_t envCfg_{};
     vl_presentation_rules_t presentationRules_{};
     vl_app_lang_map_t appLangMap_{};
