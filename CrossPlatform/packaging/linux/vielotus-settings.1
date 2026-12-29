@@ -59,6 +59,15 @@ Print package-manager update guidance for the active packaging channel without p
 .TP
 \fB\-\-status\fR
 Print canonical configuration values and \fBPACKAGE_CHANNEL\fR (\fBdistro\fR or \fBupstream\fR) to standard output.
+.TP
+\fB\-\-get\-lang\fR
+Print the active typing language code (\fBvi\fR, \fBen\fR, \fBes\fR, \fBpt\fR, \fBfr\fR, \fBde\fR, \fBid\fR, or \fBit\fR) from \fI~/.config/vielotus/config.env\fR.
+.TP
+\fB\-\-set\-lang\fR <\fIcode|next\fR>
+Switch the active typing language in \fI~/.config/vielotus/config.env\fR (hot-reloaded by \fBibus-vielotus\fR and \fBfcitx5-vielotus\fR on the next keystroke without altering \fBim-config\fR, \fIenvironment.d\fR, \fIkwinrc\fR, or unrelated daemons) and print the resolved code. Accepts canonical codes, common aliases (\fBvn\fR, \fBabc\fR, \fBus\fR, \fBoff\fR), or \fBnext\fR to cycle \fBENABLED_LANGUAGES\fR.
+.TP
+\fB\-\-im\-select\fR [\fIcode|next\fR]
+Drop-in Vim/Neovim/Obsidian \fBim-select\fR convention: prints the active typing language when called without an argument, or switches to \fIcode\fR/\fBnext\fR when provided.
 .SH FILES
 .TP
 .I ~/.config/vielotus/config.env

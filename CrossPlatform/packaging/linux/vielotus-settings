@@ -11811,6 +11811,114 @@ fi
 
 discover_live_ibus_address
 
+vl_normalize_lang_code() {
+    _lc=$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr '_' '-' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    case "${_lc}" in
+        vi|vn|vie|viet|vietnamese|tieng-viet|telex|vni|org.vielotus.inputmethod.vielotusim|org.vielotus.inputmethod.vielotusim.vietnamese)
+            printf 'vi'
+            return 0
+            ;;
+        en|eng|us|abc|english|ascii|off|com.apple.keylayout.abc|com.apple.keylayout.us|com.apple.keylayout.usinternational-pc)
+            printf 'en'
+            return 0
+            ;;
+        es|spa|spanish|espanol|español)
+            printf 'es'
+            return 0
+            ;;
+        pt|por|pt-br|pt-pt|portuguese|portugues|português)
+            printf 'pt'
+            return 0
+            ;;
+        fr|fra|fre|french|francais|français)
+            printf 'fr'
+            return 0
+            ;;
+        de|deu|ger|german|deutsch)
+            printf 'de'
+            return 0
+            ;;
+        id|ind|indonesian|bahasa-indonesia)
+            printf 'id'
+            return 0
+            ;;
+        it|ita|italian|italiano)
+            printf 'it'
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+vl_apply_cli_language() {
+    _raw_target="${1:-}"
+    _usage_flag="${2:---set-lang}"
+    load_config
+    _lc_target=$(printf '%s' "${_raw_target}" | tr '[:upper:]' '[:lower:]' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    _ring=""
+    _old_ifs="${IFS}"
+    IFS=','
+    for _tok in ${ENABLED_LANGUAGES}; do
+        _norm=$(vl_normalize_lang_code "${_tok}" 2>/dev/null || true)
+        if [ -n "${_norm}" ]; then
+            case ",${_ring}," in
+                *",${_norm},"*) ;;
+                *) _ring="${_ring:+${_ring},}${_norm}" ;;
+            esac
+        fi
+    done
+    IFS="${_old_ifs}"
+    [ -z "${_ring}" ] && _ring="vi,en"
+
+    _target=""
+    if [ "${_lc_target}" = "next" ]; then
+        _cur=$(vl_normalize_lang_code "${TYPING_LANGUAGE}" 2>/dev/null || echo "vi")
+        _first=""
+        _found="0"
+        _next=""
+        _count=0
+        IFS=','
+        for _tok in ${_ring}; do
+            [ -z "${_first}" ] && _first="${_tok}"
+            _count=$((_count + 1))
+            if [ "${_found}" = "1" ] && [ -z "${_next}" ]; then
+                _next="${_tok}"
+            fi
+            if [ "${_tok}" = "${_cur}" ]; then
+                _found="1"
+            fi
+        done
+        IFS="${_old_ifs}"
+        if [ "${_count}" -lt 2 ]; then
+            _target="${_first:-${_cur}}"
+        elif [ -n "${_next}" ]; then
+            _target="${_next}"
+        else
+            _target="${_first:-vi}"
+        fi
+    else
+        _target=$(vl_normalize_lang_code "${_raw_target}" 2>/dev/null || true)
+        if [ -z "${_target}" ]; then
+            echo "Usage: vielotus-settings ${_usage_flag} <vi|en|es|pt|fr|de|id|it|next>" >&2
+            return 2
+        fi
+    fi
+
+    case ",${_ring}," in
+        *",${_target},"*) ;;
+        *) _ring="${_ring:+${_ring},}${_target}" ;;
+    esac
+    TYPING_LANGUAGE="${_target}"
+    ENABLED_LANGUAGES="${_ring}"
+    # Strictly persist VieLotus's own config.env (engines hot-reload on next keystroke);
+    # never touch im-config, environment.d, kwinrc, or unrelated IM daemons.
+    merge_save_config_env
+    printf '%s\n' "${TYPING_LANGUAGE}"
+    return 0
+}
+
 case "${1:-}" in
     --activate)
         load_config
@@ -11927,6 +12035,36 @@ case "${1:-}" in
         echo "PER_APP_LANGUAGE_MEMORY=${PER_APP_LANGUAGE_MEMORY}"
         echo "PACKAGE_CHANNEL=$(vl_package_channel)"
         exit 0
+        ;;
+    --get-lang)
+        load_config
+        printf '%s\n' "${TYPING_LANGUAGE}"
+        exit 0
+        ;;
+    --set-lang)
+        _lang_arg="${2:-}"
+        case "${_lang_arg}" in
+            ''|-*)
+                echo "Usage: vielotus-settings --set-lang <vi|en|es|pt|fr|de|id|it|next>" >&2
+                exit 2
+                ;;
+        esac
+        vl_apply_cli_language "${_lang_arg}" "--set-lang"
+        exit $?
+        ;;
+    --im-select)
+        _lang_arg="${2:-}"
+        case "${_lang_arg}" in
+            ''|-*)
+                load_config
+                printf '%s\n' "${TYPING_LANGUAGE}"
+                exit 0
+                ;;
+            *)
+                vl_apply_cli_language "${_lang_arg}" "--im-select"
+                exit $?
+                ;;
+        esac
         ;;
     --convert-clipboard)
         load_config
@@ -12862,6 +13000,7 @@ if vl_cli_is_en; then
     echo "  • Switch to Telex     : vielotus-settings --telex"
     echo "  • Switch to VNI       : vielotus-settings --vni"
     echo "  • Show current config : vielotus-settings --status"
+    echo "  • Get/set language    : vielotus-settings --get-lang | --set-lang <vi|en|...|next> | --im-select [code|next]"
     echo "  • Convert clipboard   : vielotus-settings --convert-clipboard <nfd|tcvn3|vni|strip|upper|lower|title|to-tcvn3|to-vni>"
     echo "  • Import sync file    : vielotus-settings --import-senviet <file.json>"
     echo "  • Export sync file    : vielotus-settings --export-senviet <file.json>"
@@ -12874,6 +13013,7 @@ else
     echo "  • Chuyển sang Telex   : vielotus-settings --telex"
     echo "  • Chuyển sang VNI     : vielotus-settings --vni"
     echo "  • Kiểm tra cấu hình   : vielotus-settings --status"
+    echo "  • Lấy/đổi ngôn ngữ    : vielotus-settings --get-lang | --set-lang <vi|en|...|next> | --im-select [mã|next]"
     echo "  • Chuyển mã Clipboard : vielotus-settings --convert-clipboard <nfd|tcvn3|vni|strip|upper|lower|title|to-tcvn3|to-vni>"
     echo "  • Nhập sao lưu        : vielotus-settings --import-senviet <file.json>"
     echo "  • Xuất sao lưu        : vielotus-settings --export-senviet <file.json>"

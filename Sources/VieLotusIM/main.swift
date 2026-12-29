@@ -221,6 +221,75 @@ private func runVieLotusIMMain() -> Never {
         exit(0)
     }
 
+    let prefsDomain = (Bundle.main.bundleIdentifier ?? InputSourceStatus.defaultBundleID) as CFString
+    let desktopLangKey = "VieLotusIM.desktopTypingLanguage" as CFString
+    let enabledLangsKey = "VieLotusIM.enabledDesktopLanguages" as CFString
+
+    func readActiveLanguageCLI() -> String {
+        CFPreferencesAppSynchronize(prefsDomain)
+        let raw = CFPreferencesCopyAppValue(desktopLangKey, prefsDomain) as? String ?? "vi"
+        return LanguageCLIControl.canonicalCode(for: raw) ?? "vi"
+    }
+
+    func applyLanguageCLI(_ rawTarget: String) -> String? {
+        CFPreferencesAppSynchronize(prefsDomain)
+        let storedEnabled = CFPreferencesCopyAppValue(enabledLangsKey, prefsDomain) as? [String]
+        let trimmed = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let target: String
+        if trimmed == "next" {
+            let current = readActiveLanguageCLI()
+            target = LanguageCLIControl.nextLanguage(current: current, enabledCodes: storedEnabled)
+        } else if let canonical = LanguageCLIControl.canonicalCode(for: rawTarget) {
+            target = canonical
+        } else {
+            return nil
+        }
+
+        let updatedEnabled = LanguageCLIControl.ensureEnabled(code: target, enabledCodes: storedEnabled)
+        CFPreferencesSetAppValue(desktopLangKey, target as CFString, prefsDomain)
+        CFPreferencesSetAppValue(enabledLangsKey, updatedEnabled as CFArray, prefsDomain)
+        CFPreferencesAppSynchronize(prefsDomain)
+        DistributedNotificationCenter.default().postNotificationName(
+            Preferences.preferencesChangedNotification,
+            object: "cli-pid-\(ProcessInfo.processInfo.processIdentifier)",
+            userInfo: nil,
+            deliverImmediately: true
+        )
+        return target
+    }
+
+    if CommandLine.arguments.contains("--get-lang") {
+        print(readActiveLanguageCLI())
+        exit(0)
+    }
+
+    if let setLangIdx = CommandLine.arguments.firstIndex(of: "--set-lang") {
+        let arg = (setLangIdx + 1 < CommandLine.arguments.count && !CommandLine.arguments[setLangIdx + 1].hasPrefix("-"))
+            ? CommandLine.arguments[setLangIdx + 1]
+            : ""
+        guard !arg.isEmpty, let applied = applyLanguageCLI(arg) else {
+            FileHandle.standardError.write(Data("Usage: VieLotusIM --set-lang <vi|en|es|pt|fr|de|id|it|next>\n".utf8))
+            exit(2)
+        }
+        print(applied)
+        exit(0)
+    }
+
+    if let imSelIdx = CommandLine.arguments.firstIndex(of: "--im-select") {
+        if imSelIdx + 1 < CommandLine.arguments.count,
+           !CommandLine.arguments[imSelIdx + 1].hasPrefix("-") {
+            let arg = CommandLine.arguments[imSelIdx + 1]
+            guard let applied = applyLanguageCLI(arg) else {
+                FileHandle.standardError.write(Data("Usage: VieLotusIM --im-select [vi|en|es|pt|fr|de|id|it|next]\n".utf8))
+                exit(2)
+            }
+            print(applied)
+        } else {
+            print(readActiveLanguageCLI())
+        }
+        exit(0)
+    }
+
     let explicitOnboarding = CommandLine.arguments.contains("--onboarding")
         || UserDefaults.standard.bool(forKey: "showOnboarding")
     let initialStep: OnboardingStep = {

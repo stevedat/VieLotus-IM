@@ -467,6 +467,52 @@ final class TraceUtilitiesTests: XCTestCase {
         XCTAssertEqual(ClipboardCharsetConverter.convert(encodedVniUpper, mode: .vniWindowsToUnicode), upperSample)
     }
 
+    func testLanguageCLIControlParsingAndCycling() {
+        // Canonical codes + Vim/macism/im-select aliases
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "vi"), "vi")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "VN"), "vi")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "telex"), "vi")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "vni"), "vi")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "org.vielotus.inputmethod.VieLotusIM"), "vi")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "en"), "en")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "ABC"), "en")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "off"), "en")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "com.apple.keylayout.ABC"), "en")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "com.apple.keylayout.US"), "en")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "es"), "es")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "español"), "es")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "pt_BR"), "pt")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "français"), "fr")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "deutsch"), "de")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "bahasa_indonesia"), "id")
+        XCTAssertEqual(LanguageCLIControl.canonicalCode(for: "italiano"), "it")
+        XCTAssertNil(LanguageCLIControl.canonicalCode(for: ""))
+        XCTAssertNil(LanguageCLIControl.canonicalCode(for: "invalid_lang"))
+        XCTAssertNil(LanguageCLIControl.canonicalCode(for: "next"))
+
+        // Normalize enabled ring (dedupe + invalid drop + default fallback)
+        XCTAssertEqual(LanguageCLIControl.normalizeEnabledCodes(nil), ["vi", "en"])
+        XCTAssertEqual(LanguageCLIControl.normalizeEnabledCodes([]), ["vi", "en"])
+        XCTAssertEqual(LanguageCLIControl.normalizeEnabledCodes(["bogus"]), ["vi", "en"])
+        XCTAssertEqual(
+            LanguageCLIControl.normalizeEnabledCodes(["VN", "abc", "vi", "fr", "bogus", "FR"]),
+            ["vi", "en", "fr"]
+        )
+
+        // Next cycling
+        XCTAssertEqual(LanguageCLIControl.nextLanguage(current: "vi", enabledCodes: nil), "en")
+        XCTAssertEqual(LanguageCLIControl.nextLanguage(current: "en", enabledCodes: nil), "vi")
+        XCTAssertEqual(LanguageCLIControl.nextLanguage(current: "en", enabledCodes: ["vi", "en", "fr"]), "fr")
+        XCTAssertEqual(LanguageCLIControl.nextLanguage(current: "fr", enabledCodes: ["vi", "en", "fr"]), "vi")
+        XCTAssertEqual(LanguageCLIControl.nextLanguage(current: "de", enabledCodes: ["vi", "en"]), "vi")
+        XCTAssertEqual(LanguageCLIControl.nextLanguage(current: "vi", enabledCodes: ["vi"]), "vi")
+
+        // Ensure enabled appends target without duplicating
+        XCTAssertEqual(LanguageCLIControl.ensureEnabled(code: "en", enabledCodes: ["vi", "en"]), ["vi", "en"])
+        XCTAssertEqual(LanguageCLIControl.ensureEnabled(code: "fr", enabledCodes: ["vi", "en"]), ["vi", "en", "fr"])
+        XCTAssertEqual(LanguageCLIControl.ensureEnabled(code: "bogus", enabledCodes: ["vi", "en"]), ["vi", "en"])
+    }
+
     func testMultiLayoutOverrideAndShortcutClassification() {
         // Non-VN layouts (JIS, German, French, UK, Dvorak, Colemak, ABC) must be preserved by default
         for preservedID in [

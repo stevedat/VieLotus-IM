@@ -94,6 +94,7 @@ final class VieLotusIMController: IMKInputController {
     private var labTraceID: String?
     private var labTraceTargetBundleID: String?
     private var hasActiveMarkedText: Bool = false
+    private var lastAppliedTypingLanguage: DesktopTypingLanguage?
     private var precededByTechnicalDelimiter: Bool = false
     private var followsDot = false
     private var machineTypingDetector = MachineTypingDetector()
@@ -543,6 +544,13 @@ final class VieLotusIMController: IMKInputController {
 
     private func applyPreferences() {
         let prefs = Preferences.shared
+        if let previousLang = lastAppliedTypingLanguage, previousLang != prefs.desktopTypingLanguage {
+            if hasActiveMarkedText || engine.isComposing {
+                cancelComposition()
+            }
+            latinSession.reset()
+        }
+        lastAppliedTypingLanguage = prefs.desktopTypingLanguage
         session.setInputMethod(prefs.inputMethod)
         session.setGrammarProfile(prefs.grammarProfile)
         session.setModernOrthography(prefs.modernOrthography)

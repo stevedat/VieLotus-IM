@@ -222,3 +222,76 @@ public struct IMKServerCheckinGate: Equatable, Sendable {
         return .wait
     }
 }
+
+/// Pure, testable language code normalization and cycling for Vim/editor CLI control
+/// (`--get-lang`, `--set-lang <code|next>`, `--im-select [code|next]`).
+public enum LanguageCLIControl {
+    public static let allLanguageCodes: [String] = ["vi", "en", "es", "pt", "fr", "de", "id", "it"]
+    public static let defaultEnabledCodes: [String] = ["vi", "en"]
+
+    public static func canonicalCode(for raw: String) -> String? {
+        let normalized = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "_", with: "-")
+
+        switch normalized {
+        case "vi", "vn", "vie", "viet", "vietnamese", "tieng-viet", "telex", "vni",
+             "org.vielotus.inputmethod.vielotusim",
+             "org.vielotus.inputmethod.vielotusim.vietnamese":
+            return "vi"
+        case "en", "eng", "us", "abc", "english", "ascii", "off",
+             "com.apple.keylayout.abc",
+             "com.apple.keylayout.us",
+             "com.apple.keylayout.usinternational-pc":
+            return "en"
+        case "es", "spa", "spanish", "espanol", "español":
+            return "es"
+        case "pt", "por", "pt-br", "pt-pt", "portuguese", "portugues", "português":
+            return "pt"
+        case "fr", "fra", "fre", "french", "francais", "français":
+            return "fr"
+        case "de", "deu", "ger", "german", "deutsch":
+            return "de"
+        case "id", "ind", "indonesian", "bahasa-indonesia":
+            return "id"
+        case "it", "ita", "italian", "italiano":
+            return "it"
+        default:
+            return nil
+        }
+    }
+
+    public static func normalizeEnabledCodes(_ raw: [String]?) -> [String] {
+        guard let raw else { return defaultEnabledCodes }
+        var seen = Set<String>()
+        var result: [String] = []
+        for entry in raw {
+            guard let code = canonicalCode(for: entry), !seen.contains(code) else { continue }
+            seen.insert(code)
+            result.append(code)
+        }
+        return result.isEmpty ? defaultEnabledCodes : result
+    }
+
+    public static func nextLanguage(current: String, enabledCodes: [String]?) -> String {
+        let ring = normalizeEnabledCodes(enabledCodes)
+        let canonicalCurrent = canonicalCode(for: current) ?? "vi"
+        guard ring.count >= 2 else {
+            return ring.first ?? canonicalCurrent
+        }
+        guard let idx = ring.firstIndex(of: canonicalCurrent) else {
+            return ring.first ?? "vi"
+        }
+        return ring[(idx + 1) % ring.count]
+    }
+
+    public static func ensureEnabled(code: String, enabledCodes: [String]?) -> [String] {
+        var ring = normalizeEnabledCodes(enabledCodes)
+        guard let canonical = canonicalCode(for: code) else { return ring }
+        if !ring.contains(canonical) {
+            ring.append(canonical)
+        }
+        return ring
+    }
+}
