@@ -623,6 +623,7 @@ typedef struct {
     char shadow[VL_SHADOW_MAX];
     char last_committed[VL_SHADOW_MAX];
     char rearm_committed[VL_SHADOW_MAX];
+    char macro_last_committed[VL_SHADOW_MAX];
     char latin_raw_word[128];
     char latin_last_committed[128];
     int post_commit_state; /* 0 = idle, 1 = space committed, 2 = space deleted (BS2 or next key may rehydrate) */
@@ -643,6 +644,7 @@ static inline VL_COMMON_UNUSED void vl_direct_core_clear_post_commit(vl_direct_c
     if (!st) return;
     st->last_committed[0] = '\0';
     st->rearm_committed[0] = '\0';
+    st->macro_last_committed[0] = '\0';
     st->post_commit_state = 0;
     st->post_commit_rearm_eligible = false;
     st->post_commit_rearm_pending_idle_bs = false;
@@ -934,10 +936,13 @@ static inline VL_COMMON_UNUSED bool vl_direct_core_process_key(
     /* BackSpace during active word composition OR post-commit rehydration (Space -> BS -> BS / Space -> stray key -> BS -> BS) */
     if (keysym == VL_KEY_BACKSPACE) {
         bool was_composing = vielotus_is_composing(st->session);
+        bool had_active_shadow = (st->shadow[0] != '\0');
         bool had_rearm_eligible = st->post_commit_rearm_eligible;
         bool had_rearm_pending_idle_bs = st->post_commit_rearm_pending_idle_bs;
         char saved_rearm[VL_SHADOW_MAX];
         vl_safe_strcpy(saved_rearm, sizeof(saved_rearm), st->rearm_committed);
+        char saved_macro_committed[VL_SHADOW_MAX];
+        vl_safe_strcpy(saved_macro_committed, sizeof(saved_macro_committed), st->macro_last_committed);
         int32_t act = vielotus_feed_backspace(st->session);
         const char *new_comp = vielotus_get_composing_text(st->session);
 
@@ -955,6 +960,22 @@ static inline VL_COMMON_UNUSED bool vl_direct_core_process_key(
         if (act == VIELOTUS_ACTION_RESET) {
             vl_direct_core_clear_shadow(st);
             vl_direct_core_clear_post_commit(st);
+            return false;
+        }
+
+        /* Single-press Backspace immediately after Vietnamese macro expansion restores raw macro key */
+        if (!had_active_shadow && saved_macro_committed[0] != '\0' && (!new_comp || new_comp[0] == '\0')) {
+            int undo_bs = (int)vielotus_get_last_backspaces(st->session);
+            const char *undo_ins = vielotus_get_last_text(st->session);
+            vl_direct_core_clear_shadow(st);
+            vl_direct_core_clear_post_commit(st);
+            if (undo_bs > 0 && undo_ins && undo_ins[0] != '\0' && sink && sink->delete_and_commit) {
+                const char *match_shadow = (vl_utf8_codepoint_count(saved_macro_committed) >= (size_t)undo_bs)
+                    ? saved_macro_committed
+                    : "";
+                sink->delete_and_commit(sink_ctx, undo_bs, undo_ins, match_shadow);
+                return true;
+            }
             return false;
         }
 
@@ -1303,6 +1324,9 @@ static inline VL_COMMON_UNUSED bool vl_direct_core_process_key(
 
         if (ch == ' ' && !is_override && final_txt && *final_txt) {
             vl_direct_core_arm_post_commit(st, final_txt);
+        } else if (is_override && final_txt && *final_txt && ch >= 0x20u && ch != 0x7Fu) {
+            /* Remember override commit tail so Tier-1 surrounding match can verify 1-key macro undo */
+            snprintf(st->macro_last_committed, sizeof(st->macro_last_committed), "%s%s", final_txt, typed_utf8);
         }
 
         if (bs == 0 && (!ins || *ins == '\0')) {

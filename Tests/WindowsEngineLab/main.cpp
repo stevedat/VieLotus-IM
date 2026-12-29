@@ -5896,6 +5896,66 @@ int main(int argc, char **argv) {
         vl_sur_cache_clear(&sc);
         bool afterCleared = !sc.valid && sc.text == nullptr && sc.cursor_pos == 0 && sc.anchor_pos == 0;
         checkP06("linux_direct:sur_cache_clear_on_passthrough", beforeValid && afterCleared, "sur cache clear failed");
+
+        // Vietnamese 1-key macro undo (Space/comma boundary -> 1 Backspace restores raw key, no re-expansion loop)
+        {
+            // Direct C++ WindowsNativeEngine checks (Windows TSF + C-ABI engine contract)
+            WindowsNativeEngine eng;
+            eng.setInputMethod(InputMethod::Telex);
+            eng.setSmartBilingual(false);
+            eng.setMacroEnabled(true);
+            for (char c : std::string("dc")) eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
+            int32_t cAct = eng.feedChar(' ');
+            bool expandedOk = (cAct == static_cast<int32_t>(Action::Commit)) &&
+                              (std::string(eng.getLastTextUtf8()) == "được") &&
+                              eng.isComposing() && !eng.hasActiveWord();
+            int32_t uAct = eng.feedBackspace();
+            bool undoOk = (uAct == static_cast<int32_t>(Action::Replace)) &&
+                          (eng.getLastBackspaces() == 5) &&
+                          (std::string(eng.getLastTextUtf8()) == "dc") &&
+                          !eng.isComposing() && !eng.hasActiveWord();
+            // Next Space after undo must pass through without re-expanding "dc"
+            int32_t spAct = eng.feedChar(' ');
+            bool noLoopOk = (spAct == static_cast<int32_t>(Action::PassThrough));
+            // Typing another key right after macro expansion disarms undo
+            for (char c : std::string("dc")) eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
+            (void)eng.feedChar(' ');
+            (void)eng.feedChar('a');
+            (void)eng.feedBackspace(); // deletes 'a'
+            bool disarmedOk = !eng.isComposing();
+            // Newline boundary must NOT arm macro undo
+            for (char c : std::string("dc")) eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
+            (void)eng.feedChar('\n');
+            bool noEnterUndoOk = !eng.isComposing();
+            checkP06("win_engine:vn_1key_macro_undo",
+                     expandedOk && undoOk && noLoopOk && disarmedOk && noEnterUndoOk,
+                     "expanded/undo/noLoop/disarm/noEnter failed");
+
+            // Linux zero-underline pipeline (`vl_direct_core_process_key`) macro undo + match_shadow check
+            vielotus_session_t s = vielotus_create_session();
+            vielotus_set_smart_bilingual(s, false);
+            vielotus_set_macro_enabled(s, true);
+            vl_direct_core_t core;
+            vl_direct_core_init(&core, s);
+            DirectBuf buf;
+            for (unsigned char ch : std::string("tphcm,")) {
+                if (!vl_direct_core_process_key(&core, ch, ch, false, &sink, &buf, false)) {
+                    buf.doc.push_back(static_cast<char>(ch));
+                }
+            }
+            bool linuxExpOk = (buf.doc == "TP. Hồ Chí Minh,") &&
+                              (std::string(core.macro_last_committed) == "TP. Hồ Chí Minh,");
+            bool linuxBsConsumed = vl_direct_core_process_key(&core, VL_KEY_BACKSPACE, 0, false, &sink, &buf, false);
+            bool linuxUndoOk = linuxBsConsumed && (buf.doc == "tphcm") && (core.macro_last_committed[0] == '\0');
+            // Next space must pass through cleanly without re-expanding
+            bool linuxNextSp = vl_direct_core_process_key(&core, ' ', ' ', false, &sink, &buf, false);
+            if (!linuxNextSp) buf.doc.push_back(' ');
+            bool linuxNoLoopOk = !linuxNextSp && (buf.doc == "tphcm ");
+            checkP06("linux_direct:vn_1key_macro_undo",
+                     linuxExpOk && linuxUndoOk && linuxNoLoopOk,
+                     "got='" + buf.doc + "'");
+            vielotus_destroy_session(s);
+        }
     }
 #endif
 

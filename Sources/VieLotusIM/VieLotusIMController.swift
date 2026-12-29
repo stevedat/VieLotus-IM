@@ -17,10 +17,12 @@ final class VieLotusIMController: IMKInputController {
     private var editCaretBack: Int = VieLotusIMController.caretDisarmed
     private var canRearmSpaceAfterEmptyBackspace: Bool = false
     private var rearmSpaceOnNextIdleBackspace: Bool = false
+    private var pendingMacroUndo: PendingMacroUndo? = nil
 
     private func clearPostSpaceRearm() {
         canRearmSpaceAfterEmptyBackspace = false
         rearmSpaceOnNextIdleBackspace = false
+        pendingMacroUndo = nil
     }
 
     private func finishEmptyCompositionBackspace() -> Int {
@@ -446,6 +448,7 @@ final class VieLotusIMController: IMKInputController {
     @objc private func handleSystemLifecycleReset() {
         // Cleanly clear all transient per-focus & composition state across sleep/hibernation/screen-lock/wake.
         clearBrowserOmniboxSession()
+        pendingMacroUndo = nil
         session.reset()
         session.clearContext()
         latinSession.reset()
@@ -545,6 +548,7 @@ final class VieLotusIMController: IMKInputController {
     private func applyPreferences() {
         let prefs = Preferences.shared
         if let previousLang = lastAppliedTypingLanguage, previousLang != prefs.desktopTypingLanguage {
+            pendingMacroUndo = nil
             if hasActiveMarkedText || engine.isComposing {
                 cancelComposition()
             }
@@ -1229,6 +1233,11 @@ final class VieLotusIMController: IMKInputController {
         let rawModifiers = event.modifierFlags
         let chordModifiers = rawModifiers.intersection([.command, .control, .option, .shift])
         let nonShiftModifiers = rawModifiers.intersection([.command, .control, .option])
+
+        // Any key other than plain Backspace immediately disarms 1-key Vietnamese macro undo.
+        if keyCode != 51 || !nonShiftModifiers.isEmpty {
+            pendingMacroUndo = nil
+        }
 
         // Handle Escape: cancel composition
         if keyCode == 53 { // ESC
@@ -3339,6 +3348,38 @@ final class VieLotusIMController: IMKInputController {
             followsDot = false
             session.precededByLeadingSlash = false
             canRearmSpaceAfterEmptyBackspace = false
+            // Single-press Backspace immediately after a Vietnamese macro expansion restores the raw shorthand key.
+            if let undo = pendingMacroUndo {
+                pendingMacroUndo = nil
+                rearmSpaceOnNextIdleBackspace = false
+                let expectedSuffix = undo.expectedHostSuffix
+                if presentationMode == .terminalDirect || isEditingInTerminalOverlay {
+                    let bs = String(repeating: "\u{7F}", count: expectedSuffix.count)
+                    client.insertText(bs + undo.rawKey, replacementRange: NSRange(location: NSNotFound, length: 0))
+                    editCaretBack = Self.caretDisarmed
+                    traceLab("undoMacro", bundleID: bundleID, key: "Backspace",
+                             detail: "terminal=true restore=\(undo.rawKey) del=\(expectedSuffix.count)",
+                             selection: client.selectedRange())
+                    return true
+                }
+                let expectedLen = (expectedSuffix as NSString).length
+                if selection.location != NSNotFound, selection.location >= expectedLen {
+                    let range = NSRange(location: selection.location - expectedLen, length: expectedLen)
+                    if let actual = client.attributedSubstring(from: range)?.string,
+                       !actual.isEmpty,
+                       !actual.contains("\u{FFFC}"),
+                       actual.precomposedStringWithCanonicalMapping == expectedSuffix.precomposedStringWithCanonicalMapping {
+                        resetSelectionDrift()
+                        client.insertText(undo.rawKey, replacementRange: range)
+                        virtualCursorLocation = range.location + (undo.rawKey as NSString).length
+                        editCaretBack = Self.caretDisarmed
+                        traceLab("undoMacro", bundleID: bundleID, key: "Backspace",
+                                 detail: "range=\(range.location),\(range.length) restore=\(undo.rawKey)",
+                                 selection: client.selectedRange())
+                        return true
+                    }
+                }
+            }
             // Backspace while idle: deleting an accidental VNI digit after Space re-arms Space deletion;
             // deleting the Space after committed word arms post-commit editing.
             if rearmSpaceOnNextIdleBackspace && engine.lastCommittedWord != nil {
@@ -3485,7 +3526,17 @@ final class VieLotusIMController: IMKInputController {
             !Self.isBrowserOmniboxSession &&
             ClientAdapter.classify(bundleIdentifier: ClientAdapter.resolveBundleIdentifier(client.bundleIdentifier())) == .chromium
         let candidateMacroKey = rawWord.isEmpty ? output : rawWord
-        if prefs.macroEnabled && !suppressMacro, let macroExpansion = MacroEngine.shared.lookup(word: candidateMacroKey) {
+        let resolvedMacroPair: (key: String, value: String)? = {
+            guard prefs.macroEnabled && !suppressMacro else { return nil }
+            if let exp = MacroEngine.shared.lookup(word: candidateMacroKey) {
+                return (candidateMacroKey, exp)
+            }
+            if output != candidateMacroKey, let exp = MacroEngine.shared.lookup(word: output) {
+                return (output, exp)
+            }
+            return nil
+        }()
+        if let (matchedMacroKey, macroExpansion) = resolvedMacroPair {
             let appendStr = suffixChar != nil ? String(suffixChar!) : ""
             if presentationMode == .directReplacement {
                 let wordLen = composingWord.isEmpty ? output.utf16.count : (composingWord as NSString).length
@@ -3505,7 +3556,7 @@ final class VieLotusIMController: IMKInputController {
                 }
                 client.insertText(macroExpansion + appendStr, replacementRange: range)
                 traceLab("commitMacro", bundleID: client.bundleIdentifier(),
-                         detail: "key=\(candidateMacroKey) val=\(macroExpansion) suffix=\(appendStr)",
+                         detail: "key=\(matchedMacroKey) val=\(macroExpansion) suffix=\(appendStr)",
                          selection: client.selectedRange())
                 if range.location != NSNotFound {
                     virtualCursorLocation = range.location + (macroExpansion + appendStr).utf16.count
@@ -3520,7 +3571,7 @@ final class VieLotusIMController: IMKInputController {
                 let deleteChars = String(repeating: "\u{7F}", count: deleteCount)
                 client.insertText(deleteChars + macroExpansion + appendStr, replacementRange: NSRange(location: NSNotFound, length: 0))
                 traceLab("commitMacro", bundleID: client.bundleIdentifier(),
-                         detail: "key=\(candidateMacroKey) val=\(macroExpansion) terminal=true",
+                         detail: "key=\(matchedMacroKey) val=\(macroExpansion) terminal=true",
                          selection: client.selectedRange())
             } else {
                 if hasActiveMarkedText {
@@ -3536,12 +3587,18 @@ final class VieLotusIMController: IMKInputController {
                 }
                 hasActiveMarkedText = false
                 traceLab("commitMacro", bundleID: client.bundleIdentifier(),
-                         detail: "key=\(candidateMacroKey) val=\(macroExpansion) marked=true",
+                         detail: "key=\(matchedMacroKey) val=\(macroExpansion) marked=true",
                          selection: client.selectedRange())
             }
             appendContext(macroExpansion)
             engine.clearHistory()
             session.reset()
+            if let suffix = suffixChar, !suffix.isNewline && suffix != "\t",
+               !matchedMacroKey.isEmpty, macroExpansion != matchedMacroKey {
+                pendingMacroUndo = PendingMacroUndo(rawKey: matchedMacroKey, expandedText: macroExpansion, boundary: String(suffix))
+            } else {
+                pendingMacroUndo = nil
+            }
             editCaretBack = Self.caretDisarmed
             virtualCursorLocation = NSNotFound
             compositionStartLocation = NSNotFound
@@ -3817,12 +3874,14 @@ final class VieLotusIMController: IMKInputController {
             let selection = effectiveSelection(for: client.selectedRange())
             _ = commitWordWithBilingualCheck(client: client, presentationMode: mode, selection: selection)
         }
+        pendingMacroUndo = nil
         editCaretBack = Self.caretDisarmed
         isEditingInTerminalOverlay = false
         hasActiveMarkedText = false
     }
 
     override func cancelComposition() {
+        pendingMacroUndo = nil
         session.reset()
         editCaretBack = Self.caretDisarmed
         virtualCursorLocation = NSNotFound
@@ -3903,6 +3962,7 @@ final class VieLotusIMController: IMKInputController {
         let deactivateBundleID = resolveTextClient(sender ?? lastActiveClientObject)
             .flatMap { ClientAdapter.resolveBundleIdentifier($0.bundleIdentifier()) }
         handleBrowserOmniboxFocusTransition(isBrowser: ClientAdapter.isBrowserApp(bundleIdentifier: deactivateBundleID))
+        pendingMacroUndo = nil
         session.reset()
         session.clearContext()
         latinSession.reset()

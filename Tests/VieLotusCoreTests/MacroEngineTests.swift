@@ -590,4 +590,60 @@ final class MacroEngineTests: XCTestCase {
             XCTFail("Expected Italian macro expansion for 'grz', got \(itAction)")
         }
     }
+
+    func testVietnameseOneKeyMacroUndoAndNoReexpansionLoop() {
+        let session = InputSessionManager()
+        session.setInputMethod(.telex)
+        session.smartBilingualEnabled = false
+        session.macroEngine = MacroEngine(initialMacros: [
+            "dc": "được",
+            "tphcm": "TP. Hồ Chí Minh",
+            "đc": "được"
+        ])
+        session.macroEnabled = true
+
+        // 1. Space boundary: dc + ' ' -> "được " -> 1 Backspace restores "dc" (deletes 5 UTF-16 units)
+        for ch in "dc" { _ = session.handleCharacter(ch) }
+        let c1 = session.commitWord(smartBilingualEnabled: false, boundaryChar: " ")
+        XCTAssertEqual(c1, .commit(backspaces: 2, text: "được", isOverride: true))
+        XCTAssertEqual(session.pendingMacroUndo, PendingMacroUndo(rawKey: "dc", expandedText: "được", boundary: " "))
+
+        let u1 = session.handleBackspace()
+        XCTAssertEqual(u1, .replace(backspaces: "được ".utf16.count, text: "dc"))
+        XCTAssertNil(session.pendingMacroUndo)
+        XCTAssertFalse(session.isComposing, "Session must stay idle after macro undo so next Space does not re-expand")
+
+        // Next Backspace after undo passes through natively (single-shot)
+        XCTAssertEqual(session.handleBackspace(), .passThrough)
+
+        // 2. Punctuation boundary: tphcm + ',' -> "TP. Hồ Chí Minh," -> 1 Backspace restores "tphcm"
+        for ch in "tphcm" { _ = session.handleCharacter(ch) }
+        let c2 = session.commitWord(smartBilingualEnabled: false, boundaryChar: ",")
+        XCTAssertEqual(c2, .commit(backspaces: 5, text: "TP. Hồ Chí Minh", isOverride: true))
+        let u2 = session.handleBackspace()
+        XCTAssertEqual(u2, .replace(backspaces: "TP. Hồ Chí Minh,".utf16.count, text: "tphcm"))
+        XCTAssertNil(session.pendingMacroUndo)
+
+        // 3. Transformed macro key: ddc ("đc") + ' ' -> "được " -> 1 Backspace restores "đc"
+        for ch in "ddc" { _ = session.handleCharacter(ch) }
+        let c3 = session.commitWord(smartBilingualEnabled: false, boundaryChar: " ")
+        XCTAssertEqual(c3, .commit(backspaces: 2, text: "được", isOverride: true))
+        XCTAssertEqual(session.handleBackspace(), .replace(backspaces: "được ".utf16.count, text: "đc"))
+
+        // 4. Typing another character disarms pending macro undo
+        for ch in "dc" { _ = session.handleCharacter(ch) }
+        _ = session.commitWord(smartBilingualEnabled: false, boundaryChar: " ")
+        XCTAssertNotNil(session.pendingMacroUndo)
+        _ = session.handleCharacter("a")
+        XCTAssertNil(session.pendingMacroUndo)
+
+        // 5. Enter / Tab boundaries must NOT arm macro undo
+        session.reset()
+        for ch in "dc" { _ = session.handleCharacter(ch) }
+        _ = session.commitWord(smartBilingualEnabled: false, boundaryChar: "\n")
+        XCTAssertNil(session.pendingMacroUndo)
+        for ch in "dc" { _ = session.handleCharacter(ch) }
+        _ = session.commitWord(smartBilingualEnabled: false, boundaryChar: "\t")
+        XCTAssertNil(session.pendingMacroUndo)
+    }
 }

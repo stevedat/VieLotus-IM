@@ -1907,6 +1907,12 @@ struct NativeEngineState {
     wchar_t m_vniPendingToneReplaceDigit{0};
     bool m_vniNumericTailLocked{false};
     uint32_t m_pendingBoundaryCp{0};
+
+    // Single-press Backspace undo armed immediately after a Vietnamese macro expands on an inline boundary
+    bool m_macroUndoArmed{false};
+    wchar_t m_macroUndoRaw[kMaxWordTokens]{};
+    int m_macroUndoRawLen{0};
+    int32_t m_macroUndoDeleteUnits{0};
     wchar_t m_prevCollisionDisplayed[16]{};
     int m_prevCollisionDisplayedLen{0};
     wchar_t m_prevCollisionRaw[16]{};
@@ -2133,6 +2139,10 @@ struct NativeEngineState {
         m_armedAfterSpace = false;
         m_rearmAfterSpaceEligible = false;
         m_rearmAfterSpacePendingIdleBs = false;
+        m_macroUndoArmed = false;
+        m_macroUndoRawLen = 0;
+        m_macroUndoRaw[0] = 0;
+        m_macroUndoDeleteUnits = 0;
         m_lastBackspaces = 0;
         m_lastTextUtf8[0] = '\0';
         m_lastCommitDiffBackspaces = 0;
@@ -2146,7 +2156,7 @@ struct NativeEngineState {
     }
 
     bool isComposing() const {
-        return m_displayedLen > 0 || m_armedAfterSpace || m_rearmAfterSpacePendingIdleBs;
+        return m_displayedLen > 0 || m_armedAfterSpace || m_rearmAfterSpacePendingIdleBs || m_macroUndoArmed;
     }
 
     void restoreArmedAfterSpaceWord() {
@@ -5372,6 +5382,12 @@ int32_t NativeEngineState::feedChar(uint32_t codepoint) {
     }
     const bool wasArmedAfterSpace = m_armedAfterSpace;
     const bool wasPendingIdleBs = m_rearmAfterSpacePendingIdleBs;
+    if (m_macroUndoArmed) {
+        m_macroUndoArmed = false;
+        m_macroUndoRawLen = 0;
+        m_macroUndoRaw[0] = 0;
+        m_macroUndoDeleteUnits = 0;
+    }
     if (m_armedAfterSpace) {
         m_armedAfterSpace = false;
         m_hasUndoSnapshot = false;
@@ -5943,6 +5959,25 @@ int32_t NativeEngineState::feedBackspace() {
         m_lastBackspaces = 0;
         m_lastTextUtf8[0] = '\0';
         return static_cast<int32_t>(Action::PassThrough);
+    }
+
+    // Single-press Backspace immediately after Vietnamese macro expansion restores the raw macro key
+    if (m_macroUndoArmed && m_displayedLen == 0) {
+        char rawUtf8[kMaxUtf8Bytes]{};
+        encodeWideToUtf8(m_macroUndoRaw, m_macroUndoRawLen, rawUtf8, kMaxUtf8Bytes);
+        const int32_t delUnits = m_macroUndoDeleteUnits;
+        m_macroUndoArmed = false;
+        m_macroUndoRawLen = 0;
+        m_macroUndoRaw[0] = 0;
+        m_macroUndoDeleteUnits = 0;
+        m_lastBackspaces = delUnits;
+        m_lastCommitDiffBackspaces = delUnits;
+        std::strncpy(m_lastTextUtf8, rawUtf8, kMaxUtf8Bytes - 1);
+        m_lastTextUtf8[kMaxUtf8Bytes - 1] = '\0';
+        std::strncpy(m_lastCommitDiffTextUtf8, rawUtf8, kMaxUtf8Bytes - 1);
+        m_lastCommitDiffTextUtf8[kMaxUtf8Bytes - 1] = '\0';
+        m_lastIsOverride = true;
+        return static_cast<int32_t>(Action::Replace);
     }
 
     // Re-arm committed Vietnamese word when user presses Backspace immediately after Space ("gõ xong + Space + Backspace rồi thêm")
@@ -6543,13 +6578,15 @@ int32_t NativeEngineState::commitWord() {
         encodeWideToUtf8(m_rawWord, m_rawLen, rawUtf8, kMaxUtf8Bytes);
         std::string expandedUtf8;
         bool macroHit = GlobalMacroStore::instance().lookup(rawUtf8, expandedUtf8);
+        bool macroMatchedDisplayed = false;
+        wchar_t tokWide[kMaxWordTokens]{};
+        int tokWideLen = 0;
+        char tokUtf8[kMaxUtf8Bytes]{};
         if (!macroHit && !m_literalLock && m_tokenLen > 0) {
             int mvStart = -1, mvEnd = -1;
             bool mHasCoda = false;
             findVowelCluster(mvStart, mvEnd, mHasCoda);
             const int mToneIdx = (m_tone != 0) ? resolveToneTargetIndex(mvStart, mvEnd, mHasCoda) : -1;
-            wchar_t tokWide[kMaxWordTokens]{};
-            int tokWideLen = 0;
             for (int i = 0; i < m_tokenLen && tokWideLen < kMaxWordTokens - 1; ++i) {
                 tokWide[tokWideLen++] = renderTokenWithTone(m_tokens[i], (i == mToneIdx) ? m_tone : 0);
             }
@@ -6557,16 +6594,17 @@ int32_t NativeEngineState::commitWord() {
                 tokWide[tokWideLen++] = m_literalTail[i];
             }
             tokWide[tokWideLen] = 0;
-            char tokUtf8[kMaxUtf8Bytes]{};
             encodeWideToUtf8(tokWide, tokWideLen, tokUtf8, kMaxUtf8Bytes);
             if (std::string(tokUtf8) != std::string(rawUtf8)) {
                 macroHit = GlobalMacroStore::instance().lookup(tokUtf8, expandedUtf8);
+                macroMatchedDisplayed = macroHit;
             }
         }
         if (macroHit && !expandedUtf8.empty()) {
             auto expCps = decodeUtf8Codepoints(expandedUtf8);
             wchar_t expWide[kMaxUtf8Bytes]{};
             int expWideLen = 0;
+            int32_t expUtf16Units = 0;
             int utf8BytesUsed = 0;
             bool expHasNonAscii = false;
             for (uint32_t cp : expCps) {
@@ -6574,9 +6612,20 @@ int32_t NativeEngineState::commitWord() {
                 if (utf8BytesUsed + cpBytes >= kMaxUtf8Bytes || expWideLen >= kMaxUtf8Bytes - 1) break;
                 if (cp > 0x7F) expHasNonAscii = true;
                 expWide[expWideLen++] = static_cast<wchar_t>(cp);
+                expUtf16Units += (cp > 0xFFFFu) ? 2 : 1;
                 utf8BytesUsed += cpBytes;
             }
             expWide[expWideLen] = 0;
+
+            wchar_t savedMacroRaw[kMaxWordTokens]{};
+            int savedMacroRawLen = 0;
+            const wchar_t *undoSrc = macroMatchedDisplayed ? tokWide : m_rawWord;
+            const int undoSrcLen = macroMatchedDisplayed ? tokWideLen : m_rawLen;
+            for (int i = 0; i < undoSrcLen && i < kMaxWordTokens - 1; ++i) {
+                savedMacroRaw[savedMacroRawLen++] = undoSrc[i];
+            }
+            savedMacroRaw[savedMacroRawLen] = 0;
+            const std::string undoKeyUtf8 = macroMatchedDisplayed ? std::string(tokUtf8) : std::string(rawUtf8);
 
             const int32_t macroBs = static_cast<int32_t>(m_displayedLen);
             int commonPrefix = 0;
@@ -6619,6 +6668,20 @@ int32_t NativeEngineState::commitWord() {
             m_prevCollisionRawLen = 0;
 
             clearWordState();
+            if (m_pendingBoundaryCp >= 0x20u && m_pendingBoundaryCp != 0x7Fu &&
+                savedMacroRawLen > 0 && expandedUtf8 != undoKeyUtf8) {
+                m_macroUndoArmed = true;
+                for (int i = 0; i < savedMacroRawLen; ++i) {
+                    m_macroUndoRaw[i] = savedMacroRaw[i];
+                }
+                m_macroUndoRaw[savedMacroRawLen] = 0;
+                m_macroUndoRawLen = savedMacroRawLen;
+#if defined(_WIN32)
+                m_macroUndoDeleteUnits = expUtf16Units + ((m_pendingBoundaryCp > 0xFFFFu) ? 2 : 1);
+#else
+                m_macroUndoDeleteUnits = static_cast<int32_t>(expWideLen) + 1;
+#endif
+            }
             m_lastBackspaces = macroBs;
             m_lastCommitDiffBackspaces = macroDiffBs;
             m_lastIsOverride = true;
@@ -7839,6 +7902,12 @@ VIELOTUS_CAPI_EXPORT int32_t vielotus_feed_backspace(void *session) {
         return act;
     }
     if (s->impl.m_displayedLen == 0) {
+        if (s->impl.m_macroUndoArmed) {
+            int32_t act = s->impl.feedBackspace();
+            s->lastAction = act;
+            s->syncStrings();
+            return act;
+        }
         if (s->impl.m_inUriSchemeToken) {
             int32_t act = s->impl.feedBackspace();
             s->lastAction = act;

@@ -2,6 +2,22 @@
 // Copyright (c) 2026 Trần Phát Đạt (Steve Dat)
 import Foundation
 
+/// Single-shot undo payload armed immediately after a Vietnamese shorthand macro
+/// expands on an inline printable boundary (Space or punctuation, never Enter/Tab).
+public struct PendingMacroUndo: Equatable, Sendable {
+    public let rawKey: String
+    public let expandedText: String
+    public let boundary: String
+
+    public init(rawKey: String, expandedText: String, boundary: String) {
+        self.rawKey = rawKey
+        self.expandedText = expandedText
+        self.boundary = boundary
+    }
+
+    public var expectedHostSuffix: String { expandedText + boundary }
+}
+
 /// Action to be taken by the Client (UI or Test Harness) after processing a key.
 @frozen public enum SessionAction: Equatable {
     case passThrough             // Key wasn't handled, let system handle it
@@ -89,6 +105,7 @@ public class InputSessionManager {
     public var activeDotPrefix: (raw: String, rendered: String)? = nil
     public var pendingSpacePrefix: (raw: String, rendered: String)? = nil
     public var activeSpacePrefix: (raw: String, rendered: String)? = nil
+    public private(set) var pendingMacroUndo: PendingMacroUndo? = nil
     private var isInternalTechDelimiterUpdate: Bool = false
     private var precededByDigitOnly: Bool = false
     public var precededByTechnicalDelimiter: Bool = false {
@@ -398,6 +415,7 @@ public class InputSessionManager {
         activeDotPrefix = nil
         pendingSpacePrefix = nil
         activeSpacePrefix = nil
+        pendingMacroUndo = nil
         precededByTechnicalDelimiter = false
         precededByLeadingSlash = false
         resetUriSchemeStateUnlocked()
@@ -410,8 +428,23 @@ public class InputSessionManager {
         sessionLock.lock()
         defer { sessionLock.unlock() }
         engine.clearHistory()
+        pendingMacroUndo = nil
         canRearmSpaceAfterEmptyBackspace = false
         editCaretBack = Self.caretDisarmed
+    }
+
+    public func clearPendingMacroUndo() {
+        sessionLock.lock()
+        defer { sessionLock.unlock() }
+        pendingMacroUndo = nil
+    }
+
+    public func consumePendingMacroUndo() -> PendingMacroUndo? {
+        sessionLock.lock()
+        defer { sessionLock.unlock() }
+        let undo = pendingMacroUndo
+        pendingMacroUndo = nil
+        return undo
     }
 
     public func stepCaretBack() {
@@ -422,6 +455,7 @@ public class InputSessionManager {
         activeDotPrefix = nil
         pendingSpacePrefix = nil
         activeSpacePrefix = nil
+        pendingMacroUndo = nil
         precededByTechnicalDelimiter = false
         precededByLeadingSlash = false
         resetUriSchemeStateUnlocked()
@@ -449,6 +483,7 @@ public class InputSessionManager {
         canRearmSpaceAfterEmptyBackspace = false
         pendingDotPrefix = nil
         activeDotPrefix = nil
+        pendingMacroUndo = nil
         precededByTechnicalDelimiter = false
         precededByLeadingSlash = false
         resetUriSchemeStateUnlocked()
@@ -478,6 +513,7 @@ public class InputSessionManager {
         canRearmSpaceAfterEmptyBackspace = false
         pendingDotPrefix = nil
         activeDotPrefix = nil
+        pendingMacroUndo = nil
         precededByTechnicalDelimiter = false
         precededByLeadingSlash = false
         resetUriSchemeStateUnlocked()
@@ -815,6 +851,7 @@ public class InputSessionManager {
     public func handleCharacter(_ char: Character) -> SessionAction {
         sessionLock.lock()
         defer { sessionLock.unlock() }
+        pendingMacroUndo = nil
         if inUriSchemeToken {
             if char == " " || char == "\t" || char.isNewline {
                 resetUriSchemeStateUnlocked()
@@ -2639,6 +2676,21 @@ public class InputSessionManager {
             activeSpacePrefix = nil
             precededByTechnicalDelimiter = false
             precededByLeadingSlash = false
+            if let undo = pendingMacroUndo {
+                pendingMacroUndo = nil
+                let expandedTokens = undo.expandedText.split(whereSeparator: \.isWhitespace).count
+                for _ in 0..<max(1, expandedTokens) {
+                    if !recentWords.isEmpty {
+                        recentWords.removeLast()
+                    }
+                }
+                hasVietnameseInputEvidence = recentWords.contains(where: { Self.containsVietnameseWord($0) })
+                syncContextFromRecentWords()
+                engine.clearHistory()
+                editCaretBack = Self.caretDisarmed
+                sessionGeneration &+= 1
+                return .replace(backspaces: undo.expectedHostSuffix.utf16.count, text: undo.rawKey)
+            }
             // Idle backspace: only a single boundary deletion (editCaretBack == -1) arms post-commit editing
             if editCaretBack == -1 {
                 editCaretBack = 0
@@ -2802,8 +2854,17 @@ public class InputSessionManager {
         let activeMacro = suppressMacro ? nil : (macroEngine ?? (self.macroEnabled ? self.macroEngine : nil))
         let macroLanguage: MacroLanguage = macroLanguageOverride ?? (engine.literalOverrideEnabled ? .english : .vietnamese)
         let candidateKey = rawWord.isEmpty ? output : rawWord
-        let expansion = activeMacro?.lookup(word: candidateKey, language: macroLanguage)
-            ?? (output != candidateKey ? activeMacro?.lookup(word: output, language: macroLanguage) : nil)
+        let matchedMacroPair: (key: String, value: String)? = {
+            if let exp = activeMacro?.lookup(word: candidateKey, language: macroLanguage) {
+                return (candidateKey, exp)
+            }
+            if output != candidateKey, let exp = activeMacro?.lookup(word: output, language: macroLanguage) {
+                return (output, exp)
+            }
+            return nil
+        }()
+        let expansion = matchedMacroPair?.value
+        var didExpandMacro = false
         
         // Code delimiter protection (e.g. cfung() -> cfung() without preceding space)
         let isCodeBoundary = smartBilingualEnabled && boundaryChar != nil && "([{".contains(boundaryChar!) &&
@@ -2819,6 +2880,7 @@ public class InputSessionManager {
         } else if let expansion = expansion {
             finalWord = expansion
             isOverride = true
+            didExpandMacro = true
         } else if isCodeBoundary && !rawWord.isEmpty && rawWord.lowercased() != commitRenderedForArbitration.lowercased() {
             finalWord = rawWord
             isOverride = true
@@ -2911,6 +2973,16 @@ public class InputSessionManager {
             pendingSpacePrefix = nil
         }
         engine.commitWord(raw: savedRaw, rendered: finalWord)
+        if didExpandMacro,
+           let matched = matchedMacroPair,
+           let b = boundaryChar,
+           !b.isNewline && b != "\t",
+           !matched.key.isEmpty,
+           matched.value != matched.key {
+            pendingMacroUndo = PendingMacroUndo(rawKey: matched.key, expandedText: matched.value, boundary: String(b))
+        } else {
+            pendingMacroUndo = nil
+        }
         composingWord = ""
         rawWord = ""
         hasExplicitAccentSelection = false

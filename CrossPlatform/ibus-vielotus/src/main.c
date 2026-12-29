@@ -2679,6 +2679,37 @@ static int run_self_test(void) {
         g_string_free(sc.buf, TRUE);
     }
 
+    /* Vietnamese 1-key Backspace macro undo (works in both DFSG and full builds) */
+    {
+        vl_env_config_t macro_cfg = cfg;
+        strcpy(macro_cfg.typing_language, "vi");
+        macro_cfg.macro_enabled = true;
+        macro_cfg.smart_bilingual = false;
+        apply_test_env_cfg(&st, &macro_cfg);
+
+        TestScreen sc = { .buf = g_string_new(NULL) };
+        const vl_direct_sink_t sink = { test_sink_commit, test_sink_delete_and_commit };
+        vl_direct_core_reset(&st);
+        for (const char *p = "dc "; *p; p++) {
+            if (!vl_direct_core_process_key(&st, (uint32_t)(unsigned char)*p, (uint32_t)(unsigned char)*p, false, &sink, &sc, false)) {
+                g_string_append_c(sc.buf, *p);
+            }
+        }
+        bool vn_exp_ok = (strcmp(sc.buf->str, "được ") == 0);
+        bool vn_undo_ok = vl_direct_core_process_key(&st, VL_KEY_BACKSPACE, 0, false, &sink, &sc, false) &&
+                          (strcmp(sc.buf->str, "dc") == 0);
+        bool next_sp_consumed = vl_direct_core_process_key(&st, ' ', ' ', false, &sink, &sc, false);
+        if (!next_sp_consumed) g_string_append_c(sc.buf, ' ');
+        bool vn_noloop_ok = !next_sp_consumed && (strcmp(sc.buf->str, "dc ") == 0);
+        if (!vn_exp_ok || !vn_undo_ok || !vn_noloop_ok) {
+            fprintf(stderr, "[FAIL] VN 1-BS Macro Undo failed: exp=%d undo=%d noloop=%d buf=\"%s\"\n",
+                    vn_exp_ok, vn_undo_ok, vn_noloop_ok, sc.buf->str);
+            ok = false;
+        }
+        g_string_free(sc.buf, TRUE);
+        apply_test_env_cfg(&st, &cfg);
+    }
+
     if (has_global_latin) {
         TestScreen sc = { .buf = g_string_new(NULL) };
         const vl_direct_sink_t sink = { test_sink_commit, test_sink_delete_and_commit };
