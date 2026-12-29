@@ -422,6 +422,51 @@ final class TraceUtilitiesTests: XCTestCase {
         XCTAssertEqual(ceilingGate.evaluate(isFinishedLaunching: false, elapsedSeconds: 1.50), .alreadyStarted)
     }
 
+    func testClipboardCharsetNineModeParity() {
+        // Supported mode parity with WindowsNativeEngine::supportedClipboardModes
+        XCTAssertEqual(ClipboardCharsetMode.supportedModes(forLanguageCode: "vi").count, 9)
+        XCTAssertEqual(ClipboardCharsetMode.supportedModes(forLanguageCode: "fr").count, 5)
+        XCTAssertEqual(ClipboardCharsetMode.supportedModes(forLanguageCode: "en").count, 3)
+
+        // CLI parser aliases
+        XCTAssertEqual(ClipboardCharsetMode.parseCLI("nfd"), .nfdToNFC)
+        XCTAssertEqual(ClipboardCharsetMode.parseCLI("tcvn3"), .tcvn3ToUnicode)
+        XCTAssertEqual(ClipboardCharsetMode.parseCLI("vni"), .vniWindowsToUnicode)
+        XCTAssertEqual(ClipboardCharsetMode.parseCLI("strip"), .stripDiacritics)
+        XCTAssertEqual(ClipboardCharsetMode.parseCLI("upper"), .uppercase)
+        XCTAssertEqual(ClipboardCharsetMode.parseCLI("lower"), .lowercase)
+        XCTAssertEqual(ClipboardCharsetMode.parseCLI("title"), .titleCase)
+        XCTAssertEqual(ClipboardCharsetMode.parseCLI("to-tcvn3"), .unicodeToTcvn3)
+        XCTAssertEqual(ClipboardCharsetMode.parseCLI("to-vni"), .unicodeToVniWindows)
+        XCTAssertNil(ClipboardCharsetMode.parseCLI("invalid_mode"))
+
+        // Strip diacritics (Vietnamese + German/French/Spanish)
+        XCTAssertEqual(
+            ClipboardCharsetConverter.convert("Tiếng Việt — Đắk Lắk, Straße, Cœur, Español", mode: .stripDiacritics),
+            "Tieng Viet — Dak Lak, Strasse, Coeur, Espanol"
+        )
+
+        // Case conversion (UPPER / lower / Title Case)
+        XCTAssertEqual(ClipboardCharsetConverter.convert("tiếng VIỆT đắk lắk 2026", mode: .uppercase), "TIẾNG VIỆT ĐẮK LẮK 2026")
+        XCTAssertEqual(ClipboardCharsetConverter.convert("TIẾNG VIỆT ĐẮK LẮK 2026", mode: .lowercase), "tiếng việt đắk lắk 2026")
+        XCTAssertEqual(ClipboardCharsetConverter.convert("tiếng VIỆT đắk-lắk 2026", mode: .titleCase), "Tiếng Việt Đắk-Lắk 2026")
+
+        // Round-trip Unicode -> TCVN3 -> Unicode
+        let sample = "Tiếng Việt Nam 2026 — Đắk Lắk, Phở Hà Nội, Xã hội"
+        let encodedTcvn3 = ClipboardCharsetConverter.convert(sample, mode: .unicodeToTcvn3)
+        XCTAssertNotEqual(encodedTcvn3, sample)
+        XCTAssertEqual(ClipboardCharsetConverter.convert(encodedTcvn3, mode: .tcvn3ToUnicode), sample)
+
+        // Round-trip Unicode -> VNI Windows -> Unicode (mixed case + ALL CAPS)
+        let encodedVni = ClipboardCharsetConverter.convert(sample, mode: .unicodeToVniWindows)
+        XCTAssertNotEqual(encodedVni, sample)
+        XCTAssertEqual(ClipboardCharsetConverter.convert(encodedVni, mode: .vniWindowsToUnicode), sample)
+
+        let upperSample = "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM — ĐẮK LẮK"
+        let encodedVniUpper = ClipboardCharsetConverter.convert(upperSample, mode: .unicodeToVniWindows)
+        XCTAssertEqual(ClipboardCharsetConverter.convert(encodedVniUpper, mode: .vniWindowsToUnicode), upperSample)
+    }
+
     func testMultiLayoutOverrideAndShortcutClassification() {
         // Non-VN layouts (JIS, German, French, UK, Dvorak, Colemak, ABC) must be preserved by default
         for preservedID in [

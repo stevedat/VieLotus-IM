@@ -201,6 +201,26 @@ private func runVieLotusIMMain() -> Never {
         exit(0)
     }
 
+    if let clipIdx = CommandLine.arguments.firstIndex(of: "--convert-clipboard") {
+        let modeArg = (clipIdx + 1 < CommandLine.arguments.count && !CommandLine.arguments[clipIdx + 1].hasPrefix("-"))
+            ? CommandLine.arguments[clipIdx + 1]
+            : "nfd"
+        guard let mode = ClipboardCharsetMode.parseCLI(modeArg) else {
+            FileHandle.standardError.write(Data("Usage: VieLotusIM --convert-clipboard <nfd|tcvn3|vni|strip|upper|lower|title|to-tcvn3|to-vni>\n".utf8))
+            exit(2)
+        }
+        let pasteboard = NSPasteboard.general
+        guard let currentText = pasteboard.string(forType: .string), !currentText.isEmpty else {
+            exit(0)
+        }
+        let converted = ClipboardCharsetConverter.convert(currentText, mode: mode)
+        if !converted.utf16.elementsEqual(currentText.utf16) {
+            pasteboard.clearContents()
+            pasteboard.setString(converted, forType: .string)
+        }
+        exit(0)
+    }
+
     let explicitOnboarding = CommandLine.arguments.contains("--onboarding")
         || UserDefaults.standard.bool(forKey: "showOnboarding")
     let initialStep: OnboardingStep = {

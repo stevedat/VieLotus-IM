@@ -36,8 +36,8 @@ Explicitly refresh IBus component cache and repair duplicate VieLotus entries in
 Inspect Wayland/X11 session variables, running IBus/Fcitx5 daemons, dynamic library linkage (\fBldd \-r\fR),
 packaging channel, and user configuration files. Pass \fB\-\-fix\fR to repair input source registration before reporting.
 .TP
-\fB\-\-convert\-clipboard\fR <\fInfd|tcvn3|vni\fR>
-Convert clipboard text to Unicode NFC according to the active typing language (NFD->NFC, TCVN3, or VNI Windows for Vietnamese; NFD->NFC for ES/PT/FR/DE/IT).
+\fB\-\-convert\-clipboard\fR <\fInfd|tcvn3|vni|strip|upper|lower|title|to-tcvn3|to-vni\fR>
+Convert clipboard text according to the active typing language (all 9 modes for Vietnamese: NFD->NFC, TCVN3<->Unicode, VNI Windows<->Unicode, Strip Diacritics, UPPER/lower/Title Case; 5 modes for ES/PT/FR/DE/IT; 3 case modes for EN/ID).
 .TP
 \fB\-\-import\-senviet\fR <\fIfile.senviet.json\fR> [\fB\-\-replace\fR]
 Import portable shortcuts from a \fB.senviet.json\fR sync package (merges by default; pass \fB\-\-replace\fR to overwrite).

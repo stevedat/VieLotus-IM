@@ -120,14 +120,7 @@ enum DesktopTypingLanguage: String, CaseIterable, Identifiable, Sendable {
     }
 
     var supportedClipboardCharsetModes: [ClipboardCharsetMode] {
-        switch self {
-        case .vietnamese:
-            return [.nfdToNFC, .tcvn3ToUnicode, .vniWindowsToUnicode]
-        case .spanish, .portuguese, .french, .german, .italian:
-            return [.nfdToNFC]
-        case .english, .indonesian:
-            return []
-        }
+        ClipboardCharsetMode.supportedModes(forLanguageCode: rawValue)
     }
 
     var latinLanguage: DesktopLatinLanguage? {

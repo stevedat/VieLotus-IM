@@ -2559,15 +2559,22 @@ def enabled_languages_list(raw_csv=None, active_lang=None):
 def supported_clipboard_modes(typing_lang=None):
     lang = normalize_typing_language(cfg.get("TYPING_LANGUAGE", "vi") if typing_lang is None else typing_lang)
     if lang == "vi":
-        return ("nfd", "tcvn3", "vni")
+        return ("nfd", "tcvn3", "vni", "strip", "upper", "lower", "title", "to-tcvn3", "to-vni")
     if lang in ("es", "pt", "fr", "de", "it"):
-        return ("nfd",)
+        return ("nfd", "strip", "upper", "lower", "title")
+    if lang in ("en", "id"):
+        return ("upper", "lower", "title")
     return ()
 
 def normalize_nfc_text(text):
     if not text:
         return text
-    fixed = text.replace("d\u0335", "\u0111").replace("D\u0335", "\u0110")
+    fixed = (
+        text.replace("d\u0335", "\u0111")
+            .replace("d\u0336", "\u0111")
+            .replace("D\u0335", "\u0110")
+            .replace("D\u0336", "\u0110")
+    )
     return unicodedata.normalize("NFC", fixed)
 
 _TCVN3_DEDICATED_UPPER = {
@@ -2701,6 +2708,88 @@ def vni_windows_to_unicode(text):
         i += 1
     return normalize_nfc_text("".join(out))
 
+_STRIP_SPECIAL = {
+    "\u0111": "d", "\u0110": "D",
+    "\u00DF": "ss", "\u0152": "OE", "\u0153": "oe",
+    "\u00F8": "o", "\u00D8": "O", "\u0142": "l", "\u0141": "L",
+}
+
+def strip_diacritics_text(text):
+    if not text:
+        return text
+    nfc = normalize_nfc_text(text)
+    out = []
+    for ch in nfc:
+        if ch in _STRIP_SPECIAL:
+            out.append(_STRIP_SPECIAL[ch])
+        else:
+            for dch in unicodedata.normalize("NFD", ch):
+                if unicodedata.category(dch) == "Mn" or (0x0300 <= ord(dch) <= 0x036F):
+                    continue
+                out.append(dch)
+    return "".join(out)
+
+def title_case_text(text):
+    if not text:
+        return text
+    nfc = normalize_nfc_text(text)
+    out = []
+    in_word = False
+    for ch in nfc:
+        if ch.isalnum():
+            out.append(ch.lower() if in_word else ch.upper())
+            in_word = True
+        else:
+            out.append(ch)
+            in_word = False
+    return "".join(out)
+
+_UNI_TO_TCVN3 = {}
+for _d in (_TCVN3_DEDICATED_UPPER, _TCVN3_DEDICATED_LOWER, _TCVN3_ACCENTED_LOWER):
+    for _b, _u in _d.items():
+        _UNI_TO_TCVN3[_u] = chr(_b)
+
+def unicode_to_tcvn3(text):
+    if not text:
+        return text
+    nfc = normalize_nfc_text(text)
+    out = []
+    for ch in nfc:
+        if ch in _UNI_TO_TCVN3:
+            out.append(_UNI_TO_TCVN3[ch])
+        else:
+            lo = ch.lower()
+            out.append(_UNI_TO_TCVN3.get(lo, ch) if lo != ch else ch)
+    return "".join(out)
+
+_UNI_TO_VNI1 = {_u: chr(_b) for _b, _u in _VNI_1BYTE_TABLE.items()}
+_UNI_TO_VNI2_LO = {
+    _u: (_base, _mod)
+    for (_base, _mod), _u in _VNI_2BYTE_TABLE.items()
+    if _u != "\u1EF5"
+}
+
+def unicode_to_vni_windows(text):
+    if not text:
+        return text
+    nfc = normalize_nfc_text(text)
+    out = []
+    for ch in nfc:
+        if ch in _UNI_TO_VNI1:
+            out.append(_UNI_TO_VNI1[ch])
+            continue
+        lo = ch.lower()
+        is_up = (lo != ch)
+        pair = _UNI_TO_VNI2_LO.get(lo)
+        if pair is not None:
+            b_ch, m_cp = pair
+            out_b = b_ch.upper() if is_up else b_ch
+            out_m = chr(m_cp - 0x20) if is_up else chr(m_cp)
+            out.append(out_b + out_m)
+        else:
+            out.append(ch)
+    return "".join(out)
+
 def convert_clipboard_text(text, mode, typing_lang=None):
     if mode not in supported_clipboard_modes(typing_lang):
         return None
@@ -2710,6 +2799,18 @@ def convert_clipboard_text(text, mode, typing_lang=None):
         return tcvn3_to_unicode(text)
     if mode == "vni":
         return vni_windows_to_unicode(text)
+    if mode == "strip":
+        return strip_diacritics_text(text)
+    if mode == "upper":
+        return normalize_nfc_text(text).upper()
+    if mode == "lower":
+        return normalize_nfc_text(text).lower()
+    if mode == "title":
+        return title_case_text(text)
+    if mode == "to-tcvn3":
+        return unicode_to_tcvn3(text)
+    if mode == "to-vni":
+        return unicode_to_vni_windows(text)
     return None
 
 def reload_cfg_from_disk():
@@ -8108,6 +8209,12 @@ def on_clip_conv_clicked(widget):
         "nfd": tr("Chuẩn hoá NFD → NFC Unicode", "Fix NFD → NFC Unicode"),
         "tcvn3": tr("Chuyển TCVN3 (ABC) → Unicode", "Convert TCVN3 (ABC) → Unicode"),
         "vni": tr("Chuyển VNI Windows → Unicode", "Convert VNI Windows → Unicode"),
+        "strip": tr("Loại bỏ dấu (Strip Diacritics)", "Strip Diacritics"),
+        "upper": tr("CHỮ HOA (UPPERCASE)", "UPPERCASE"),
+        "lower": tr("chữ thường (lowercase)", "lowercase"),
+        "title": tr("Viết Hoa Đầu Từ (Title Case)", "Title Case"),
+        "to-tcvn3": tr("Chuyển Unicode → TCVN3 (ABC)", "Convert Unicode → TCVN3 (ABC)"),
+        "to-vni": tr("Chuyển Unicode → VNI Windows", "Convert Unicode → VNI Windows"),
     }
     menu = Gtk.Menu()
     for m in modes:
@@ -11825,19 +11932,31 @@ case "${1:-}" in
         load_config
         CLIP_MODE="${2:-nfd}"
         case "${CLIP_MODE}" in
-            nfd|tcvn3|vni) ;;
+            nfd|tcvn3|vni|strip|upper|lower|title|to-tcvn3|to-vni) ;;
             *)
-                echo "Usage: vielotus-settings --convert-clipboard <nfd|tcvn3|vni>" >&2
+                echo "Usage: vielotus-settings --convert-clipboard <nfd|tcvn3|vni|strip|upper|lower|title|to-tcvn3|to-vni>" >&2
                 exit 1
                 ;;
         esac
         case "${TYPING_LANGUAGE}" in
             vi) ;;
             es|pt|fr|de|it)
-                if [ "${CLIP_MODE}" != "nfd" ]; then
-                    echo "Error: Clipboard mode '${CLIP_MODE}' is only available for Vietnamese; active language '${TYPING_LANGUAGE}' supports 'nfd' only." >&2
-                    exit 2
-                fi
+                case "${CLIP_MODE}" in
+                    nfd|strip|upper|lower|title) ;;
+                    *)
+                        echo "Error: Clipboard mode '${CLIP_MODE}' is only available for Vietnamese; active language '${TYPING_LANGUAGE}' supports 'nfd|strip|upper|lower|title'." >&2
+                        exit 2
+                        ;;
+                esac
+                ;;
+            en|id)
+                case "${CLIP_MODE}" in
+                    upper|lower|title) ;;
+                    *)
+                        echo "Error: Clipboard mode '${CLIP_MODE}' is not available for active language '${TYPING_LANGUAGE}'; supported: 'upper|lower|title'." >&2
+                        exit 2
+                        ;;
+                esac
                 ;;
             *)
                 echo "Error: Clipboard conversion is disabled for active language '${TYPING_LANGUAGE}'." >&2
@@ -11887,7 +12006,7 @@ import sys, unicodedata
 mode = sys.argv[1] if len(sys.argv) > 1 else "nfd"
 in_path = sys.argv[2]
 out_path = sys.argv[3]
-if mode not in ("nfd", "tcvn3", "vni"):
+if mode not in ("nfd", "tcvn3", "vni", "strip", "upper", "lower", "title", "to-tcvn3", "to-vni"):
     sys.stderr.write(f"Error: Unknown clipboard mode {mode!r}.\n")
     sys.exit(1)
 try:
@@ -11898,7 +12017,11 @@ except (UnicodeDecodeError, OSError) as exc:
     sys.exit(1)
 
 def norm_nfc(s):
-    return unicodedata.normalize("NFC", s.replace("d\u0335", "\u0111").replace("D\u0335", "\u0110"))
+    return unicodedata.normalize(
+        "NFC",
+        s.replace("d\u0335", "\u0111").replace("d\u0336", "\u0111")
+         .replace("D\u0335", "\u0110").replace("D\u0336", "\u0110")
+    )
 
 _TCVN3_UPPER = {0xA1: "\u0102", 0xA2: "\u00C2", 0xA3: "\u00CA", 0xA4: "\u00D4", 0xA5: "\u01A0", 0xA6: "\u01AF", 0xA7: "\u0110"}
 _TCVN3_LOWER = {0xA8: "\u0103", 0xA9: "\u00E2", 0xAA: "\u00EA", 0xAB: "\u00F4", 0xAC: "\u01A1", 0xAD: "\u01B0", 0xAE: "\u0111"}
@@ -12008,10 +12131,86 @@ def vni_conv(s):
         i += 1
     return norm_nfc("".join(out))
 
+_STRIP_SP = {
+    "\u0111": "d", "\u0110": "D",
+    "\u00DF": "ss", "\u0152": "OE", "\u0153": "oe",
+    "\u00F8": "o", "\u00D8": "O", "\u0142": "l", "\u0141": "L",
+}
+
+def strip_conv(s):
+    out = []
+    for ch in norm_nfc(s):
+        if ch in _STRIP_SP:
+            out.append(_STRIP_SP[ch])
+        else:
+            for dch in unicodedata.normalize("NFD", ch):
+                if unicodedata.category(dch) == "Mn" or (0x0300 <= ord(dch) <= 0x036F):
+                    continue
+                out.append(dch)
+    return "".join(out)
+
+def title_conv(s):
+    out = []
+    in_word = False
+    for ch in norm_nfc(s):
+        if ch.isalnum():
+            out.append(ch.lower() if in_word else ch.upper())
+            in_word = True
+        else:
+            out.append(ch)
+            in_word = False
+    return "".join(out)
+
+_UNI_TCVN3 = {}
+for _d in (_TCVN3_UPPER, _TCVN3_LOWER, _TCVN3_ACC):
+    for _b, _u in _d.items():
+        _UNI_TCVN3[_u] = chr(_b)
+
+def to_tcvn3_conv(s):
+    out = []
+    for ch in norm_nfc(s):
+        if ch in _UNI_TCVN3:
+            out.append(_UNI_TCVN3[ch])
+        else:
+            lo = ch.lower()
+            out.append(_UNI_TCVN3.get(lo, ch) if lo != ch else ch)
+    return "".join(out)
+
+_UNI_VNI1 = {_u: chr(_b) for _b, _u in _VNI1.items()}
+_UNI_VNI2 = {_u: (_b, _m) for (_b, _m), _u in _VNI2.items() if _u != "\u1EF5"}
+
+def to_vni_conv(s):
+    out = []
+    for ch in norm_nfc(s):
+        if ch in _UNI_VNI1:
+            out.append(_UNI_VNI1[ch])
+            continue
+        lo = ch.lower()
+        up = (lo != ch)
+        pair = _UNI_VNI2.get(lo)
+        if pair is not None:
+            b_ch, m_cp = pair
+            out.append((b_ch.upper() if up else b_ch) + (chr(m_cp - 0x20) if up else chr(m_cp)))
+        else:
+            out.append(ch)
+    return "".join(out)
+
 if mode == "tcvn3":
     converted = tcvn3_conv(text)
 elif mode == "vni":
     converted = vni_conv(text)
+elif mode == "strip":
+    converted = strip_conv(text)
+elif mode == "upper":
+    converted = norm_nfc(text).upper()
+elif mode == "lower":
+    converted = norm_nfc(text).lower()
+elif mode == "title":
+    converted = title_conv(text)
+elif mode == "to-tcvn3":
+    converted = to_tcvn3_conv(text)
+elif mode == "to-vni":
+    converted = to_vni_conv(text)
 else:
     converted = norm_nfc(text)
 
@@ -12663,7 +12862,7 @@ if vl_cli_is_en; then
     echo "  • Switch to Telex     : vielotus-settings --telex"
     echo "  • Switch to VNI       : vielotus-settings --vni"
     echo "  • Show current config : vielotus-settings --status"
-    echo "  • Convert clipboard   : vielotus-settings --convert-clipboard <nfd|tcvn3|vni>"
+    echo "  • Convert clipboard   : vielotus-settings --convert-clipboard <nfd|tcvn3|vni|strip|upper|lower|title|to-tcvn3|to-vni>"
     echo "  • Import sync file    : vielotus-settings --import-senviet <file.json>"
     echo "  • Export sync file    : vielotus-settings --export-senviet <file.json>"
     echo "  • Interactive guide   : vielotus-settings --guide"
@@ -12675,7 +12874,7 @@ else
     echo "  • Chuyển sang Telex   : vielotus-settings --telex"
     echo "  • Chuyển sang VNI     : vielotus-settings --vni"
     echo "  • Kiểm tra cấu hình   : vielotus-settings --status"
-    echo "  • Chuyển mã Clipboard : vielotus-settings --convert-clipboard <nfd|tcvn3|vni>"
+    echo "  • Chuyển mã Clipboard : vielotus-settings --convert-clipboard <nfd|tcvn3|vni|strip|upper|lower|title|to-tcvn3|to-vni>"
     echo "  • Nhập sao lưu        : vielotus-settings --import-senviet <file.json>"
     echo "  • Xuất sao lưu        : vielotus-settings --export-senviet <file.json>"
     echo "  • Hướng dẫn thiết lập : vielotus-settings --guide"

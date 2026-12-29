@@ -6,6 +6,70 @@ public enum ClipboardCharsetMode: String, CaseIterable, Sendable {
     case nfdToNFC = "nfd_to_nfc"
     case tcvn3ToUnicode = "tcvn3_to_unicode"
     case vniWindowsToUnicode = "vni_windows_to_unicode"
+    case stripDiacritics = "strip_diacritics"
+    case uppercase = "uppercase"
+    case lowercase = "lowercase"
+    case titleCase = "title_case"
+    case unicodeToTcvn3 = "unicode_to_tcvn3"
+    case unicodeToVniWindows = "unicode_to_vni_windows"
+
+    public var cliName: String {
+        switch self {
+        case .nfdToNFC: return "nfd"
+        case .tcvn3ToUnicode: return "tcvn3"
+        case .vniWindowsToUnicode: return "vni"
+        case .stripDiacritics: return "strip"
+        case .uppercase: return "upper"
+        case .lowercase: return "lower"
+        case .titleCase: return "title"
+        case .unicodeToTcvn3: return "to-tcvn3"
+        case .unicodeToVniWindows: return "to-vni"
+        }
+    }
+
+    public static func parseCLI(_ raw: String) -> ClipboardCharsetMode? {
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch key {
+        case "nfd", "nfc", "nfd_to_nfc", "nfd-to-nfc", "auto":
+            return .nfdToNFC
+        case "tcvn3", "tcvn3_to_unicode", "tcvn3-to-unicode":
+            return .tcvn3ToUnicode
+        case "vni", "vni_windows_to_unicode", "vni-to-unicode":
+            return .vniWindowsToUnicode
+        case "strip", "strip_diacritics", "strip-diacritics", "remove-diacritics":
+            return .stripDiacritics
+        case "upper", "uppercase":
+            return .uppercase
+        case "lower", "lowercase":
+            return .lowercase
+        case "title", "title_case", "title-case":
+            return .titleCase
+        case "to-tcvn3", "to_tcvn3", "unicode_to_tcvn3", "unicode-to-tcvn3":
+            return .unicodeToTcvn3
+        case "to-vni", "to_vni", "unicode_to_vni_windows", "unicode-to-vni":
+            return .unicodeToVniWindows
+        default:
+            return nil
+        }
+    }
+
+    /// Mirrors `WindowsNativeEngine::supportedClipboardModes(TypingLanguage)` across all desktop OSes.
+    public static func supportedModes(forLanguageCode code: String) -> [ClipboardCharsetMode] {
+        switch code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "vi":
+            return [
+                .nfdToNFC, .tcvn3ToUnicode, .vniWindowsToUnicode,
+                .stripDiacritics, .uppercase, .lowercase, .titleCase,
+                .unicodeToTcvn3, .unicodeToVniWindows,
+            ]
+        case "es", "pt", "fr", "de", "it":
+            return [.nfdToNFC, .stripDiacritics, .uppercase, .lowercase, .titleCase]
+        case "en", "id":
+            return [.uppercase, .lowercase, .titleCase]
+        default:
+            return []
+        }
+    }
 
     public var menuTitle: String {
         switch self {
@@ -15,6 +79,18 @@ public enum ClipboardCharsetMode: String, CaseIterable, Sendable {
             return "TCVN3 (ABC) → Unicode"
         case .vniWindowsToUnicode:
             return "VNI Windows → Unicode"
+        case .stripDiacritics:
+            return "Loại bỏ dấu (Strip Diacritics)"
+        case .uppercase:
+            return "CHỮ HOA (UPPERCASE)"
+        case .lowercase:
+            return "chữ thường (lowercase)"
+        case .titleCase:
+            return "Viết Hoa Đầu Từ (Title Case)"
+        case .unicodeToTcvn3:
+            return "Unicode → TCVN3 (ABC)"
+        case .unicodeToVniWindows:
+            return "Unicode → VNI Windows"
         }
     }
 }
@@ -31,6 +107,18 @@ public enum ClipboardCharsetConverter {
             return tcvn3ToUnicode(text)
         case .vniWindowsToUnicode:
             return vniWindowsToUnicode(text)
+        case .stripDiacritics:
+            return stripDiacritics(text)
+        case .uppercase:
+            return uppercase(text)
+        case .lowercase:
+            return lowercase(text)
+        case .titleCase:
+            return titleCase(text)
+        case .unicodeToTcvn3:
+            return unicodeToTcvn3(text)
+        case .unicodeToVniWindows:
+            return unicodeToVniWindows(text)
         }
     }
 
@@ -455,4 +543,150 @@ public enum ClipboardCharsetConverter {
         0xEE: "\u{1EF5}", // ỵ
         0xCE: "\u{1EF4}"  // Ỵ
     ]
+
+    // MARK: - 4. Strip Diacritics (Vietnamese + European Latin)
+
+    /// Removes diacritics from Vietnamese and European Latin text while preserving case,
+    /// matching `WindowsNativeEngine::convertClipboardUtf8(..., StripDiacritics)`.
+    public static func stripDiacritics(_ text: String) -> String {
+        guard !text.isEmpty else { return text }
+        let nfc = normalizeNFC(text)
+        var out = String()
+        out.reserveCapacity(nfc.utf8.count)
+        for scalar in nfc.unicodeScalars {
+            switch scalar.value {
+            case 0x0111: out.append("d")
+            case 0x0110: out.append("D")
+            case 0x00DF: out.append("ss")
+            case 0x0152: out.append("OE")
+            case 0x0153: out.append("oe")
+            case 0x00F8: out.append("o")
+            case 0x00D8: out.append("O")
+            case 0x0142: out.append("l")
+            case 0x0141: out.append("L")
+            default:
+                let decomposed = String(scalar).decomposedStringWithCanonicalMapping
+                for ds in decomposed.unicodeScalars {
+                    if ds.properties.generalCategory == .nonspacingMark ||
+                       (ds.value >= 0x0300 && ds.value <= 0x036F) {
+                        continue
+                    }
+                    out.unicodeScalars.append(ds)
+                }
+            }
+        }
+        return out
+    }
+
+    // MARK: - 5/6/7. Case Conversion (UPPER / lower / Title Case)
+
+    public static func uppercase(_ text: String) -> String {
+        guard !text.isEmpty else { return text }
+        return normalizeNFC(text).uppercased()
+    }
+
+    public static func lowercase(_ text: String) -> String {
+        guard !text.isEmpty else { return text }
+        return normalizeNFC(text).lowercased()
+    }
+
+    /// Converts text to Title Case matching `WindowsNativeEngine::convertCaseUtf8(..., 6)`.
+    public static func titleCase(_ text: String) -> String {
+        guard !text.isEmpty else { return text }
+        let nfc = normalizeNFC(text)
+        var out = String()
+        out.reserveCapacity(nfc.utf8.count + 8)
+        var inWord = false
+        for ch in nfc {
+            let isWordChar = ch.isLetter || ch.isNumber
+            if isWordChar {
+                out.append(inWord ? String(ch).lowercased() : String(ch).uppercased())
+                inWord = true
+            } else {
+                out.append(ch)
+                inWord = false
+            }
+        }
+        return out
+    }
+
+    // MARK: - 8. Unicode NFC -> TCVN3 (ABC / .VnTime)
+
+    private static let unicodeToTcvn3Map: [UInt32: UnicodeScalar] = {
+        var inv: [UInt32: UnicodeScalar] = [:]
+        for (byteVal, uniScalar) in tcvn3ScalarMap {
+            guard let outScalar = UnicodeScalar(byteVal) else { continue }
+            inv[uniScalar.value] = outScalar
+        }
+        return inv
+    }()
+
+    public static func unicodeToTcvn3(_ text: String) -> String {
+        guard !text.isEmpty else { return text }
+        let nfc = normalizeNFC(text)
+        var out = String()
+        out.reserveCapacity(nfc.utf8.count * 2)
+        for scalar in nfc.unicodeScalars {
+            if let exact = unicodeToTcvn3Map[scalar.value] {
+                out.unicodeScalars.append(exact)
+            } else if let lowerFirst = String(scalar).lowercased().unicodeScalars.first,
+                      lowerFirst.value != scalar.value,
+                      let lowerMapped = unicodeToTcvn3Map[lowerFirst.value] {
+                // TCVN3 encodes accented vowels in shared single-byte lowercase slots
+                out.unicodeScalars.append(lowerMapped)
+            } else {
+                out.unicodeScalars.append(scalar)
+            }
+        }
+        return out
+    }
+
+    // MARK: - 9. Unicode NFC -> VNI Windows
+
+    private static let unicodeToVni1ByteMap: [UInt32: UnicodeScalar] = {
+        var inv: [UInt32: UnicodeScalar] = [:]
+        for (byteVal, uniScalar) in vni1ByteMap {
+            guard let outScalar = UnicodeScalar(byteVal) else { continue }
+            inv[uniScalar.value] = outScalar
+        }
+        return inv
+    }()
+
+    private static let unicodeToVni2ByteLowerMap: [UInt32: (base: UInt32, mod: UInt32)] = {
+        var inv: [UInt32: (base: UInt32, mod: UInt32)] = [:]
+        for (packedKey, uniScalar) in vniLowerPairMap {
+            // Skip 2-byte fallback for ỵ (primary is 1-byte 0xEE handled by unicodeToVni1ByteMap)
+            if uniScalar.value == 0x1EF5 { continue }
+            inv[uniScalar.value] = (base: packedKey >> 8, mod: packedKey & 0xFF)
+        }
+        return inv
+    }()
+
+    public static func unicodeToVniWindows(_ text: String) -> String {
+        guard !text.isEmpty else { return text }
+        let nfc = normalizeNFC(text)
+        var out = String()
+        out.reserveCapacity(nfc.utf8.count * 3)
+        for scalar in nfc.unicodeScalars {
+            if let single = unicodeToVni1ByteMap[scalar.value] {
+                out.unicodeScalars.append(single)
+                continue
+            }
+            let lowerScalar = String(scalar).lowercased().unicodeScalars.first ?? scalar
+            let isUpper = lowerScalar.value != scalar.value
+            if let pair = unicodeToVni2ByteLowerMap[lowerScalar.value] {
+                let outBaseVal: UInt32 = isUpper
+                    ? ((pair.base >= 0x61 && pair.base <= 0x7A) ? (pair.base - 0x20) : (pair.base - 0x20))
+                    : pair.base
+                let outModVal: UInt32 = isUpper ? (pair.mod - 0x20) : pair.mod
+                if let b = UnicodeScalar(outBaseVal), let m = UnicodeScalar(outModVal) {
+                    out.unicodeScalars.append(b)
+                    out.unicodeScalars.append(m)
+                    continue
+                }
+            }
+            out.unicodeScalars.append(scalar)
+        }
+        return out
+    }
 }

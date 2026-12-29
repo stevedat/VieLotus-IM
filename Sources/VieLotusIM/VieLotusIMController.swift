@@ -3999,6 +3999,12 @@ final class VieLotusIMController: IMKInputController {
         case .nfdToNFC: return #selector(convertClipboardNFDToNFC(_:))
         case .tcvn3ToUnicode: return #selector(convertClipboardTCVN3(_:))
         case .vniWindowsToUnicode: return #selector(convertClipboardVNIWindows(_:))
+        case .stripDiacritics: return #selector(convertClipboardStripDiacritics(_:))
+        case .uppercase: return #selector(convertClipboardUppercase(_:))
+        case .lowercase: return #selector(convertClipboardLowercase(_:))
+        case .titleCase: return #selector(convertClipboardTitleCase(_:))
+        case .unicodeToTcvn3: return #selector(convertClipboardUnicodeToTCVN3(_:))
+        case .unicodeToVniWindows: return #selector(convertClipboardUnicodeToVNIWindows(_:))
         }
     }
 
@@ -4147,6 +4153,30 @@ final class VieLotusIMController: IMKInputController {
 
     @objc private func convertClipboardVNIWindows(_ sender: Any?) {
         applyClipboardConversion(mode: .vniWindowsToUnicode)
+    }
+
+    @objc private func convertClipboardStripDiacritics(_ sender: Any?) {
+        applyClipboardConversion(mode: .stripDiacritics)
+    }
+
+    @objc private func convertClipboardUppercase(_ sender: Any?) {
+        applyClipboardConversion(mode: .uppercase)
+    }
+
+    @objc private func convertClipboardLowercase(_ sender: Any?) {
+        applyClipboardConversion(mode: .lowercase)
+    }
+
+    @objc private func convertClipboardTitleCase(_ sender: Any?) {
+        applyClipboardConversion(mode: .titleCase)
+    }
+
+    @objc private func convertClipboardUnicodeToTCVN3(_ sender: Any?) {
+        applyClipboardConversion(mode: .unicodeToTcvn3)
+    }
+
+    @objc private func convertClipboardUnicodeToVNIWindows(_ sender: Any?) {
+        applyClipboardConversion(mode: .unicodeToVniWindows)
     }
 
     @objc private func convertClipboardCharset(_ sender: Any?) {

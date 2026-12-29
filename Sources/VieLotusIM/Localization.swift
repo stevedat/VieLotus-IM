@@ -57,6 +57,18 @@ extension ClipboardCharsetMode {
             return "TCVN3 (ABC) → Unicode"
         case .vniWindowsToUnicode:
             return "VNI Windows → Unicode"
+        case .stripDiacritics:
+            return L10n.tr("Loại bỏ dấu (Strip Diacritics)", "Strip Diacritics")
+        case .uppercase:
+            return L10n.tr("CHỮ HOA (UPPERCASE)", "UPPERCASE")
+        case .lowercase:
+            return L10n.tr("chữ thường (lowercase)", "lowercase")
+        case .titleCase:
+            return L10n.tr("Viết Hoa Đầu Từ (Title Case)", "Title Case")
+        case .unicodeToTcvn3:
+            return "Unicode → TCVN3 (ABC)"
+        case .unicodeToVniWindows:
+            return "Unicode → VNI Windows"
         }
     }
 
@@ -77,6 +89,18 @@ extension ClipboardCharsetMode {
                 "Clipboard: VNI Windows → Unicode",
                 "Clipboard: VNI Windows → Unicode"
             )
+        case .stripDiacritics:
+            return L10n.tr("Clipboard: Loại bỏ dấu", "Clipboard: Strip Diacritics")
+        case .uppercase:
+            return L10n.tr("Clipboard: CHỮ HOA", "Clipboard: UPPERCASE")
+        case .lowercase:
+            return L10n.tr("Clipboard: chữ thường", "Clipboard: lowercase")
+        case .titleCase:
+            return L10n.tr("Clipboard: Viết Hoa Đầu Từ", "Clipboard: Title Case")
+        case .unicodeToTcvn3:
+            return "Clipboard: Unicode → TCVN3"
+        case .unicodeToVniWindows:
+            return "Clipboard: Unicode → VNI Windows"
         }
     }
 }
