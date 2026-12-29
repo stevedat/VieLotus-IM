@@ -156,6 +156,7 @@ jobs:
           cmake --build build-fcitx5
           cmake -B build-ibus -S CrossPlatform/ibus-vielotus -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBEXECDIR=/usr/lib/ibus -DLIBEXECDIR=/usr/lib/ibus -DCMAKE_INSTALL_PREFIX=/usr -DVIELOTUS_LIB_PATH="$PWD/dist/linux/libVieLotusCAPI.so"
           cmake --build build-ibus
+          LD_LIBRARY_PATH="$PWD/build-core:$PWD/dist/linux" ./build-ibus/ibus-engine-vielotus --self-test
           cp build-fcitx5/vielotus.so dist/linux/
           cp build-fcitx5/vielotus.conf dist/linux/
           cp build-ibus/ibus-engine-vielotus dist/linux/
@@ -388,6 +389,7 @@ jobs:
               exit 1
             fi
           done
+          /usr/libexec/ibus-engine-vielotus --self-test
           TMP_FCITX_HOME="$(mktemp -d)"
           mkdir -p "$TMP_FCITX_HOME/.config/fcitx5"
           printf '[Groups/0]\nName=Default\nDefault Layout=us\nDefaultIM=vielotus-vni\n\n[Groups/0/Items/0]\nName=keyboard-us\nLayout=\n\n[Groups/0/Items/1]\nName=vielotus-vni\nLayout=\n\n[GroupOrder]\n0=Default\n' > "$TMP_FCITX_HOME/.config/fcitx5/profile"
@@ -451,6 +453,7 @@ jobs:
               exit 1
             fi
           done
+          /usr/lib/ibus/ibus-engine-vielotus --self-test
 
       - name: Verify C-ABI typing on Arch Linux (/usr/lib/libVieLotusCAPI.so.0)
         run: |

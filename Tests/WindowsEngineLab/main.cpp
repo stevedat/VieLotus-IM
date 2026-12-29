@@ -5697,6 +5697,71 @@ int main(int argc, char **argv) {
         checkP06("literal_lock_bs:dddx_bs2_os", got3 == "d\xC3\xB3", "got=" + got3);
     }
 
+    // Vietnamese 1-key macro undo (cross-platform: runs on Windows MSVC _WIN32 + POSIX macOS/Linux)
+    {
+        WindowsNativeEngine eng;
+        eng.setInputMethod(InputMethod::Telex);
+        eng.setSmartBilingual(false);
+        eng.setMacroEnabled(true);
+        for (char c : std::string("dc")) eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
+        int32_t cAct = eng.feedChar(' ');
+        bool expandedOk = (cAct == static_cast<int32_t>(Action::Commit)) &&
+                          (std::string(eng.getLastTextUtf8()) == "\xC4\x91\xC6\xB0\xE1\xBB\xA3" "c") &&
+                          eng.isComposing() && !eng.hasActiveWord();
+        int32_t uAct = eng.feedBackspace();
+        bool undoOk = (uAct == static_cast<int32_t>(Action::Replace)) &&
+                      (eng.getLastBackspaces() == 5) &&
+                      (std::string(eng.getLastTextUtf8()) == "dc") &&
+                      !eng.isComposing() && !eng.hasActiveWord();
+        // Next Space after undo must pass through without re-expanding "dc"
+        int32_t spAct = eng.feedChar(' ');
+        bool noLoopOk = (spAct == static_cast<int32_t>(Action::PassThrough));
+        // Typing another key right after macro expansion disarms undo
+        for (char c : std::string("dc")) eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
+        (void)eng.feedChar(' ');
+        (void)eng.feedChar('a');
+        (void)eng.feedBackspace(); // deletes 'a'
+        bool disarmedOk = !eng.isComposing();
+        // Newline boundary must NOT arm macro undo
+        for (char c : std::string("dc")) eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
+        (void)eng.feedChar('\n');
+        bool noEnterUndoOk = !eng.isComposing();
+        // commitWord() while idle after macro expansion must disarm m_macroUndoArmed
+        for (char c : std::string("dc")) eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
+        (void)eng.feedChar(' ');
+        bool armedBeforeIdleCommit = eng.isComposing();
+        (void)eng.commitWord();
+        bool disarmedByIdleCommit = armedBeforeIdleCommit && !eng.isComposing();
+
+        // Non-BMP emoji macro expansion & 1-key undo:
+        // _WIN32 (UTF-16 wchar_t) must emit a surrogate pair (expWideLen=5 -> bs=6 UTF-16 units);
+        // POSIX (UTF-32 wchar_t) must emit 1 scalar (expWideLen=4 -> bs=5 Unicode scalars).
+        WindowsNativeEngine::loadMacrosJson("{\"hi\":\"Hi \xF0\x9F\x98\x80\"}");
+        eng.reset();
+        eng.setInputMethod(InputMethod::Telex);
+        eng.setSmartBilingual(false);
+        eng.setMacroEnabled(true);
+        for (char c : std::string("hi")) eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
+        int32_t eAct = eng.feedChar(' ');
+        const std::string emojiOut = eng.getLastTextUtf8();
+        int32_t eUndoAct = eng.feedBackspace();
+        const int32_t expectedEmojiBs = (sizeof(wchar_t) == 2) ? 6 : 5;
+        const int32_t gotEmojiBs = eng.getLastBackspaces();
+        const std::string emojiUndoOut = eng.getLastTextUtf8();
+        WindowsNativeEngine::resetDefaultMacros();
+        bool emojiUndoOk = (eAct == static_cast<int32_t>(Action::Commit)) &&
+                           (emojiOut == "Hi \xF0\x9F\x98\x80") &&
+                           (eUndoAct == static_cast<int32_t>(Action::Replace)) &&
+                           (gotEmojiBs == expectedEmojiBs) &&
+                           (emojiUndoOut == "hi") &&
+                           !eng.isComposing();
+
+        checkP06("win_engine:vn_1key_macro_undo",
+                 expandedOk && undoOk && noLoopOk && disarmedOk && noEnterUndoOk && disarmedByIdleCommit && emojiUndoOk,
+                 "expanded/undo/noLoop/disarm/noEnter/idleCommit/emojiUndo failed (emojiBs=" +
+                     std::to_string(gotEmojiBs) + " expected=" + std::to_string(expectedEmojiBs) + ")");
+    }
+
 #if !defined(_WIN32)
     // Linux direct-commit FSM (fcitx5-vielotus & ibus-vielotus) regression checks:
     // VietTelex #227 (Space+stray+BS2+tone), wingosen #248 (nguoif+Space+BS+w vs down+Space+BS+s),
@@ -5897,46 +5962,8 @@ int main(int argc, char **argv) {
         bool afterCleared = !sc.valid && sc.text == nullptr && sc.cursor_pos == 0 && sc.anchor_pos == 0;
         checkP06("linux_direct:sur_cache_clear_on_passthrough", beforeValid && afterCleared, "sur cache clear failed");
 
-        // Vietnamese 1-key macro undo (Space/comma boundary -> 1 Backspace restores raw key, no re-expansion loop)
+        // Vietnamese 1-key macro undo (Linux zero-underline pipeline: Space/comma boundary -> 1 Backspace restores raw key)
         {
-            // Direct C++ WindowsNativeEngine checks (Windows TSF + C-ABI engine contract)
-            WindowsNativeEngine eng;
-            eng.setInputMethod(InputMethod::Telex);
-            eng.setSmartBilingual(false);
-            eng.setMacroEnabled(true);
-            for (char c : std::string("dc")) eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
-            int32_t cAct = eng.feedChar(' ');
-            bool expandedOk = (cAct == static_cast<int32_t>(Action::Commit)) &&
-                              (std::string(eng.getLastTextUtf8()) == "được") &&
-                              eng.isComposing() && !eng.hasActiveWord();
-            int32_t uAct = eng.feedBackspace();
-            bool undoOk = (uAct == static_cast<int32_t>(Action::Replace)) &&
-                          (eng.getLastBackspaces() == 5) &&
-                          (std::string(eng.getLastTextUtf8()) == "dc") &&
-                          !eng.isComposing() && !eng.hasActiveWord();
-            // Next Space after undo must pass through without re-expanding "dc"
-            int32_t spAct = eng.feedChar(' ');
-            bool noLoopOk = (spAct == static_cast<int32_t>(Action::PassThrough));
-            // Typing another key right after macro expansion disarms undo
-            for (char c : std::string("dc")) eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
-            (void)eng.feedChar(' ');
-            (void)eng.feedChar('a');
-            (void)eng.feedBackspace(); // deletes 'a'
-            bool disarmedOk = !eng.isComposing();
-            // Newline boundary must NOT arm macro undo
-            for (char c : std::string("dc")) eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
-            (void)eng.feedChar('\n');
-            bool noEnterUndoOk = !eng.isComposing();
-            // commitWord() while idle after macro expansion must disarm m_macroUndoArmed
-            for (char c : std::string("dc")) eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
-            (void)eng.feedChar(' ');
-            bool armedBeforeIdleCommit = eng.isComposing();
-            (void)eng.commitWord();
-            bool disarmedByIdleCommit = armedBeforeIdleCommit && !eng.isComposing();
-            checkP06("win_engine:vn_1key_macro_undo",
-                     expandedOk && undoOk && noLoopOk && disarmedOk && noEnterUndoOk && disarmedByIdleCommit,
-                     "expanded/undo/noLoop/disarm/noEnter/idleCommit failed");
-
             // Linux zero-underline pipeline (`vl_direct_core_process_key`) macro undo + match_shadow check
             vielotus_session_t s = vielotus_create_session();
             vielotus_set_smart_bilingual(s, false);

@@ -6612,9 +6612,20 @@ int32_t NativeEngineState::commitWord() {
             bool expHasNonAscii = false;
             for (uint32_t cp : expCps) {
                 const int cpBytes = (cp < 0x80) ? 1 : (cp < 0x800 ? 2 : (cp < 0x10000 ? 3 : 4));
-                if (utf8BytesUsed + cpBytes >= kMaxUtf8Bytes || expWideLen >= kMaxUtf8Bytes - 1) break;
+                const int neededWide = (sizeof(wchar_t) == 2 && cp > 0xFFFFu) ? 2 : 1;
+                if (utf8BytesUsed + cpBytes >= kMaxUtf8Bytes || expWideLen + neededWide >= kMaxUtf8Bytes) break;
                 if (cp > 0x7F) expHasNonAscii = true;
-                expWide[expWideLen++] = static_cast<wchar_t>(cp);
+                if constexpr (sizeof(wchar_t) == 2) {
+                    if (cp > 0xFFFFu) {
+                        const uint32_t v = cp - 0x10000u;
+                        expWide[expWideLen++] = static_cast<wchar_t>(0xD800u + (v >> 10));
+                        expWide[expWideLen++] = static_cast<wchar_t>(0xDC00u + (v & 0x3FFu));
+                    } else {
+                        expWide[expWideLen++] = static_cast<wchar_t>(cp);
+                    }
+                } else {
+                    expWide[expWideLen++] = static_cast<wchar_t>(cp);
+                }
                 utf8BytesUsed += cpBytes;
             }
             expWide[expWideLen] = 0;
@@ -6678,9 +6689,10 @@ int32_t NativeEngineState::commitWord() {
                 }
                 m_macroUndoRaw[savedMacroRawLen] = 0;
                 m_macroUndoRawLen = savedMacroRawLen;
-                // Count rendered expWide units + 1 boundary unit so _WIN32 matches the exact
-                // UTF-16 code units written from expWide (avoiding off-by-one on non-BMP scalars).
-                m_macroUndoDeleteUnits = static_cast<int32_t>(expWideLen) + 1;
+                // Count rendered expWide units + boundary units so _WIN32 matches the exact
+                // UTF-16 code units written from expWide (including surrogate pairs on non-BMP scalars).
+                const int32_t boundaryUnits = (sizeof(wchar_t) == 2 && m_pendingBoundaryCp > 0xFFFFu) ? 2 : 1;
+                m_macroUndoDeleteUnits = static_cast<int32_t>(expWideLen) + boundaryUnits;
             }
             m_lastBackspaces = macroBs;
             m_lastCommitDiffBackspaces = macroDiffBs;
