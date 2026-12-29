@@ -30,13 +30,13 @@ jobs:
       - name: Run Swift tests
         run: swift test
 
-      - name: Run regression benchmark
-        run: |
-          swift run VieLotusCLI --benchmark --json
-          swift run VieLotusCLI --benchmark "<embedded>"
-
       - name: Build Swift source targets
         run: swift build --configuration release
+
+      - name: Run regression benchmark ratchet gate
+        run: |
+          ./scripts/benchmark_ratchet.sh --no-build --runs 3
+          .build/release/VieLotusCLI --benchmark "<embedded>"
 
       - name: Build universal App bundle (VieLotusIM.app)
         run: ./scripts/build_imk.sh "${{ steps.version.outputs.version }}"
@@ -82,7 +82,7 @@ jobs:
         id: version
         run: |
           VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-          echo "version=${VERSION:-2.1.8}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION:-2.1.9}" >> "$GITHUB_OUTPUT"
 
       - name: Install build tools, Fcitx5, and IBus dev dependencies
         run: |
@@ -663,7 +663,7 @@ jobs:
           if ($plist -match '<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>') {
             $version = $Matches[1]
           } else {
-            $version = "2.1.8"
+            $version = "2.1.9"
           }
           ./scripts/build_windows.ps1 -Version $version -Arch all -SkipTests -FetchStoreStub
           $requiredArtifacts = @(

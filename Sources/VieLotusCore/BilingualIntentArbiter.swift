@@ -945,6 +945,7 @@ public struct BilingualIntentArbiter: Sendable {
         "boots": ["đôi", "giày", "mang"],
         "last": ["cắt", "mỗi", "từng"],
         "best": ["hạng", "đứng", "chót"],
+        "turn": ["lùn", "nhỏ"],
         "lost": ["miếng", "tấm", "đệm", "thảm", "lớp", "áo", "quần", "đồ", "giấy", "khăn"],
         "most": ["đi", "nhặt", "lượm", "bòn", "chín", "ăn", "cúi", "mót"],
         "down": ["hoa", "hoa lay", "cây", "củ", "bông", "bó", "cành", "vườn", "luống"],

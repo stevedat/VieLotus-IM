@@ -14,8 +14,8 @@
 
 namespace vielotus_win_updater {
 
-inline constexpr const char *kCurrentAppVersionUtf8 = "2.1.8";
-inline constexpr const wchar_t *kCurrentAppVersionWide = L"2.1.8";
+inline constexpr const char *kCurrentAppVersionUtf8 = "2.1.9";
+inline constexpr const wchar_t *kCurrentAppVersionWide = L"2.1.9";
 
 enum class WinUpdateStatus : int {
     Idle = 0,

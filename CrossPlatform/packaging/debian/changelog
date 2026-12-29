@@ -1,36 +1,44 @@
-vielotus (2.1.8+dfsg-1) unstable; urgency=medium
+vielotus (2.1.9+dfsg-1) unstable; urgency=medium
 
-  * New upstream release 2.1.8 (repacked +dfsg to exclude the optional
+  * New upstream release 2.1.9 (repacked +dfsg to exclude the optional
     global-latin autocorrect tables and prebuilt reference header while
     building with -DVIELOTUS_ENABLE_GLOBAL_LATIN=OFF):
     - C++20 engine (libvielotus0): Pure Vietnamese phonotactic and deferred
       stroke-d (d...d) fixes, Extended Telex w support, language-aware macro
-      lookup, default Smart Bilingual off on fresh profiles, post-Space
-      stray-key re-arming, incomplete-Vietnamese vs restored-English suffix
-      handling, neutral loanword context parity, and additive C-ABI exports.
+      lookup with 1-key Backspace Vietnamese macro undo (disarmed across
+      non-text boundaries), default Smart Bilingual off on fresh profiles,
+      post-Space stray-key re-arming, URI/email/domain protection, VNI
+      trailing-digit parity, neutral loanword context parity, and additive
+      C-ABI exports.
     - IBus & Fcitx5 plugins: canonical Linux App-ID normalizer
       (vl_normalize_linux_app_id), closed-loop Direct-Commit delivery
       verification with cross-cursor Tier-1 adoption and stale surrounding
-      cache invalidation (vl_sur_cache_clear), CLOCK_BOOTTIME guard windows,
-      non-Vietnamese/CJK/European XKB layout preservation, configurable
-      language-switch hotkeys with immediate hot-reload, dynamic GNOME IBus
-      InputMode symbol & transient D-Bus OSD feedback, 1-click Smart Bilingual
-      tray toggles (placed above Telex/VNI for Vietnamese), and bounded
-      per-app language memory (app-languages.conf).
+      cache invalidation (vl_sur_cache_clear), CLOCK_BOOTTIME suspend/resume
+      and stale lock-barrier auto-reset, X11 Compose (Multi_key)
+      commit-before-passthrough, email/numeric field bypass (keeping URL bars
+      active), non-Vietnamese/CJK/European XKB layout preservation,
+      configurable language-switch hotkeys with immediate hot-reload, dynamic
+      GNOME IBus InputMode symbol & transient D-Bus OSD feedback, 1-click
+      Smart Bilingual tray toggles, and bounded per-app language memory
+      (app-languages.conf).
     - Packaging: split architecture-independent vielotus-settings
       (Multi-Arch: foreign, Breaks/Replaces: ibus-vielotus (<< 2.1.5+dfsg-1~))
       with override_dh_auto_{build,install}-{arch,indep} in debian/rules and
       /usr/share/vielotus/distro-package; keep ibus-vielotus and fcitx5-vielotus
       free of direct Python/GTK dependencies and drop IBus cache maintainer
       scripts.
-    - vielotus-settings: refreshed GTK3 UI with UniKey/EVKey .txt macro sync,
-      read-only GNOME XKB/WM and Fcitx5 hotkey conflict warnings, per-app
-      language memory option, scoped --activate (no im-config, environment.d,
-      or kwinrc mutations without --set-default), preservation of explicit
-      VirtualKeyboardEnabled=false, and support for both im-config 1.x (-w)
-      and 0.x (-n) CLI interfaces (dropping obsolete debian/patches).
+    - vielotus-settings: refreshed GTK3 UI with interactive onboarding guide,
+      9-mode clipboard conversion, Vim-compatible --get-lang/--set-lang/
+      --im-select CLI with fail-fast config persistence, UniKey/EVKey .txt
+      macro sync (leftmost delimiter), read-only GNOME/Fcitx5 hotkey conflict
+      warnings, per-app language memory option, scoped --activate (no
+      im-config, environment.d, or kwinrc mutations without --set-default),
+      avoidance of forced QT/GTK_IM_MODULE on Wayland compositors,
+      preservation of explicit VirtualKeyboardEnabled=false, and support for
+      both im-config 1.x (-w) and 0.x (-n) CLI interfaces (dropping obsolete
+      debian/patches).
 
- -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Sat, 26 Dec 2026 13:40:00 +0700
+ -- Trần Phát Đạt (Steve Dat) <ttd1232004@gmail.com>  Tue, 29 Dec 2026 14:00:00 +0700
 
 vielotus (2.0.13-1) unstable; urgency=medium
 

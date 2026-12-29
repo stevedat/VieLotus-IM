@@ -1059,6 +1059,30 @@ def main():
         assert "INPUT_METHOD=vni" in st_poison, f"11 VL_PYTHON fallback failed under poisoned PATH:\n{st_poison}"
         run_settings(script, ["--telex"], poison_env)
 
+    # 12. Mutating CLI flags must fail fast (non-zero + stderr) if XDG_CONFIG_HOME is unwritable/not a directory,
+    #     instead of silently succeeding against an ephemeral temp directory.
+    bad_cfg_file = os.path.join(tmp_root, "not-a-dir")
+    with open(bad_cfg_file, "w", encoding="utf-8") as bf:
+        bf.write("blocker\n")
+    bad_env = {
+        "PATH": env["PATH"],
+        "HOME": os.path.join(tmp_root, "nonexistent-home"),
+        "XDG_CONFIG_HOME": bad_cfg_file,
+        "LC_ALL": "C.UTF-8",
+    }
+    for mut_args in (["--set-lang", "en"], ["--im-select", "en"], ["--im-select", "next"], ["--telex"], ["--vni"]):
+        bad_res = subprocess.run([script, *mut_args], env=bad_env, capture_output=True, text=True)
+        assert bad_res.returncode != 0, (
+            f"12 expected non-zero exit for {mut_args} with unwritable XDG_CONFIG_HOME, got 0 "
+            f"(stdout={bad_res.stdout!r}, stderr={bad_res.stderr!r})"
+        )
+        assert bad_res.stderr.strip(), f"12 expected error message on stderr for {mut_args}"
+    # Read-only --get-lang remains non-crashing
+    ro_res = subprocess.run([script, "--get-lang"], env=bad_env, capture_output=True, text=True)
+    assert ro_res.returncode == 0 and ro_res.stdout.strip() == "vi", (
+        f"12 read-only --get-lang failed under unwritable XDG_CONFIG_HOME: rc={ro_res.returncode} out={ro_res.stdout!r}"
+    )
+
     print("settings-cli: PASS")
 
 

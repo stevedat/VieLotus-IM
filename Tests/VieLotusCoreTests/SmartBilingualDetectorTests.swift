@@ -408,6 +408,63 @@ final class SmartBilingualDetectorTests: XCTestCase {
         XCTAssertTrue(SmartBilingualDetector.isEnglishWord(raw: "rest", context: "the", rendered: "rét"))
     }
 
+    func testEnglishOffInContextAndVietnameseTurnReduplicatives() {
+        func drivePhrase(_ input: String, inlineBilingual: Bool) -> String {
+            let session = InputSessionManager()
+            session.setSmartBilingualEnabled(true)
+            session.inlineBilingualEnabled = inlineBilingual
+            var out = ""
+            for ch in input {
+                if ch == " " {
+                    if session.isComposing {
+                        let act = session.commitWord(smartBilingualEnabled: true, boundaryChar: " ")
+                        if case let .commit(bs, text, isOverride) = act, isOverride {
+                            out.removeLast(min(bs, out.count))
+                            out += text
+                        }
+                    }
+                    out.append(" ")
+                } else {
+                    let act = session.handleCharacter(ch)
+                    switch act {
+                    case let .replace(bs, text):
+                        out.removeLast(min(bs, out.count))
+                        out += text
+                    case let .commit(bs, text, isOverride):
+                        if isOverride {
+                            out.removeLast(min(bs, out.count))
+                            out += text
+                        } else {
+                            out.append(ch)
+                        }
+                    case .passThrough:
+                        out.append(ch)
+                    case .consumed, .reset:
+                        break
+                    }
+                }
+            }
+            return out
+        }
+
+        for inlineMode in [false, true] {
+            XCTAssertEqual(drivePhrase("turn off ", inlineBilingual: inlineMode), "turn off ")
+            XCTAssertEqual(drivePhrase("he is off ", inlineBilingual: inlineMode), "he is off ")
+            XCTAssertEqual(drivePhrase("please turn off ", inlineBilingual: inlineMode), "please turn off ")
+            XCTAssertEqual(drivePhrase("switch off ", inlineBilingual: inlineMode), "switch off ")
+            XCTAssertEqual(drivePhrase("log off ", inlineBilingual: inlineMode), "log off ")
+            XCTAssertEqual(drivePhrase("day off ", inlineBilingual: inlineMode), "day off ")
+            // Commit-mode standalone 'off' keeps Telex double-f cancel_keep_composed ('of');
+            // inline-bilingual mode already locks 'of' inline and appends 'f' -> 'off ' (matching C++ P0.7).
+            XCTAssertEqual(drivePhrase("off ", inlineBilingual: inlineMode), inlineMode ? "off " : "of ")
+            // Vietnamese tone-primitive context keeps 'of'
+            XCTAssertEqual(drivePhrase("keeu off ", inlineBilingual: inlineMode), "kêu of ")
+            // Vietnamese reduplicatives with 'turn' -> 'tủn'
+            XCTAssertEqual(drivePhrase("lufn turn ", inlineBilingual: inlineMode), "lùn tủn ")
+            XCTAssertEqual(drivePhrase("nhor turn ", inlineBilingual: inlineMode), "nhỏ tủn ")
+        }
+    }
+
     func testToneEscapeSequencesAreNotInlineRestored() {
         // Repeated tone keys used to cancel diacritics in Telex should NOT trigger inline English override
         XCTAssertFalse(SmartBilingualDetector.isInlineEnglishWord(raw: "orr", rendered: "or"))

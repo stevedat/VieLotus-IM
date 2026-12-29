@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 2.1.8)'
+        description: 'Release version (e.g. 2.1.9)'
         required: false
         default: ''
 
@@ -34,7 +34,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.8}"
+            VERSION="${VERSION:-2.1.9}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -88,7 +88,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Sources/VieLotusIM/Info.plist | head -n 1)"
-            VERSION="${VERSION:-2.1.8}"
+            VERSION="${VERSION:-2.1.9}"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -171,7 +171,7 @@ jobs:
           fi
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then
             VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Sources/VieLotusIM/Info.plist)"
-            VERSION="${VERSION:-2.1.8}"
+            VERSION="${VERSION:-2.1.9}"
             TAG="v${VERSION}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -339,16 +339,20 @@ jobs:
 
           ## What's New in {os.environ["TAG"]}
 
-          - **Windows AppContainer / UWP Telex ↔ VNI Persistence (Zero Background Daemon):**
-            - Added on-demand COM `LocalServer32` broker commands (`kBrokerCmdSetInputMethodTelex` / `kBrokerCmdSetInputMethodVni`, DISPID `13`/`14`) with synchronous STA Registry persistence so switching Telex ↔ VNI from the Taskbar menu inside sandboxed UWP / Low-IL apps saves permanently across reboots and syncs immediately to all open apps.
-          - **Windows Competing-IME Conflict Protection (4-Layer) & Taskbar UX:**
-            - Added opt-in 3-mode conflict policy (`Warn` default, `Auto-Yield`, `Ignore`) in Settings → Advanced for competing hook-based IMEs (UniKey, EVKey, OpenKey, GoTiengViet, etc.), including renamed portable copies, Startup `Run`/`.lnk` detection, explicit UAC safe-close (`--close-conflicts-elevated`) for elevated IMEs without silent `TerminateProcess`, and AppContainer/Low-IL safety guards.
-            - Clicking either left or right on the Windows Taskbar `[VI]`/`[EN]` button now opens the SenBoard menu directly (matching macOS), with 1-click conflict resolution (`⚠ ... running — Close now`) and per-process Pause/Resume.
-            - Added UTF-8 BOM to Inno Setup (`VieLotus-Setup.iss`) to fix Vietnamese publisher encoding in Windows Installed Apps and added post-install `--check-conflicts` (`skipifsilent`).
-          - **Cross-Platform Typing & Peer-Audit Fixes (macOS, Windows, Linux):**
-            - Fixed post-Space stray-key re-arming (`thaay + Space + s + BS + BS + s → thấy`, VNI `thay6 + Space + 1 + BS + BS + 1 → thấy`), incomplete-Vietnamese vs restored-English suffix handling (`down + Space + BS + s → downs`, `nguoif + Space + BS + w → người`), neutral loanword context parity (`check email conf → check email còn`, `gui email bans → gui email bán`), and transposed stroke-d parity (`duodcwj → được`) across Swift 6 and C++20.
-            - Moved the 1-click `Smart Bilingual` toggle immediately below `Next Language` (above `Telex`/`VNI`, Vietnamese-only) consistently across macOS, Windows, and Linux IBus/Fcitx5 menus.
-            - Hardened macOS `loginwindow` SecureInput masking & `com.officecommun.search` detection, Linux `vl_sur_cache_clear` stale surrounding-text invalidation, and Windows `K32GetProcessMemoryInfo` real Working Set RSS tracking in endurance soak tests.
+          - **1-Key Backspace Vietnamese Macro Undo (macOS, Windows, Linux):**
+            - Pressing Backspace immediately after a Space/punctuation macro expansion restores the raw trigger key cleanly in one keystroke without re-expanding on the next Space, and disarms safely across Enter, Tab, Ctrl/Cmd shortcuts, Compose/dead keys, focus/mouse changes, and non-BMP UTF-16 surrogate expansions.
+          - **Full 9-Mode Clipboard Conversion & Vim-Compatible Language CLI (macOS & Linux):**
+            - Brought full 9-mode clipboard conversion parity (`nfd`, `tcvn3`, `vni`, `to-tcvn3`, `to-vni`, `strip`, `upper`, `lower`, `title`) to macOS (`VieLotusIM --convert-clipboard`) and Linux (`vielotus-settings --convert-clipboard`).
+            - Added Vim/Neovim-compatible language queries and switching (`--get-lang`, `--set-lang <code|next>`, `--im-select [code|next]`) on macOS and Linux, strictly persisting VieLotus's own config with fail-fast error reporting when the config directory is unwritable.
+          - **Desktop Onboarding, Security & OS Lifecycle Hardening:**
+            - Added interactive multilingual onboarding guides and setup verification on macOS and Linux (gated on runtime Global Latin support for DFSG builds).
+            - Enforced macOS `.pkg` Developer ID Installer & Team ID verification, `IMKServerCheckinGate` launch-race guards, and TIS visible-enabled checks.
+            - Added Windows TSF sensitive `InputScope` and Win32 `ES_PASSWORD` bypasses, and Linux IBus/Fcitx5 email/numeric field bypasses (while keeping browser URL bars active).
+            - Added Linux `CLOCK_BOOTTIME` suspend/resume detection and stale lock-barrier auto-reset across IBus and Fcitx5, X11 `Compose` (`Multi_key`) commit-before-passthrough, and avoidance of forced `QT_IM_MODULE`/`GTK_IM_MODULE` on non-X11 Wayland compositors.
+          - **Cross-Platform Typing & Parity Fixes (Swift 6 & C++20):**
+            - Protected URI schemes (`https://`, `file:///`, `mailto:`), email addresses, and bare domains consistently across Swift 6 and C++20; aligned VNI trailing-digit parity and ASCII post-Space re-arming; added CapCut, Legcord, and Vesktop app adapters; fixed UniKey/EVKey `.txt` macro parser to choose the leftmost delimiter; and fixed Swift English-context `off` (`turn off`, `he is off`, `switch off`, `log off`, `day off`) and Vietnamese reduplicatives (`lùn tủn`, `nhỏ tủn`).
+          - **CI & Quality Gates:**
+            - Enforced `scripts/benchmark_ratchet.sh` (97.84% symmetric floor) in macOS CI, cross-platform Win32 UTF-16 macro-undo tests on Windows MSVC, and headless `ibus-engine-vielotus --self-test` across Ubuntu 24.04, Debian Unstable (`+dfsg`), and Arch Linux.
           - Homebrew Tap (macOS): `brew install --cask stevedat/tap/vielotusim` (or `brew upgrade --cask vielotusim`).
 
           ## Swift CLI regression benchmark

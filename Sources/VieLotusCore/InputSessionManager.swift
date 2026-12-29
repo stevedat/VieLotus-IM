@@ -1455,6 +1455,11 @@ public class InputSessionManager {
               !(precededByLeadingSlash && SmartBilingualDetector.isLeadingSlashCommandOrPathToken(cleanRaw.lowercased())) else {
             return false
         }
+        if cleanRaw.lowercased() == "off",
+           rendered.lowercased() == "of",
+           SmartBilingualDetector.prefersEnglishOffInContext(context) {
+            return false
+        }
         return !SmartBilingualDetector.isKnownEnglishWord(cleanRaw)
     }
 

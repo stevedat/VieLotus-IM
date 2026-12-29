@@ -77,13 +77,12 @@ func driveInput(session: InputSessionManager, input: String, primeEnglish: Bool,
     return result
 }
 
-/// Ratchet floors for the symmetric ambiguous buckets, measured on 2026-10-11 with
-/// per-row isolated context: `vn_survives_collision` 322/373 = 86.3270%, truncated
-/// toward zero so the floor never sits above the value it was derived from.
+/// Ratchet floors for the symmetric ambiguous buckets, synchronized with
+/// `scripts/ratchet_floors.env` (`VN_SURVIVES_COLLISION_FLOOR` / `AMBIGUOUS_BOTH_SIDES_FLOOR`).
 /// These only ever move up — `scripts/benchmark_ratchet.sh --ratchet` rewrites them when
 /// a run measures better, and never loosens them for a less accurate build.
-let vnSurvivesFloorBaseline = 86.32
-let bothSidesFloorBaseline = 86.32
+let vnSurvivesFloorBaseline = 97.84
+let bothSidesFloorBaseline = 97.84
 
 func runBenchmark(
     csvPath: String,

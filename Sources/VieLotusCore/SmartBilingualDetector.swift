@@ -665,6 +665,40 @@ public struct SmartBilingualDetector {
     }
 
     /// Evaluates whether an in-progress token should resolve to raw English inline.
+    private static let englishOffPrecedingTokens: Set<String> = [
+        "turn", "switch", "power", "shut", "log", "sign", "day", "days", "time", "week",
+        "get", "got", "set", "cut", "put", "pay", "paid", "run", "ran", "go", "went", "gone",
+        "be", "is", "are", "was", "were", "been", "take", "took", "taken", "call", "called",
+        "show", "drop", "kick", "stand", "back", "hands", "keep", "kept", "hold", "held",
+        "pull", "fall", "fell", "break", "broke", "start", "finish", "cool", "wear", "wore",
+        "fade", "knock", "lay", "laid", "lift", "rip", "sell", "sold", "send", "sent",
+        "shake", "shook", "slip", "spin", "split", "tick", "top", "trade", "walk", "wash",
+        "write", "wrote", "far", "way", "right", "straight", "half", "all", "on", "or",
+        "it", "them", "him", "her", "me", "us", "you", "this", "that", "one", "out"
+    ]
+
+    /// Returns `true` when `"off"` (which Telex double-`f` reduces to `"of"`) follows an
+    /// English phrasal-verb head or confident English context (`turn off`, `he is off`,
+    /// `switch off`, `log off`, `day off`). Standalone `"off"` (empty context) and
+    /// Vietnamese tone-primitive contexts (`kêu off`) remain `false` to preserve Telex
+    /// double-`f` escape (`cancel_keep_composed`).
+    public static func prefersEnglishOffInContext(_ context: String) -> Bool {
+        let trimmed = context.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if BilingualIntentArbiter.isVietnameseContextForTonePrimitive(trimmed, lowerRaw: "of") {
+            return false
+        }
+        if isConfidentEnglishContext(trimmed) {
+            return true
+        }
+        let tokens = trimmed.lowercased()
+            .split(whereSeparator: \.isWhitespace)
+            .map { trimPunctuationFast(String($0)) }
+            .filter { !$0.isEmpty }
+        guard let last = tokens.last else { return false }
+        return englishOffPrecedingTokens.contains(last)
+    }
+
     public static func isInlineEnglishWord(
         raw: String,
         rendered: String,
@@ -717,6 +751,11 @@ public struct SmartBilingualDetector {
         }
         if LexiconDigest.contains(telexPrimitiveDigests, lower) { return false }
         if lower == "iff" || lower == "orr" || lower == "arr" { return false }
+        if lower == "off",
+           lowerRendered == "of",
+           prefersEnglishOffInContext(context) {
+            return true
+        }
         if isExplicitTelexEscape(raw: cleanRaw, rendered: effectiveRendered) {
             return false
         }
@@ -1060,6 +1099,13 @@ public struct SmartBilingualDetector {
                VietnameseEngine.isValidGenZInitialTransformation(rendered: rendered, raw: lowerRaw) {
                 return isConfidentEnglishContext(context)
             }
+        }
+
+        if lowerRaw == "off",
+           let rendered,
+           rendered.lowercased() == "of",
+           prefersEnglishOffInContext(context) {
+            return true
         }
 
         if let rendered, isExplicitTelexEscape(raw: cleanRaw, rendered: rendered) {
