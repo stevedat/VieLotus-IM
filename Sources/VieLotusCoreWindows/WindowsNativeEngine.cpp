@@ -6296,6 +6296,10 @@ int32_t NativeEngineState::commitWord() {
         m_armedAfterSpace = false;
         m_rearmAfterSpaceEligible = false;
         m_rearmAfterSpacePendingIdleBs = false;
+        m_macroUndoArmed = false;
+        m_macroUndoRawLen = 0;
+        m_macroUndoRaw[0] = 0;
+        m_macroUndoDeleteUnits = 0;
         m_hasUndoSnapshot = false;
         m_lastBackspaces = 0;
         m_lastTextUtf8[0] = '\0';
@@ -6604,7 +6608,6 @@ int32_t NativeEngineState::commitWord() {
             auto expCps = decodeUtf8Codepoints(expandedUtf8);
             wchar_t expWide[kMaxUtf8Bytes]{};
             int expWideLen = 0;
-            int32_t expUtf16Units = 0;
             int utf8BytesUsed = 0;
             bool expHasNonAscii = false;
             for (uint32_t cp : expCps) {
@@ -6612,7 +6615,6 @@ int32_t NativeEngineState::commitWord() {
                 if (utf8BytesUsed + cpBytes >= kMaxUtf8Bytes || expWideLen >= kMaxUtf8Bytes - 1) break;
                 if (cp > 0x7F) expHasNonAscii = true;
                 expWide[expWideLen++] = static_cast<wchar_t>(cp);
-                expUtf16Units += (cp > 0xFFFFu) ? 2 : 1;
                 utf8BytesUsed += cpBytes;
             }
             expWide[expWideLen] = 0;
@@ -6676,11 +6678,9 @@ int32_t NativeEngineState::commitWord() {
                 }
                 m_macroUndoRaw[savedMacroRawLen] = 0;
                 m_macroUndoRawLen = savedMacroRawLen;
-#if defined(_WIN32)
-                m_macroUndoDeleteUnits = expUtf16Units + ((m_pendingBoundaryCp > 0xFFFFu) ? 2 : 1);
-#else
+                // Count rendered expWide units + 1 boundary unit so _WIN32 matches the exact
+                // UTF-16 code units written from expWide (avoiding off-by-one on non-BMP scalars).
                 m_macroUndoDeleteUnits = static_cast<int32_t>(expWideLen) + 1;
-#endif
             }
             m_lastBackspaces = macroBs;
             m_lastCommitDiffBackspaces = macroDiffBs;
@@ -7270,6 +7270,10 @@ void NativeEngineState::appendContextWord(const char *contextWord) {
         m_afterDigit = false;
         m_precededByLeadingSlash = false;
         m_pendingBoundaryCp = 0;
+        m_macroUndoArmed = false;
+        m_macroUndoRawLen = 0;
+        m_macroUndoRaw[0] = 0;
+        m_macroUndoDeleteUnits = 0;
         m_prevCollisionDisplayedLen = 0;
         m_prevCollisionRawLen = 0;
         clearUriSchemeState();

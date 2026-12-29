@@ -5927,9 +5927,15 @@ int main(int argc, char **argv) {
             for (char c : std::string("dc")) eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
             (void)eng.feedChar('\n');
             bool noEnterUndoOk = !eng.isComposing();
+            // commitWord() while idle after macro expansion must disarm m_macroUndoArmed
+            for (char c : std::string("dc")) eng.feedChar(static_cast<uint32_t>(static_cast<unsigned char>(c)));
+            (void)eng.feedChar(' ');
+            bool armedBeforeIdleCommit = eng.isComposing();
+            (void)eng.commitWord();
+            bool disarmedByIdleCommit = armedBeforeIdleCommit && !eng.isComposing();
             checkP06("win_engine:vn_1key_macro_undo",
-                     expandedOk && undoOk && noLoopOk && disarmedOk && noEnterUndoOk,
-                     "expanded/undo/noLoop/disarm/noEnter failed");
+                     expandedOk && undoOk && noLoopOk && disarmedOk && noEnterUndoOk && disarmedByIdleCommit,
+                     "expanded/undo/noLoop/disarm/noEnter/idleCommit failed");
 
             // Linux zero-underline pipeline (`vl_direct_core_process_key`) macro undo + match_shadow check
             vielotus_session_t s = vielotus_create_session();
@@ -5951,9 +5957,50 @@ int main(int argc, char **argv) {
             bool linuxNextSp = vl_direct_core_process_key(&core, ' ', ' ', false, &sink, &buf, false);
             if (!linuxNextSp) buf.doc.push_back(' ');
             bool linuxNoLoopOk = !linuxNextSp && (buf.doc == "tphcm ");
+
+            // P1 regression: Enter, Tab, Ctrl+shortcut, Compose, and dead key after macro expansion
+            // MUST disarm m_macroUndoArmed so a subsequent Backspace never deletes across the boundary.
+            struct BoundaryCase {
+                const char *label;
+                uint32_t keysym;
+                bool hasShortcut;
+                const char *appendIfPassed;
+                const char *expectedAfterBs;
+            };
+            const BoundaryCase boundaryCases[] = {
+                { "enter",   VL_KEY_RETURN,    false, "\n", "được " },
+                { "tab",     VL_KEY_TAB,       false, "\t", "được " },
+                { "ctrl_c",  'c',              true,  "",   "được"  },
+                { "compose", VL_KEY_MULTI_KEY, false, "",   "được"  },
+                { "dead",    0xFE51u,          false, "",   "được"  },
+            };
+            bool boundarySafeOk = true;
+            std::string boundaryFailDetail;
+            for (const auto &bc : boundaryCases) {
+                vl_direct_core_reset(&core);
+                DirectBuf bbuf;
+                for (unsigned char ch : std::string("dc ")) {
+                    if (!vl_direct_core_process_key(&core, ch, ch, false, &sink, &bbuf, false)) {
+                        bbuf.doc.push_back(static_cast<char>(ch));
+                    }
+                }
+                bool consumedB = vl_direct_core_process_key(&core, bc.keysym, 0, bc.hasShortcut, &sink, &bbuf, false);
+                if (!consumedB && bc.appendIfPassed[0] != '\0') {
+                    bbuf.doc += bc.appendIfPassed;
+                }
+                bool bsConsumed = vl_direct_core_process_key(&core, VL_KEY_BACKSPACE, 0, false, &sink, &bbuf, false);
+                if (!bsConsumed) {
+                    removeLastUtf16Units(bbuf.doc, 1);
+                }
+                if (bsConsumed || bbuf.doc != bc.expectedAfterBs) {
+                    boundarySafeOk = false;
+                    boundaryFailDetail = std::string(bc.label) + ": consumed=" + (bsConsumed ? "1" : "0") + " doc='" + bbuf.doc + "'";
+                    break;
+                }
+            }
             checkP06("linux_direct:vn_1key_macro_undo",
-                     linuxExpOk && linuxUndoOk && linuxNoLoopOk,
-                     "got='" + buf.doc + "'");
+                     linuxExpOk && linuxUndoOk && linuxNoLoopOk && boundarySafeOk,
+                     boundarySafeOk ? ("got='" + buf.doc + "'") : boundaryFailDetail);
             vielotus_destroy_session(s);
         }
 

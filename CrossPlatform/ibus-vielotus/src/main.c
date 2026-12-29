@@ -1538,6 +1538,7 @@ static gboolean ibus_vielotus_engine_process_key_event(
 static void ibus_vielotus_handle_focus_in_common(IBusEngine *engine, const gchar *client_id) {
     IBusVieLotusEngine *self = (IBusVieLotusEngine *)engine;
     int64_t now_us = vl_monotonic_us();
+    int prev_tid_before_wake = self->core.typing_lang;
     bool woke_from_suspend = ibus_vielotus_handle_suspend_or_stale_state(self, now_us);
     /* Chromium/Chrome on Wayland can emit transient zwp_text_input_v3 disable/enable
      * cycles during synthetic Backspace edits inside rich DOM editors (e.g. Froala).
@@ -1577,12 +1578,11 @@ static void ibus_vielotus_handle_focus_in_common(IBusEngine *engine, const gchar
         ibus_vielotus_apply_config_to_session(self);
         ibus_vielotus_build_prop_list(self);
     } else {
-        int prev_tid = self->core.typing_lang;
         ibus_vielotus_reload_config_if_changed(self);
         ibus_vielotus_reload_auxiliary_data(self);
         ibus_vielotus_refresh_per_app_override(self);
         ibus_vielotus_apply_config_to_session(self);
-        if (self->core.typing_lang != prev_tid) {
+        if (woke_from_suspend || self->core.typing_lang != prev_tid_before_wake) {
             ibus_vielotus_build_prop_list(self);
         }
     }

@@ -2819,6 +2819,10 @@ final class VieLotusIMController: IMKInputController {
                  detail: "selector=\(selectorName) isComposing=\(engine.isComposing)",
                  selection: rawSelection)
 
+        if selectorName != "deleteBackward:" {
+            pendingMacroUndo = nil
+        }
+
         switch selectorName {
         case "deleteBackward:":
             return handleBackspace(client: client, selection: selection, rawSelection: rawSelection, bundleID: bundleID, presentationMode: presentationMode)
@@ -3353,9 +3357,16 @@ final class VieLotusIMController: IMKInputController {
                 pendingMacroUndo = nil
                 rearmSpaceOnNextIdleBackspace = false
                 let expectedSuffix = undo.expectedHostSuffix
+                let popExpandedContext = {
+                    let expandedTokens = undo.expandedText.split(whereSeparator: \.isWhitespace).count
+                    for _ in 0..<max(1, expandedTokens) {
+                        self.session.popLastContextWord()
+                    }
+                }
                 if presentationMode == .terminalDirect || isEditingInTerminalOverlay {
                     let bs = String(repeating: "\u{7F}", count: expectedSuffix.count)
                     client.insertText(bs + undo.rawKey, replacementRange: NSRange(location: NSNotFound, length: 0))
+                    popExpandedContext()
                     editCaretBack = Self.caretDisarmed
                     traceLab("undoMacro", bundleID: bundleID, key: "Backspace",
                              detail: "terminal=true restore=\(undo.rawKey) del=\(expectedSuffix.count)",
@@ -3371,6 +3382,7 @@ final class VieLotusIMController: IMKInputController {
                        actual.precomposedStringWithCanonicalMapping == expectedSuffix.precomposedStringWithCanonicalMapping {
                         resetSelectionDrift()
                         client.insertText(undo.rawKey, replacementRange: range)
+                        popExpandedContext()
                         virtualCursorLocation = range.location + (undo.rawKey as NSString).length
                         editCaretBack = Self.caretDisarmed
                         traceLab("undoMacro", bundleID: bundleID, key: "Backspace",
@@ -3996,6 +4008,7 @@ final class VieLotusIMController: IMKInputController {
     // MARK: - IMKMouseHandling
 
     override func mouseDown(onCharacterIndex index: Int, coordinate point: NSPoint, withModifier flags: Int, continueTracking keepTracking: UnsafeMutablePointer<ObjCBool>!, client sender: Any!) -> Bool {
+        pendingMacroUndo = nil
         clearPostSpaceRearm()
         clearBrowserOmniboxSession()
         editCaretBack = Self.caretDisarmed

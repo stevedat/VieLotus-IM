@@ -437,7 +437,9 @@ final class TraceUtilitiesTests: XCTestCase {
         XCTAssertEqual(ClipboardCharsetMode.parseCLI("lower"), .lowercase)
         XCTAssertEqual(ClipboardCharsetMode.parseCLI("title"), .titleCase)
         XCTAssertEqual(ClipboardCharsetMode.parseCLI("to-tcvn3"), .unicodeToTcvn3)
+        XCTAssertEqual(ClipboardCharsetMode.parseCLI("to_tcvn3"), .unicodeToTcvn3)
         XCTAssertEqual(ClipboardCharsetMode.parseCLI("to-vni"), .unicodeToVniWindows)
+        XCTAssertEqual(ClipboardCharsetMode.parseCLI("to_vni"), .unicodeToVniWindows)
         XCTAssertNil(ClipboardCharsetMode.parseCLI("invalid_mode"))
 
         // Strip diacritics (Vietnamese + German/French/Spanish)

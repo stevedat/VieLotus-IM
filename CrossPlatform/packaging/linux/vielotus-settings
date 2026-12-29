@@ -11822,15 +11822,15 @@ vl_normalize_lang_code() {
             printf 'en'
             return 0
             ;;
-        es|spa|spanish|espanol|español)
+        es|spa|spanish|espanol|español|espaÑol)
             printf 'es'
             return 0
             ;;
-        pt|por|pt-br|pt-pt|portuguese|portugues|português)
+        pt|por|pt-br|pt-pt|portuguese|portugues|português|portuguÊs)
             printf 'pt'
             return 0
             ;;
-        fr|fra|fre|french|francais|français)
+        fr|fra|fre|french|francais|français|franÇais)
             printf 'fr'
             return 0
             ;;

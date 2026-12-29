@@ -675,9 +675,7 @@ public enum ClipboardCharsetConverter {
             let lowerScalar = String(scalar).lowercased().unicodeScalars.first ?? scalar
             let isUpper = lowerScalar.value != scalar.value
             if let pair = unicodeToVni2ByteLowerMap[lowerScalar.value] {
-                let outBaseVal: UInt32 = isUpper
-                    ? ((pair.base >= 0x61 && pair.base <= 0x7A) ? (pair.base - 0x20) : (pair.base - 0x20))
-                    : pair.base
+                let outBaseVal: UInt32 = isUpper ? (pair.base - 0x20) : pair.base
                 let outModVal: UInt32 = isUpper ? (pair.mod - 0x20) : pair.mod
                 if let b = UnicodeScalar(outBaseVal), let m = UnicodeScalar(outModVal) {
                     out.unicodeScalars.append(b)

@@ -2372,9 +2372,11 @@ STDMETHODIMP CVieLotusTIP::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARAM 
             // while leaving *pfEaten = FALSE so the host app receives the native key event untouched.
             FeedCharSession(static_cast<uint32_t>(ch));
             return S_OK;
-        } else if (kind == PassiveKeyKind::NonAsciiOrDeadKey && hasActiveWord) {
+        } else if (kind == PassiveKeyKind::NonAsciiOrDeadKey && (hasActiveWord || isComposing)) {
             ClearWordStateSession();
-            EndActiveComposition(pic);
+            if (hasActiveWord) {
+                EndActiveComposition(pic);
+            }
             return S_OK;
         }
     }

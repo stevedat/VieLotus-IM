@@ -612,6 +612,7 @@ final class MacroEngineTests: XCTestCase {
         XCTAssertEqual(u1, .replace(backspaces: "được ".utf16.count, text: "dc"))
         XCTAssertNil(session.pendingMacroUndo)
         XCTAssertFalse(session.isComposing, "Session must stay idle after macro undo so next Space does not re-expand")
+        XCTAssertFalse(session.context.contains("được"), "Undoing a macro must pop its expanded text from session context")
 
         // Next Backspace after undo passes through natively (single-shot)
         XCTAssertEqual(session.handleBackspace(), .passThrough)
